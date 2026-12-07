@@ -243,7 +243,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1216,
+        1632,
+        2176,
+        6280,
+        6763,
+        12125,
+        12736,
+        13219,
+        16959,
+        20514
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -486,7 +498,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1217,
+        1634,
+        2178,
+        6282,
+        6765,
+        12127,
+        12738,
+        13221,
+        16962,
+        20517
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -729,7 +753,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1218,
+        1636,
+        2180,
+        6284,
+        6767,
+        12129,
+        12740,
+        13223,
+        16965,
+        20520
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -972,7 +1008,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1219,
+        1638,
+        2182,
+        6286,
+        6769,
+        12131,
+        12742,
+        13225,
+        16968,
+        20523
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -1215,7 +1263,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1220,
+        1640,
+        2184,
+        6288,
+        6771,
+        12133,
+        12744,
+        13227,
+        16971,
+        20526
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -1458,7 +1518,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1221,
+        1642,
+        2186,
+        6290,
+        6773,
+        12135,
+        12746,
+        13229,
+        16974,
+        20529
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -1701,7 +1773,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1222,
+        1644,
+        2188,
+        6292,
+        6775,
+        12137,
+        12748,
+        13231,
+        16977,
+        20532
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -1944,7 +2028,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1223,
+        1646,
+        2190,
+        6294,
+        6777,
+        12139,
+        12750,
+        13233,
+        16980,
+        20535
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -2187,7 +2283,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1224,
+        1648,
+        2192,
+        6296,
+        6779,
+        12141,
+        12752,
+        13235,
+        16983,
+        20538
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -2430,7 +2538,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1225,
+        1650,
+        2194,
+        6298,
+        6781,
+        12143,
+        12754,
+        13237,
+        16986,
+        20541
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -2673,7 +2793,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1226,
+        1652,
+        2196,
+        6300,
+        6783,
+        12145,
+        12756,
+        13239,
+        16989,
+        20544
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -2916,7 +3048,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1227,
+        1654,
+        2198,
+        6302,
+        6785,
+        12147,
+        12758,
+        13241,
+        16992,
+        20547
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -3159,7 +3303,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1228,
+        1656,
+        2200,
+        6304,
+        6787,
+        12149,
+        12760,
+        13243,
+        16995,
+        20550
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -3402,7 +3558,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1229,
+        1658,
+        2202,
+        6306,
+        6789,
+        12151,
+        12762,
+        13245,
+        16998,
+        20553
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -3645,7 +3813,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1230,
+        1660,
+        2204,
+        6308,
+        6791,
+        12153,
+        12764,
+        13247,
+        17001,
+        20556
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -3888,7 +4068,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1231,
+        1662,
+        2206,
+        6310,
+        6793,
+        12155,
+        12766,
+        13249,
+        17004,
+        20559
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -4131,7 +4323,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1232,
+        1664,
+        2208,
+        6312,
+        6795,
+        12157,
+        12768,
+        13251,
+        17007,
+        20562
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -4374,7 +4578,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1233,
+        1666,
+        2210,
+        6314,
+        6797,
+        12159,
+        12770,
+        13253,
+        17010,
+        20565
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -4617,7 +4833,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1234,
+        1668,
+        2212,
+        6316,
+        6799,
+        12161,
+        12772,
+        13255,
+        17013,
+        20568
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -4860,7 +5088,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1235,
+        1670,
+        2214,
+        6318,
+        6801,
+        12163,
+        12774,
+        13257,
+        17016,
+        20571
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -5103,7 +5343,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1236,
+        1672,
+        2216,
+        6320,
+        6803,
+        12165,
+        12776,
+        13259,
+        17019,
+        20574
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -5346,7 +5598,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1237,
+        1674,
+        2218,
+        6322,
+        6805,
+        12167,
+        12778,
+        13261,
+        17022,
+        20577
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -5589,7 +5853,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1238,
+        1676,
+        2220,
+        6324,
+        6807,
+        12169,
+        12780,
+        13263,
+        17025,
+        20580
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -5832,7 +6108,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1239,
+        1678,
+        2222,
+        6326,
+        6809,
+        12171,
+        12782,
+        13265,
+        17028,
+        20583
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -6075,7 +6363,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1240,
+        1680,
+        2224,
+        6328,
+        6811,
+        12173,
+        12784,
+        13267,
+        17031,
+        20586
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -6318,7 +6618,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1241,
+        1682,
+        2226,
+        6330,
+        6813,
+        12175,
+        12786,
+        13269,
+        17034,
+        20589
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -6561,7 +6873,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1242,
+        1684,
+        2228,
+        6332,
+        6815,
+        12177,
+        12788,
+        13271,
+        17037,
+        20592
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -6804,7 +7128,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1243,
+        1686,
+        2230,
+        6334,
+        6817,
+        12179,
+        12790,
+        13273,
+        17040,
+        20595
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -7047,7 +7383,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1244,
+        1688,
+        2232,
+        6336,
+        6819,
+        12181,
+        12792,
+        13275,
+        17043,
+        20598
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -7290,7 +7638,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1245,
+        1690,
+        2234,
+        6338,
+        6821,
+        12183,
+        12794,
+        13277,
+        17046,
+        20601
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -7533,7 +7893,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1246,
+        1692,
+        2236,
+        6340,
+        6823,
+        12185,
+        12796,
+        13279,
+        17049,
+        20604
+      ]
     },
     {
       "bounded_issue_retirement": 5,
@@ -7776,7 +8148,19 @@
         "flow:vselect": 7,
         "valu:-": 1,
         "valu:multiply_add": 7
-      }
+      },
+      "terminal_boolean_inputs": [
+        1247,
+        1694,
+        2238,
+        6342,
+        6825,
+        12187,
+        12798,
+        13281,
+        17052,
+        20607
+      ]
     }
   ],
   "multi_output": 32,
@@ -7817,5 +8201,442 @@
     "outside_arithmetic": 50882,
     "outside_flow": 622,
     "required_arithmetic_at_horizon": 51538
+  },
+  "read_once_obstruction": {
+    "cohorts": [
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 1821,
+        "early_coefficient": -12,
+        "group": 0,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1216,
+        "terminal": 8941,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 1841,
+        "early_coefficient": -12,
+        "group": 1,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1217,
+        "terminal": 8944,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 1861,
+        "early_coefficient": -12,
+        "group": 2,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1218,
+        "terminal": 8947,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 1881,
+        "early_coefficient": -12,
+        "group": 3,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1219,
+        "terminal": 8950,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 1901,
+        "early_coefficient": -12,
+        "group": 4,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1220,
+        "terminal": 8953,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 1921,
+        "early_coefficient": -12,
+        "group": 5,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1221,
+        "terminal": 8956,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 1941,
+        "early_coefficient": -12,
+        "group": 6,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1222,
+        "terminal": 8959,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 1961,
+        "early_coefficient": -12,
+        "group": 7,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1223,
+        "terminal": 8962,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 1981,
+        "early_coefficient": -12,
+        "group": 8,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1224,
+        "terminal": 8965,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 2001,
+        "early_coefficient": -12,
+        "group": 9,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1225,
+        "terminal": 8968,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 2021,
+        "early_coefficient": -12,
+        "group": 10,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1226,
+        "terminal": 8971,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 2041,
+        "early_coefficient": -12,
+        "group": 11,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1227,
+        "terminal": 8974,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 2061,
+        "early_coefficient": -12,
+        "group": 12,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1228,
+        "terminal": 8977,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 2081,
+        "early_coefficient": -12,
+        "group": 13,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1229,
+        "terminal": 8980,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 2101,
+        "early_coefficient": -12,
+        "group": 14,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1230,
+        "terminal": 8983,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 2121,
+        "early_coefficient": -12,
+        "group": 15,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1231,
+        "terminal": 8986,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 2141,
+        "early_coefficient": -12,
+        "group": 16,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1232,
+        "terminal": 8989,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 2161,
+        "early_coefficient": -12,
+        "group": 17,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1233,
+        "terminal": 8992,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 2181,
+        "early_coefficient": -12,
+        "group": 18,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1234,
+        "terminal": 8995,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 2201,
+        "early_coefficient": -12,
+        "group": 19,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1235,
+        "terminal": 8998,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 2221,
+        "early_coefficient": -12,
+        "group": 20,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1236,
+        "terminal": 9001,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 2241,
+        "early_coefficient": -12,
+        "group": 21,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1237,
+        "terminal": 9004,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 2261,
+        "early_coefficient": -12,
+        "group": 22,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1238,
+        "terminal": 9007,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 2281,
+        "early_coefficient": -12,
+        "group": 23,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1239,
+        "terminal": 9010,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 2301,
+        "early_coefficient": -12,
+        "group": 24,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1240,
+        "terminal": 9013,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 2321,
+        "early_coefficient": -12,
+        "group": 25,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1241,
+        "terminal": 9016,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 2341,
+        "early_coefficient": -12,
+        "group": 26,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1242,
+        "terminal": 9019,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 2361,
+        "early_coefficient": -12,
+        "group": 27,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1243,
+        "terminal": 9022,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 2381,
+        "early_coefficient": -12,
+        "group": 28,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1244,
+        "terminal": 9025,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 2401,
+        "early_coefficient": -12,
+        "group": 29,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1245,
+        "terminal": 9028,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 2421,
+        "early_coefficient": -12,
+        "group": 30,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1246,
+        "terminal": 9031,
+        "terminal_coefficient": -512
+      },
+      {
+        "abi_deltas": [
+          1,
+          1
+        ],
+        "early": 2441,
+        "early_coefficient": -12,
+        "group": 31,
+        "minimum_lane_operations": 11,
+        "shared_bit": 1247,
+        "terminal": 9034,
+        "terminal_coefficient": -512
+      }
+    ],
+    "pointer_words": [
+      [
+        7,
+        2054
+      ],
+      [
+        8,
+        2055
+      ]
+    ],
+    "port_relaxation": {
+      "arithmetic_credit_ceiling_at_horizon": 1136,
+      "floor": 863,
+      "horizon": 860,
+      "minimum_lane_gates": 2816,
+      "required_arithmetic_at_horizon": 51794
+    }
   }
 }

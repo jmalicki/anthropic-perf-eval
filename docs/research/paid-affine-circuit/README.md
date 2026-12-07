@@ -91,6 +91,62 @@ horizon. It leaves 62 lanes of slack at that horizon and supplies no
 feasible schedule. The proven setup rewrite still retires four
 arithmetic lanes and two LOADs on the 889-cycle tape.
 
+### The first output requires an additional gate
+
+The same binary has Tree and Index pointer words (7, 2054) on the
+frozen ABI and (8, 2055) on the local ABI. Under the fixed-coefficient
+binary affine grammar, a terminal computation with exactly ten gates
+over ten private Boolean inputs and a uniform source would be a
+read-once tree. A first physical address appearing inside that tree
+would be on its only uniform-dependent path. Its downstream multiplier
+would have to map the one-word ABI displacement to the same one-word
+displacement, which fixes the multiplier to 1 modulo 2^32. The same
+multiplier would have to map a shared bit's coefficient from −12 to
+−512. Z3 rejects those two equations in all 32 groups. If the first
+physical address is outside of that minimal tree, it needs another
+gate because it depends on both Boolean inputs and the actual header.
+
+This raises the floor to eleven gates per lane. With the same outside
+work and FLOW budget, the scope requires 51,794 arithmetic lanes at
+860 and has minimum horizon 863. The test varies the actual ABI
+pointers together, including their constant relative displacement.
+It evaluates a shared binary on both ABIs and preserves its independent
+Boolean SSA interface. It assumes there is no additional private
+packed prefix or other proven relation between the Boolean inputs.
+The result does not apply to an ABI-specialized program, a changed
+layout or other instruction grammar. The previous support-only
+860 floor is recorded separately.
+
+### Materializing a shared bit prefix
+
+The normalized endpoint forms use prefixes of length 3, 5, 8, 9 and
+10 from the same ten bits. The first two physical endpoints are
+Index + 245 − 3q3 and Index + 217 − 7q5. The three later endpoints
+use Tree offsets 503, 1015 and 2039 minus the respective prefix.
+The reduced solver pays nine rank extensions, each of the five
+original demanded physical results, and all new shared literals and
+broadcasts. Z3 checks exact original address equality for every
+cohort with arbitrary independent 32-bit inputs.
+
+| Group 0 arm | Worst consumer delay / bound | VALU | FLOW | LOAD | Scratch words | Deterministic time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original | 0 / 0 | 8 | 7 | 0 | 104 | .003285 |
+| Forced normalized prefix | 1 / 1 | 22 | 5 | 3 | 34 | 1.445193 |
+| Open | 0 / 0 | 8 | 7 | 0 | 104 | .205738 |
+
+The reduced model keeps the actual external read dates and bit
+availability. Original uniform suppliers stay paid outside this
+slice. Forced charges five new bias broadcasts and three scale
+broadcasts, including their scalar producers. Even after amortizing
+all of that setup across groups, fourteen VALU issues replace eight
+VALU and seven FLOW per group. Ignoring all resource and header
+setup pressure, normalizing the last bit and then materializing the
+address would miss the existing first use in 16 R3 groups, 13 R5
+groups, and 21 R8 groups, affecting 26 distinct groups. The open
+control chooses the original. This is a paid reduced model and
+whole-input causal screen. No normalized full tape is claimed.
+See [the rank receipt](rank-receipt.json).
+
 ## Reproduce
 
 Generate the input with the
@@ -109,3 +165,6 @@ port relaxation.
         "$RECEIPT" --physical-out "$OPEN_TAPE" --forced-physical-out "$FORCED_TAPE" --budget 2
     PYTHONPATH=. python docs/research/paid-affine-circuit/census.py "$SSA_889" "$FAMILY_RECEIPT" \
         --kernel "$KERNEL_889" --setup-receipt "$RECEIPT"
+    PYTHONPATH=. python scripts/build_slot.py run --slot S --who affine-rank \
+        --purpose 'Price normalized rank and its exposed address outputs' --minutes 5 -- \
+        python docs/research/paid-affine-circuit/rank.py "$SSA_889" "$RANK_RECEIPT"

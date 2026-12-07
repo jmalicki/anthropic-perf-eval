@@ -6,7 +6,7 @@ from functools import cache
 import json
 from pathlib import Path
 
-from study import MASK, VLEN, destination, operands
+from study import MASK, VLEN, destination, operands, signed
 
 
 def sum_terms(a, b, scale=1):
@@ -114,6 +114,10 @@ def discover(ssa):
                     return c * d & MASK, sum_terms({}, b, c) if not a else sum_terms({}, a, d)
         return None
 
+    def boolean(v):
+        producer = defs.get(v, {})
+        return producer.get("opcode") == "&" and any(constant(x) == 1 for x in operands(producer))
+
     @cache
     def form(v, cohort):
         # Uniform exact words or non-participating boundary registers. An
@@ -143,8 +147,7 @@ def discover(ssa):
             return (c * d + e) & MASK, terms, refs
         if code == "vselect" and len(args) == 3:
             pred, _, _ = refs
-            producer = defs.get(pred, {})
-            bool_pred = producer.get("opcode") == "&" and any(constant(x) == 1 for x in operands(producer))
+            bool_pred = boolean(pred)
             (_, _, _), (c, a, _), (d, b, _) = args
             if bool_pred and a == b:
                 return d, sum_terms(b, {pred: 1}, (c - d) & MASK), refs
@@ -217,10 +220,73 @@ def discover(ssa):
                 nominal_support=[len(terms) for _, terms, _ in forms],
                 outputs_support=[len(terms) for _, terms in normalized],
                 normalized_outputs=[(offset, sorted(terms.items())) for offset, terms in normalized],
+                terminal_boolean_inputs=sorted(v for v in normalized[-1][1] if boolean(v)),
                 bounded_issue_retirement=len(members) - least,
             )
         )
     return families, len(affine)
+
+
+def read_once_obstruction(ssa, tape, families):
+    """Check the extra multi-output gate under both actual ABI header values."""
+    import z3
+
+    from scripts.research.constant_issue_repair import checked_layouts
+
+    [header] = [
+        op for op in ssa["ssa_ops"] if op["opcode"] == "vload" and op["cycle"] == 0 and op.get("var_type") == "pointer"
+    ]
+    # The original physical header read uses base scratch zero and stores
+    # eight consecutive header words. Check it on the same input tape.
+    [lowered] = [op for op in ssa["ops"] if op["id"] == header["id"]]
+    slot = [lowered["slot"][0], *map(int, lowered["slot"][1:])]
+    if slot[0] != "vload" or slot[-1] != 0 or slot not in tape["instrs"][0]["load"]:
+        raise ValueError("the actual header-pointer load was not authenticated")
+    pointers = ssa["vector_group_lanes"][str(destination(header))]
+    headers = [layout.header() for layout in checked_layouts(tape)]
+    a, b = (dict(zip(pointers[4:6], h[4:6], strict=True)) for h in headers)
+    result = []
+    for family in families:
+        _, first = family["normalized_outputs"][0]
+        _, last = family["normalized_outputs"][-1]
+        early, terminal = dict(first), dict(last)
+        private = set(family["terminal_boolean_inputs"])
+        if private != terminal.keys() - a.keys() or not terminal.keys() & a.keys():
+            raise ValueError("terminal support includes a non-Boolean or unauthenticated uniform input")
+        common_bits = early.keys() & terminal.keys() & private
+        if not common_bits:
+            raise ValueError("first demanded output shares no Boolean term with the terminal output")
+        changed = next((v for v in sorted(common_bits) if early[v] != terminal[v]), None)
+        if changed is None:
+            raise ValueError("read-once path has no changing shared coefficient")
+        prefix_delta = sum((b[v] - a[v]) * early.get(v, 0) for v in a) & MASK
+        terminal_delta = sum((b[v] - a[v]) * terminal.get(v, 0) for v in a) & MASK
+        if prefix_delta != 1 or terminal_delta != 1:
+            raise ValueError("both actual ABIs must move the physical endpoints by one word")
+
+        # With #bits plus one uniform input a minimal binary DAG is a
+        # read-once tree. An early address on its unique header path has
+        # one ABI-independent multiplier. This cannot satisfy both the
+        # observed ABI difference and the changed coefficient of one bit.
+        path_scale = z3.BitVec("read_once_path_scale", 32)
+        solver = z3.Solver()
+        solver.add(path_scale * prefix_delta == terminal_delta)
+        solver.add(path_scale * early[changed] == terminal[changed])
+        if solver.check() != z3.unsat:
+            raise ValueError("early address can have a fixed read-once path multiplier")
+        result.append(
+            dict(
+                group=family["groups"][0],
+                early=family["outputs"][0],
+                terminal=family["outputs"][-1],
+                shared_bit=changed,
+                early_coefficient=signed(early[changed]),
+                terminal_coefficient=signed(terminal[changed]),
+                abi_deltas=[prefix_delta, terminal_delta],
+                minimum_lane_operations=len(private) + 1,
+            )
+        )
+    return dict(pointer_words=[list(h[4:6]) for h in headers], cohorts=result)
 
 
 def main():
@@ -272,21 +338,30 @@ def main():
         outside_arithmetic = totals["alu"] + totals["valu"] * VLEN - cohort_arithmetic
         horizon = 860
 
-        def work(h):
-            return outside_arithmetic + max(0, minimum_lane_gates - VLEN * (h - outside_flow))
+        def price(gates):
+            def work(h):
+                return outside_arithmetic + max(0, gates - VLEN * (h - outside_flow))
 
-        floor = next(h for h in range(outside_flow, len(code) + 1) if work(h) <= 60 * h)
+            return dict(
+                minimum_lane_gates=gates,
+                horizon=horizon,
+                required_arithmetic_at_horizon=work(horizon),
+                arithmetic_credit_ceiling_at_horizon=outside_arithmetic + cohort_arithmetic - work(horizon),
+                floor=next(h for h in range(outside_flow, len(code) + 1) if work(h) <= 60 * h),
+            )
+
         data["port_relaxation"] = dict(
-            minimum_lane_gates=minimum_lane_gates,
+            **price(minimum_lane_gates),
             cohort_flow=cohort_flow,
             cohort_arithmetic=cohort_arithmetic,
             outside_flow=outside_flow,
             outside_arithmetic=outside_arithmetic,
-            horizon=horizon,
-            required_arithmetic_at_horizon=work(horizon),
-            arithmetic_credit_ceiling_at_horizon=outside_arithmetic + cohort_arithmetic - work(horizon),
-            floor=floor,
         )
+        obstruction = read_once_obstruction(ssa, tape, families)
+        obstruction["port_relaxation"] = price(
+            VLEN * sum(cohort["minimum_lane_operations"] for cohort in obstruction["cohorts"])
+        )
+        data["read_once_obstruction"] = obstruction
     args.output.write_text(json.dumps(data, sort_keys=True, indent=2) + "\n")
 
 
