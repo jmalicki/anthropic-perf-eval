@@ -1,0 +1,90 @@
+{
+  "fixed": {
+    "cycles": 887,
+    "instruction_sha256": "a08ce810a8276121cd1202431daeed5b26aaf3f54e8aa7b0d9f8c93b5ec6d5e8",
+    "window": {
+      "bound": 887,
+      "target": 886,
+      "engine": "valu",
+      "first_tick": 322,
+      "last_tick": 689,
+      "capacity": 6,
+      "available_slots": 2208,
+      "required_issues": 2210
+    },
+    "branches": 0,
+    "deterministic_budget": 8.0,
+    "deterministic_time": 0.012297839999972526,
+    "samples": [
+      {
+        "layout": "problem",
+        "seed": 123,
+        "cycles": 887
+      },
+      {
+        "layout": "problem",
+        "seed": 9241,
+        "cycles": 887
+      },
+      {
+        "layout": "upstream.tests.frozen_problem",
+        "seed": 123,
+        "cycles": 887
+      },
+      {
+        "layout": "upstream.tests.frozen_problem",
+        "seed": 9241,
+        "cycles": 887
+      }
+    ]
+  },
+  "native": {
+    "cycles": 887,
+    "samples": [
+      {
+        "layout": "problem",
+        "seed": 123,
+        "cycles": 887
+      },
+      {
+        "layout": "problem",
+        "seed": 9241,
+        "cycles": 887
+      },
+      {
+        "layout": "upstream.tests.frozen_problem",
+        "seed": 123,
+        "cycles": 887
+      },
+      {
+        "layout": "upstream.tests.frozen_problem",
+        "seed": 9241,
+        "cycles": 887
+      }
+    ],
+    "instruction_sha256": "282cf4c43b12ff4d7e6ed459a32f5770aa3fd82093019a2065c4e9a866431011",
+    "peak_live": 1448,
+    "max_addr": 1492,
+    "issue_counts": {
+      "alu": 10517,
+      "flow": 842,
+      "load": 1671,
+      "store": 1279,
+      "valu": 5293
+    },
+    "replaced_opcodes": [
+      [
+        "flow",
+        "add_imm",
+        2
+      ]
+    ],
+    "added_opcodes": [
+      [
+        "alu",
+        "+",
+        2
+      ]
+    ]
+  }
+}
