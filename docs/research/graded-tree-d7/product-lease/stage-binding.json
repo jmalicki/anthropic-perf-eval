@@ -49,6 +49,16 @@
         "peak": 1200,
         "components": 9898,
         "checked_word_reads": 144620
+      },
+      "stage_fields_verified": {
+        "7": {
+          "supplied_fields": 152,
+          "field_reads": 45056
+        },
+        "8": {
+          "supplied_fields": 152,
+          "field_reads": 45056
+        }
       }
     },
     "coalesce": {
@@ -315,6 +325,68 @@
       },
       "abi_seed_replays": 8,
       "vendored_tests": 9
+    }
+  },
+  "main_reconciliation": {
+    "base_commit": "05db3d5ce002afbabe33dfe8c75823dddc1a88e2",
+    "source_and_retimed_tape_digests_match": [
+      "copy",
+      "coalesce",
+      "split",
+      "zero"
+    ],
+    "literal_port_tape_digests_match": [
+      "coalesce",
+      "split"
+    ],
+    "retimed_stage_checks_per_arm": {
+      "7": {
+        "supplied_fields": 152,
+        "field_reads": 45056
+      },
+      "8": {
+        "supplied_fields": 152,
+        "field_reads": 45056
+      }
+    },
+    "abi_seed_replays_per_original_and_retimed_tape": 8,
+    "vendored_tests_per_retimed_tape": 9,
+    "negative_controls": {
+      "stage_manifest_negatives": 3,
+      "protected_padding": [
+        {
+          "abi": "problem",
+          "word": 519,
+          "before": 3,
+          "after": 2147483653
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "word": 518,
+          "before": 3,
+          "after": 2147483653
+        }
+      ],
+      "retimed_cli": {
+        "stripped": "stage provenance is missing",
+        "wrong-bank": "original bank tape differs from the recorded provenance",
+        "wrong-map": "slot map must bijectively cover both tapes",
+        "optimized": "verification requires Python assertions"
+      }
+    },
+    "legacy_817_retimed_provenance": {
+      "tape_sha256": "17499abe53be8bc51de1a6b6618be7cdd424e76294cc187b6e87b45a93356d08",
+      "bank_words_verified_per_abi": 16,
+      "stage_fields_verified": {
+        "7": {
+          "supplied_fields": 152,
+          "field_reads": 45056
+        },
+        "8": {
+          "supplied_fields": 152,
+          "field_reads": 45056
+        }
+      }
     }
   }
 }
