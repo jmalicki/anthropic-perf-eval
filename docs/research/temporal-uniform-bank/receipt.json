@@ -1,0 +1,518 @@
+{
+  "source": "5163a4a34700387ec295d6ca72ea3cf19a7b9c04054323a5416a1466a6bfe8fb",
+  "windows": [
+    [
+      [
+        1,
+        "valu",
+        0
+      ],
+      [
+        0,
+        3,
+        0
+      ],
+      0
+    ],
+    [
+      [
+        1,
+        "valu",
+        2
+      ],
+      [
+        0,
+        3,
+        0
+      ],
+      0
+    ],
+    [
+      [
+        2,
+        "valu",
+        1
+      ],
+      [
+        0,
+        2,
+        0
+      ],
+      0
+    ],
+    [
+      [
+        3,
+        "valu",
+        0
+      ],
+      [
+        3,
+        4,
+        0
+      ],
+      0
+    ],
+    [
+      [
+        3,
+        "valu",
+        3
+      ],
+      [
+        0,
+        6,
+        0
+      ],
+      0
+    ],
+    [
+      [
+        4,
+        "valu",
+        2
+      ],
+      [
+        0,
+        8,
+        0
+      ],
+      0
+    ],
+    [
+      [
+        4,
+        "valu",
+        3
+      ],
+      [
+        0,
+        6,
+        0
+      ],
+      0
+    ],
+    [
+      [
+        4,
+        "valu",
+        4
+      ],
+      [
+        0,
+        6,
+        0
+      ],
+      0
+    ],
+    [
+      [
+        5,
+        "valu",
+        1
+      ],
+      [
+        0,
+        141,
+        19
+      ],
+      9
+    ],
+    [
+      [
+        6,
+        "valu",
+        0
+      ],
+      [
+        0,
+        12,
+        0
+      ],
+      0
+    ],
+    [
+      [
+        6,
+        "valu",
+        1
+      ],
+      [
+        0,
+        12,
+        0
+      ],
+      0
+    ],
+    [
+      [
+        6,
+        "valu",
+        2
+      ],
+      [
+        0,
+        13,
+        0
+      ],
+      0
+    ],
+    [
+      [
+        6,
+        "valu",
+        3
+      ],
+      [
+        0,
+        13,
+        0
+      ],
+      0
+    ],
+    [
+      [
+        6,
+        "valu",
+        4
+      ],
+      [
+        0,
+        14,
+        0
+      ],
+      0
+    ],
+    [
+      [
+        7,
+        "valu",
+        0
+      ],
+      [
+        0,
+        14,
+        0
+      ],
+      0
+    ],
+    [
+      [
+        29,
+        "valu",
+        5
+      ],
+      [
+        29,
+        114,
+        10
+      ],
+      0
+    ],
+    [
+      [
+        31,
+        "valu",
+        4
+      ],
+      [
+        0,
+        114,
+        10
+      ],
+      0
+    ],
+    [
+      [
+        31,
+        "valu",
+        5
+      ],
+      [
+        0,
+        115,
+        10
+      ],
+      0
+    ],
+    [
+      [
+        33,
+        "valu",
+        5
+      ],
+      [
+        0,
+        116,
+        10
+      ],
+      0
+    ],
+    [
+      [
+        53,
+        "valu",
+        5
+      ],
+      [
+        53,
+        53,
+        1
+      ],
+      0
+    ],
+    [
+      [
+        134,
+        "valu",
+        0
+      ],
+      [
+        126,
+        226,
+        40
+      ],
+      40
+    ]
+  ],
+  "index_census": {
+    "absolute_untouched_words": [
+      2308,
+      2309
+    ],
+    "reload_ticks_with_bank_ignoring_store_capacity": [
+      45,
+      46,
+      47,
+      48,
+      49,
+      50,
+      51,
+      52,
+      53
+    ]
+  },
+  "arms": {
+    "original": {
+      "status": "OPTIMAL",
+      "count": 0,
+      "bound": -0.0,
+      "deterministic_time": 1e-08,
+      "plans": [],
+      "counts": {
+        "alu": 8618,
+        "flow": 810,
+        "load": 1690,
+        "store": 1599,
+        "valu": 5542
+      },
+      "instructions": "5163a4a34700387ec295d6ca72ea3cf19a7b9c04054323a5416a1466a6bfe8fb",
+      "symbolic_final_words": [
+        [
+          7,
+          504
+        ],
+        [
+          8,
+          504
+        ]
+      ],
+      "replay": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 0 changed/0 written; indices 248 changed/248 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+      "cycles": 983
+    },
+    "forced": {
+      "status": "OPTIMAL",
+      "count": 1,
+      "bound": 1.0,
+      "deterministic_time": 1e-08,
+      "plans": [
+        {
+          "ref": [
+            134,
+            "valu",
+            0
+          ],
+          "bank": 8,
+          "value_word": 1353,
+          "scalar": null,
+          "dest": 721,
+          "reload": 126,
+          "staging": {
+            "8": 55,
+            "9": 55,
+            "10": 56,
+            "11": 56,
+            "12": 57,
+            "13": 57,
+            "14": 58,
+            "15": 58
+          },
+          "pointers": {
+            "8": [
+              50,
+              1527,
+              852
+            ],
+            "9": [
+              50,
+              1526,
+              55
+            ],
+            "10": [
+              51,
+              1525,
+              56
+            ],
+            "11": [
+              51,
+              1524,
+              56
+            ],
+            "12": [
+              52,
+              1523,
+              57
+            ],
+            "13": [
+              52,
+              1522,
+              57
+            ],
+            "14": [
+              53,
+              1521,
+              58
+            ],
+            "15": [
+              53,
+              1520,
+              58
+            ]
+          },
+          "restore": [
+            54,
+            852,
+            1528
+          ]
+        }
+      ],
+      "counts": {
+        "alu": 8618,
+        "flow": 810,
+        "load": 1700,
+        "store": 1608,
+        "valu": 5541
+      },
+      "instructions": "22c12d92023800facd7552c18b305dfeeee9e2484002975a95bb7bc78928de2d",
+      "symbolic_final_words": [
+        [
+          7,
+          512
+        ],
+        [
+          8,
+          512
+        ]
+      ],
+      "replay": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 0 changed/8 written; indices 248 changed/248 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+      "cycles": 983
+    },
+    "open": {
+      "status": "OPTIMAL",
+      "count": 1,
+      "bound": 1.0,
+      "deterministic_time": 8.01e-06,
+      "plans": [
+        {
+          "ref": [
+            134,
+            "valu",
+            0
+          ],
+          "bank": 8,
+          "value_word": 1353,
+          "scalar": null,
+          "dest": 721,
+          "reload": 126,
+          "staging": {
+            "8": 55,
+            "9": 55,
+            "10": 56,
+            "11": 56,
+            "12": 57,
+            "13": 57,
+            "14": 58,
+            "15": 58
+          },
+          "pointers": {
+            "8": [
+              50,
+              1527,
+              852
+            ],
+            "9": [
+              50,
+              1526,
+              55
+            ],
+            "10": [
+              51,
+              1525,
+              56
+            ],
+            "11": [
+              51,
+              1524,
+              56
+            ],
+            "12": [
+              52,
+              1523,
+              57
+            ],
+            "13": [
+              52,
+              1522,
+              57
+            ],
+            "14": [
+              53,
+              1521,
+              58
+            ],
+            "15": [
+              53,
+              1520,
+              58
+            ]
+          },
+          "restore": [
+            54,
+            852,
+            1528
+          ]
+        }
+      ],
+      "counts": {
+        "alu": 8618,
+        "flow": 810,
+        "load": 1700,
+        "store": 1608,
+        "valu": 5541
+      },
+      "instructions": "22c12d92023800facd7552c18b305dfeeee9e2484002975a95bb7bc78928de2d",
+      "symbolic_final_words": [
+        [
+          7,
+          512
+        ],
+        [
+          8,
+          512
+        ]
+      ],
+      "replay": "[frozen7+local8; 2 seeds] header 0 changed/0 written; tree 0 changed/8 written; indices 248 changed/248 written; values 256 changed/256 written; extra_room 0 changed/0 written",
+      "cycles": 983
+    }
+  }
+}
