@@ -40,7 +40,7 @@ def test_allocation_failure_only_rejects_the_exact_replay(tmp_path):
         assert kwargs["scratch_size"] == 1536
         cap = kwargs["packet_grandchild_reload_banks"]
         checked.append((cap, kwargs["packet_child_shared_bank_sites"]))
-        assert kwargs["export_scratch_allocation_error"] is False
+        assert kwargs["export_error_json"] is False
         if (6, 2) in kwargs["packet_child_shared_bank_sites"]:
             raise ScratchBudgetExceeded("trial exceeded scratch")
         path.write_text(json.dumps({"run_options": json.loads(kwargs["run_options_json"])}))
@@ -103,7 +103,7 @@ def test_scratch_diagnostic_is_opt_out_per_trial(tmp_path, monkeypatch):
     monkeypatch.setenv("SCHEDULER_EXPORT_ON_ERROR_PATH", str(diagnostic))
     options = dict(forest_height=7, n_nodes=255, batch_size=64, rounds=8, scratch_size=64, verbose=False)
     with pytest.raises(scheduler_rs.ScratchBudgetExceeded):
-        scheduler_rs.build_tick_tock_kernel_ssa(**options, export_scratch_allocation_error=False)
+        scheduler_rs.build_tick_tock_kernel_ssa(**options, export_error_json=False)
     assert diagnostic.read_text() == "original"
     with pytest.raises(scheduler_rs.ScratchBudgetExceeded):
         scheduler_rs.build_tick_tock_kernel_ssa(**options)
@@ -150,6 +150,7 @@ def test_native_speculative_build_refuses_fixed_graph_diagnostics(tmp_path, monk
             batch_size=8,
             rounds=3,
             speculative_build=True,
+            use_cpsat=True,
         )
     assert marker.read_text() == "unchanged"
 

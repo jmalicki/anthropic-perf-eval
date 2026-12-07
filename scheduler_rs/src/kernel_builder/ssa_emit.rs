@@ -2084,6 +2084,7 @@ impl SsaTickTockKernelBuilder {
         let address = if let Some(bank) = self.config.spec.packet_paired_anchor_bank(depth - 2, group) {
             self.emit_paired_anchor_transfer(group, bank, first, second)
         } else {
+            let (first, second) = if anchor.coupled_child { (second, first) } else { (first, second) };
             self.emit_raw_packet_anchor(anchor, group, first, second)?
         };
         if lane == 0 { Some(address) } else {
@@ -2095,7 +2096,9 @@ impl SsaTickTockKernelBuilder {
     fn emit_paired_anchor_transfer(&mut self, group: usize, bank: usize, first: VReg, second: VReg) -> VReg {
         let rows = std::mem::take(&mut self.ctx.packet_anchor_rows[group]);
         let views = std::mem::take(&mut self.ctx.packet_anchor_views[group]);
-        self.emit_paired_packet_anchor_bank(bank, first, second, &rows, &views)
+        let child_route = self.ctx.packet_child_bank_route[group].take();
+        let (first, second) = if child_route.is_some() { (second, first) } else { (first, second) };
+        self.emit_paired_packet_anchor_bank(bank, first, second, &rows, &views, child_route)
     }
 
     fn emit_raw_packet_anchor(
@@ -2154,6 +2157,7 @@ impl SsaTickTockKernelBuilder {
         });
         let bank_anchors = self.config.spec.packet_anchor_bank(table.depth, g).is_some();
         let paired_anchors = self.config.spec.packet_paired_anchor_bank(table.depth, g).is_some();
+        let coupled_child = paired_anchors && self.config.spec.packet_coupled_child(table.depth);
         let ordinary_bank = table.anchor.filter(|_| !bank_anchors).and_then(|anchor| {
             let count = self.config.spec.packet_records.iter()
                 .find(|r| r.depth == table.depth)?.anchor_bank_count?;
@@ -2171,7 +2175,7 @@ impl SsaTickTockKernelBuilder {
         };
         let bank_words = single_bank.map(|(_, bank)| self.single_anchor_bank(bank));
         let mut packets = Vec::new();
-        let descendants: Vec<_> = if strided {
+        let descendants: Vec<_> = if strided || coupled_child {
             Vec::new()
         } else {
             (2..1usize << levels).map(|_| self.emit.fresh_vector_group()).collect()
@@ -2235,14 +2239,17 @@ impl SsaTickTockKernelBuilder {
                 if paired_anchors && lane % 2 == 0 {
                     // Keep two physical VLOADs explicit until the allocator can
                     // represent both VSTORE source windows of one packet.
-                    let alternate = self.emit.emit_add_imm(address, 2);
-                    let (lo, end) = footprint.word_range();
-                    self.emit.set_next_mem_loc(MemLocation {
-                        region: footprint.region,
-                        offset: MemOffset::Range { lo: lo + 2, hi: end + 3 - VLEN as i64 },
-                        width: VLEN as u32,
-                    });
-                    paired_views.push(self.emit.emit_vload(alternate));
+                    let shifts: &[i64] = if coupled_child { &[2, 4] } else { &[2] };
+                    for &shift in shifts {
+                        let alternate = self.emit.emit_add_imm(address, shift);
+                        let (lo, end) = footprint.word_range();
+                        self.emit.set_next_mem_loc(MemLocation {
+                            region: footprint.region,
+                            offset: MemOffset::Range { lo: lo + shift, hi: end + shift + 1 - VLEN as i64 },
+                            width: VLEN as u32,
+                        });
+                        paired_views.push(self.emit.emit_vload(alternate));
+                    }
                 }
             }
         }
@@ -2851,6 +2858,11 @@ impl SsaTickTockKernelBuilder {
                                     self.emit.emit_fma(digit, negative_stride, *anchor)
                                 }
                                 [ll, lr, rl, rr] => {
+                                    let (left, right) = if self.config.spec.packet_coupled_child(tree_depth - 2) {
+                                        (right, left)
+                                    } else {
+                                        (left, right)
+                                    };
                                     let first = self.select_2way(left, *ll, *rl);
                                     let second = self.select_2way(left, *lr, *rr);
                                     let pointer = self.select_2way(right, first, second);
@@ -2955,6 +2967,15 @@ impl SsaTickTockKernelBuilder {
                         let children = std::mem::take(&mut self.ctx.packet_children[g]);
                         // emit_branch_bit is one on the left branch.
                         let bit = *self.ctx.path_bits[g].last().unwrap();
+                        if tree_depth == table.depth + 1 {
+                            if let Some(bank) = self.config.spec.packet_coupled_child_offset(table.depth, g) {
+                                let rows = self.ctx.packet_anchor_rows[g].clone();
+                                let (node, route) = self.emit_packet_child_bank(bank, bit, &rows);
+                                self.ctx.packet_child_bank_route[g] = Some((route, bank));
+                                self.ctx.v_nv[it][i] = Some(node);
+                                continue;
+                            }
+                        }
                         if let Some(parity) = self.emit.current_round.and_then(|round| {
                             self.config.spec.packet_strided_parity(round, g)
                         }) {

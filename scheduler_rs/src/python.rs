@@ -305,8 +305,8 @@ fn kernel_build_error_to_py(prefix: &str, e: KernelBuilderError) -> PyErr {
 #[pyfunction]
 #[pyo3(signature = (forest_height, n_nodes, batch_size, rounds, enable_valu_shift=true, verbose=true, use_cpsat=false, cpsat_time_limit=600.0, per_section_optimize_secs=None, output_json=None, tree_reduce_max_depth=3, const_choice="optimize", select_choice="optimize", valu_shift="optimize", *,
     merge_hash_stages=false, index_form="zero-based", prune_dead_index=false, values_only=None, cached_select="standard", select_bit_source="index", depth4_select_rounds="all", emission_plan=None, packet_groups=0, packet_levels=2, packet_records=None, emit_only=false, packet_third_level_groups=None, packet_layout="packed", packet_strided_select=None, packet_strided_selects=None, raw_root_groups=0, shallow_packet_groups=None, packet_family_exclude=None, _shallow_scratch_groups=None, _shallow_scratch_fma_leaves=0, _shallow_scratch_polynomial_bits=0, _shallow_scratch_polynomial_early=true, _select_choice_forms=false, transform=None, transform_plan=None, early_branch_bit_groups=None, affine_packet_limit=None, two_bit_path_prefix=None, route_lane_site=None, pack_xor_prefix=None, packet_grandchild_bank_limit=None, packet_grandchild_bank_sites=None, packet_grandchild_shared_sink=false, packet_bank_payload_select_groups=None, packet_bank_register_select_groups=None, packet_child_shared_bank_sites=None, packet_child_dedicated_bank=false, relax_dead_sink_waw=false, allow_ordered_store_ties=false, shared_route=None, deep_pointer_mode="off", deep_pointer_prefix=None, deep_pointer_scalar_payload=None, packet_address_reuse_prefix=None, packet_address_flow_bias=false, packet_address_full_bias_sites=None, _deep_pointer_research_header=None, pure_cse_classes=None, pure_cse_signature=None, reassociate_gather_xor=false, cached_pair_high="sum", index_early_terms="none", select_xor_pushdown="none",
-    cpsat_tuning_json=None, liveness_detail=None, forced_shifts=None, force_zero_gap=None, enable_vbroadcast_elimination=None, run_options_json=None, git_sha=None, comment=None, asap_alap_tightening="energetic", enable_scratch_tightening=None, symmetry_precedence_integrated=false, precedence_neutral_horizon=false, scheduling_pressure_policy="adaptive", optional_constraint_groups_to_disable=None, enable_cse_groups=None, enable_trace_ids=None, verify_same_cycle_scratch=true, enable_bulk_move=false, greedy_use_full_bounds=false, enable_const_choice_hint_pass=false, enable_select_choice_hint_pass=false, enable_valu_shift_hint_pass=false, enable_schedule_with_fixed_choices=false, cpsat_deterministic_time=None, greedy_barriers="round", greedy_priority="fifo", greedy_stagger_cycles=None, greedy_groups_in_flight=None, greedy_split_shift=false, greedy_justify=0, pressure_soft_threshold=None, pressure_critical_threshold=None, pressure_inflation_threshold=None, greedy_budget_headroom=0, scratch_size=None, scratch_constraint=true, scratch_model="words", cpsat_split_shift_hint=false, cpsat_greedy_policy_bounds=false, cpsat_scratch_time="phase", greedy_shift_policy="when-full", greedy_shift_target=None, greedy_load_priority="key", greedy_flow_priority="key", greedy_select_overflow="never", greedy_select_overflow_limit=None, greedy_budget_force="same-cycle", greedy_alu_priority="key", greedy_const_policy="default", greedy_early_stagger=None, route_lane_sites=None, address_forms=None, emit_pauses=true, execution_contract=None, memory_contract=None, encoded_gather_depth=None, encoded_gather_in_place=false, child_arm_banks=None, greedy_store_fanout_first=false,
-    packet_grandchild_reload_banks=None, subprogram_json=None, packet_grandchild_cpsat_choice=false, packet_grandchild_cpsat_seed_bounded=false, export_scratch_allocation_error=true, speculative_build=false))]
+    cpsat_tuning_json=None, liveness_detail=None, forced_shifts=None, force_zero_gap=None, enable_vbroadcast_elimination=None, run_options_json=None, git_sha=None, comment=None, asap_alap_tightening="energetic", enable_scratch_tightening=None, symmetry_precedence_integrated=false, precedence_neutral_horizon=false, scheduling_pressure_policy="adaptive", optional_constraint_groups_to_disable=None, enable_cse_groups=None, enable_trace_ids=None, verify_same_cycle_scratch=true, export_error_json=true, enable_bulk_move=false, greedy_use_full_bounds=false, enable_const_choice_hint_pass=false, enable_select_choice_hint_pass=false, enable_valu_shift_hint_pass=false, enable_schedule_with_fixed_choices=false, cpsat_deterministic_time=None, greedy_barriers="round", greedy_priority="fifo", greedy_stagger_cycles=None, greedy_groups_in_flight=None, greedy_split_shift=false, greedy_justify=0, pressure_soft_threshold=None, pressure_critical_threshold=None, pressure_inflation_threshold=None, greedy_budget_headroom=0, scratch_size=None, scratch_constraint=true, scratch_model="words", cpsat_split_shift_hint=false, cpsat_greedy_policy_bounds=false, cpsat_scratch_time="phase", greedy_shift_policy="when-full", greedy_shift_target=None, greedy_load_priority="key", greedy_flow_priority="key", greedy_select_overflow="never", greedy_select_overflow_limit=None, greedy_budget_force="same-cycle", greedy_alu_priority="key", greedy_const_policy="default", greedy_early_stagger=None, route_lane_sites=None, address_forms=None, emit_pauses=true, execution_contract=None, memory_contract=None, encoded_gather_depth=None, encoded_gather_in_place=false, child_arm_banks=None, greedy_store_fanout_first=false,
+    packet_grandchild_reload_banks=None, subprogram_json=None, packet_grandchild_cpsat_choice=false, packet_grandchild_cpsat_seed_bounded=false, speculative_build=false))]
 pub fn build_tick_tock_kernel_ssa<'py>(
     py: Python<'py>,
     forest_height: usize,
@@ -396,6 +396,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     enable_cse_groups: Option<bool>,
     enable_trace_ids: Option<bool>,
     verify_same_cycle_scratch: bool,
+    export_error_json: bool,
     enable_bulk_move: bool,
     greedy_use_full_bounds: bool,
     enable_const_choice_hint_pass: bool,
@@ -442,14 +443,21 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     subprogram_json: Option<&str>,
     packet_grandchild_cpsat_choice: bool,
     packet_grandchild_cpsat_seed_bounded: bool,
-    export_scratch_allocation_error: bool,
     speculative_build: bool,
 ) -> PyResult<(Bound<'py, PyList>, Bound<'py, PyDict>)> {
     use crate::kernel_builder::transform::address_forms::AddressFormKey;
-
     let _trial = speculative_build.then(crate::speculative_build::SpeculativeBuild::enter);
-    if speculative_build && ["CPSAT_WINDOW_PROBE","CPSAT_EXPORT_ONLY","CPSAT_REPLAY_DIR"].iter().any(|k| std::env::var_os(k).is_some()) {
-        return Err(pyo3::exceptions::PyValueError::new_err("model-only export, window probe and replay require a fixed packet-bank plan"));
+    // Ordinary layout screening only issues greedy trials. The selected CP model can
+    // still serve the caller's diagnostics. A speculative CP model has no such identity.
+    if speculative_build
+        && use_cpsat
+        && ["CPSAT_WINDOW_PROBE", "CPSAT_EXPORT_ONLY", "CPSAT_REPLAY_DIR"]
+            .iter()
+            .any(|key| std::env::var_os(key).is_some())
+    {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "model-only export, window probe and replay require a fixed packet-bank plan",
+        ));
     }
 
     let mut address_forms_map = std::collections::BTreeMap::new();
@@ -738,7 +746,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             enable_ssa_dce: true, // Remove dead code before scheduling (saves cycles, optimizer time, scratch)
             scheduling_pressure_policy: pressure_policy_kind,
             verify_same_cycle_scratch,
-            export_scratch_allocation_error,
+            export_error_json,
             greedy_use_full_bounds,
             enable_const_choice_hint_pass,
             enable_select_choice_hint_pass,
@@ -1488,6 +1496,43 @@ pub fn derive_tree_access_cost_table(
     let table = crate::kernel_builder::transform::derive_tree_access_costs(&spec)
         .map_err(pyo3::exceptions::PyValueError::new_err)?;
     Ok(table.to_json().to_string())
+}
+
+/// Enumerate guarded ordinary packet-table layouts without scheduling them.
+#[pyfunction]
+pub fn ordinary_packet_layouts(
+    forest_height: usize,
+    n_nodes: usize,
+    batch_size: usize,
+    rounds: usize,
+    values_only: bool,
+    memory_contract: &str,
+) -> PyResult<String> {
+    use crate::kernel_builder::config::{DeepPointerMode, IndexForm, ProblemSpec, SelectBitSource};
+    use crate::kernel_builder::memory_contract::MemoryContract;
+    let spec = ProblemSpec {
+        forest_height,
+        n_nodes,
+        batch_size,
+        rounds,
+        values_only,
+        index_form: IndexForm::Mirrored,
+        select_bit_source: SelectBitSource::Path,
+        memory_contract: MemoryContract::from_json(memory_contract).map_err(pyo3::exceptions::PyValueError::new_err)?,
+        ..ProblemSpec::default()
+    };
+    let rows: Vec<_> = spec.ordinary_packet_layouts().into_iter().map(|candidate| {
+        serde_json::json!({
+            "packet_groups": candidate.packet_groups,
+            "packet_levels": candidate.packet_levels,
+            "shallow_packet_groups": candidate.shallow_packet_groups,
+            "packet_layout": "child-first",
+            "deep_pointer_mode": if candidate.deep_pointer_mode == DeepPointerMode::WindowFlow { "window-flow" } else { "off" },
+            "packet_address_reuse_prefix": candidate.packet_address_reuse_prefix,
+            "packet_address_flow_bias": candidate.packet_address_flow_bias,
+        })
+    }).collect();
+    Ok(serde_json::json!(rows).to_string())
 }
 
 #[derive(serde::Deserialize)]

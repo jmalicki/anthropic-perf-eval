@@ -68,7 +68,7 @@ def build_packet_bank_portfolio(build, scratch_errors, kwargs):
                         | {
                             "output_json": str(schedule_path),
                             "speculative_build": True,
-                            "export_scratch_allocation_error": False,
+                            "export_error_json": False,
                             "run_options_json": json.dumps(run_options),
                         }
                     )

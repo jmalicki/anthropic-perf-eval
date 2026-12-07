@@ -685,11 +685,9 @@ pub fn export_partial_result_on_error(
     ctx: &super::pipeline::PipelineContext,
     error: &KernelBuilderError,
 ) -> Option<String> {
-    let scratch_failure = matches!(error, KernelBuilderError::BudgetExceeded { .. })
-        || error.is_scratch_window_failure();
-    let export_disabled = crate::speculative_build::SpeculativeBuild::active() || std::env::var("SCHEDULER_NO_EXPORT_ON_ERROR").is_ok()
-        || (scratch_failure && !ctx.config.compiler.export_scratch_allocation_error);
-    if export_disabled {
+    let export_disabled = crate::speculative_build::SpeculativeBuild::active()
+        || std::env::var("SCHEDULER_NO_EXPORT_ON_ERROR").is_ok();
+    if export_disabled || !ctx.config.compiler.export_error_json {
         return None;
     }
 
