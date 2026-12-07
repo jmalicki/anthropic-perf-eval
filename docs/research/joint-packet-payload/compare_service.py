@@ -13,8 +13,13 @@ from joint_flow import replay
 from scripts.research.cpsat_proto_ops import solve
 
 
-def compare(raw, witness, target, budget):
-    proof = derive(raw, target, budget)
+def compare(raw, witness, target, budget, *, partition=False):
+    if partition:
+        from choice_service import case_floors
+
+        proof = case_floors(raw, target, budget)
+    else:
+        proof = derive(raw, target, budget)
     if not proof["excludes_horizon"]:
         raise ValueError("the source cutoff is still open")
     source = cp_model_pb2.CpModelProto.FromString(raw)
@@ -63,7 +68,9 @@ if __name__ == "__main__":
     args.add_argument("hint", type=Path)
     args.add_argument("--target", type=int, required=True)
     args.add_argument("--budget", type=float, default=2)
+    args.add_argument("--partition", action="store_true", help="prove the cutoff in every implementation arm")
     p = args.parse_args()
     raw = p.source.read_bytes()
-    hint = json.loads(gzip.decompress(p.hint.read_bytes()))
-    print(json.dumps(compare(raw, hint, p.target, p.budget), indent=2))
+    packed = p.hint.read_bytes()
+    hint = json.loads(gzip.decompress(packed) if p.hint.suffix == ".gz" else packed)
+    print(json.dumps(compare(raw, hint, p.target, p.budget, partition=p.partition), indent=2))

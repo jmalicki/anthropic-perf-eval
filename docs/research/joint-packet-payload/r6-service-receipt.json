@@ -1,0 +1,654 @@
+{
+  "source_sha256": "71e69940e47d01069011fdbfe1fb632405f355cf49db574a1e6687401a17e28f",
+  "native_build": "47d97be8",
+  "mux_overlay": "8a6691a1",
+  "native_source_variables": 73135,
+  "native_source_constraints": 403849,
+  "validated_hint_sha256": "2dc4f6ed6d06a97fa5009a62625353aa0808ac0812cc14a708331bb3450cc97f",
+  "validated_hint_makespan": 886,
+  "validated_hint_selected_arm": 1,
+  "direct_guard_replay": true,
+  "conditional_subtract_window_at_884": {
+    "source_clock": "c12842",
+    "selected_arm": 2,
+    "raw_release": 0,
+    "proved_release": 79,
+    "proved_deadline": 764
+  },
+  "independent_presence_control": {
+    "vectors_checked_per_arm": 256,
+    "cases": [
+      {
+        "original_arm_literal": 0,
+        "fixed_presence_facts": 4,
+        "derived_clock_rows": 0,
+        "inactive_resource_members": 1,
+        "native_and_specialized_solutions": 8
+      },
+      {
+        "original_arm_literal": 1,
+        "fixed_presence_facts": 4,
+        "derived_clock_rows": 0,
+        "inactive_resource_members": 1,
+        "native_and_specialized_solutions": 16
+      },
+      {
+        "original_arm_literal": 2,
+        "fixed_presence_facts": 4,
+        "derived_clock_rows": 1,
+        "inactive_resource_members": 0,
+        "native_and_specialized_solutions": 1
+      }
+    ]
+  },
+  "original_open_transfer": [
+    {
+      "source_sha256": "71e69940e47d01069011fdbfe1fb632405f355cf49db574a1e6687401a17e28f",
+      "horizon": 884,
+      "core_startup": [
+        {
+          "source_sha256": "71e69940e47d01069011fdbfe1fb632405f355cf49db574a1e6687401a17e28f",
+          "horizon": 884,
+          "width": 1,
+          "constraint_counts": {
+            "bool_or": 315,
+            "linear": 472
+          },
+          "lag_counts": {
+            "guarded": 128,
+            "unconditional": 1299
+          },
+          "upper": 8,
+          "minimum_idle": 52,
+          "feasible": 8,
+          "status": "OPTIMAL",
+          "deterministic_budget": 2,
+          "deterministic_time": 0.00033889,
+          "branches": 0,
+          "conflicts": 0
+        },
+        {
+          "source_sha256": "71e69940e47d01069011fdbfe1fb632405f355cf49db574a1e6687401a17e28f",
+          "horizon": 884,
+          "width": 2,
+          "constraint_counts": {
+            "bool_or": 315,
+            "linear": 472
+          },
+          "lag_counts": {
+            "guarded": 128,
+            "unconditional": 1299
+          },
+          "upper": 40,
+          "minimum_idle": 80,
+          "feasible": 40,
+          "status": "OPTIMAL",
+          "deterministic_budget": 2,
+          "deterministic_time": 0.0031574341685672133,
+          "branches": 567,
+          "conflicts": 2
+        },
+        {
+          "source_sha256": "71e69940e47d01069011fdbfe1fb632405f355cf49db574a1e6687401a17e28f",
+          "horizon": 884,
+          "width": 3,
+          "constraint_counts": {
+            "bool_or": 315,
+            "linear": 472
+          },
+          "lag_counts": {
+            "guarded": 128,
+            "unconditional": 1299
+          },
+          "upper": 81,
+          "minimum_idle": 99,
+          "feasible": 81,
+          "status": "OPTIMAL",
+          "deterministic_budget": 2,
+          "deterministic_time": 0.18376714353728502,
+          "branches": 14604,
+          "conflicts": 122
+        }
+      ],
+      "other_startup_credit": 24,
+      "other_startup_guards": 17,
+      "total_startup_credit": 105,
+      "after_drain": {
+        "source_sha256": "71e69940e47d01069011fdbfe1fb632405f355cf49db574a1e6687401a17e28f",
+        "horizon": 884,
+        "head": 0,
+        "tail": 3,
+        "arm": null,
+        "total_work": 52851,
+        "middle_lower": 52757,
+        "middle_capacity": 52860,
+        "excludes": false,
+        "head_projection": {
+          "owners": 0,
+          "owned_issues": 0,
+          "paths": 0
+        },
+        "tail_projection": {
+          "owners": 32,
+          "owned_issues": 864,
+          "paths": 864
+        },
+        "status": "FEASIBLE",
+        "deterministic_budget": 2,
+        "deterministic_time": 2.0001140345180954,
+        "projection_witness": {
+          "head": 0,
+          "tail": 80,
+          "work": 52859,
+          "selected": 0
+        }
+      },
+      "middle_lower": 52652,
+      "middle_capacity": 52680,
+      "excludes_horizon": false
+    },
+    {
+      "source_sha256": "71e69940e47d01069011fdbfe1fb632405f355cf49db574a1e6687401a17e28f",
+      "horizon": 885,
+      "core_startup": [
+        {
+          "source_sha256": "71e69940e47d01069011fdbfe1fb632405f355cf49db574a1e6687401a17e28f",
+          "horizon": 885,
+          "width": 1,
+          "constraint_counts": {
+            "bool_or": 315,
+            "linear": 472
+          },
+          "lag_counts": {
+            "guarded": 128,
+            "unconditional": 1299
+          },
+          "upper": 8,
+          "minimum_idle": 52,
+          "feasible": 8,
+          "status": "OPTIMAL",
+          "deterministic_budget": 2,
+          "deterministic_time": 0.00033889,
+          "branches": 0,
+          "conflicts": 0
+        },
+        {
+          "source_sha256": "71e69940e47d01069011fdbfe1fb632405f355cf49db574a1e6687401a17e28f",
+          "horizon": 885,
+          "width": 2,
+          "constraint_counts": {
+            "bool_or": 315,
+            "linear": 472
+          },
+          "lag_counts": {
+            "guarded": 128,
+            "unconditional": 1299
+          },
+          "upper": 40,
+          "minimum_idle": 80,
+          "feasible": 40,
+          "status": "OPTIMAL",
+          "deterministic_budget": 2,
+          "deterministic_time": 0.0031574341685672133,
+          "branches": 567,
+          "conflicts": 2
+        },
+        {
+          "source_sha256": "71e69940e47d01069011fdbfe1fb632405f355cf49db574a1e6687401a17e28f",
+          "horizon": 885,
+          "width": 3,
+          "constraint_counts": {
+            "bool_or": 315,
+            "linear": 472
+          },
+          "lag_counts": {
+            "guarded": 128,
+            "unconditional": 1299
+          },
+          "upper": 81,
+          "minimum_idle": 99,
+          "feasible": 81,
+          "status": "OPTIMAL",
+          "deterministic_budget": 2,
+          "deterministic_time": 0.18376714353728502,
+          "branches": 14604,
+          "conflicts": 122
+        }
+      ],
+      "other_startup_credit": 24,
+      "other_startup_guards": 17,
+      "total_startup_credit": 105,
+      "after_drain": {
+        "source_sha256": "71e69940e47d01069011fdbfe1fb632405f355cf49db574a1e6687401a17e28f",
+        "horizon": 885,
+        "head": 0,
+        "tail": 3,
+        "arm": null,
+        "total_work": 52851,
+        "middle_lower": 52757,
+        "middle_capacity": 52920,
+        "excludes": false,
+        "head_projection": {
+          "owners": 0,
+          "owned_issues": 0,
+          "paths": 0
+        },
+        "tail_projection": {
+          "owners": 32,
+          "owned_issues": 864,
+          "paths": 864
+        },
+        "status": "FEASIBLE",
+        "deterministic_budget": 2,
+        "deterministic_time": 2.0002970905682216,
+        "projection_witness": {
+          "head": 0,
+          "tail": 80,
+          "work": 52859,
+          "selected": 0
+        }
+      },
+      "middle_lower": 52652,
+      "middle_capacity": 52740,
+      "excludes_horizon": false
+    }
+  ],
+  "matched_native_comparison": {
+    "source_sha256": "71e69940e47d01069011fdbfe1fb632405f355cf49db574a1e6687401a17e28f",
+    "service_proof": {
+      "source_sha256": "71e69940e47d01069011fdbfe1fb632405f355cf49db574a1e6687401a17e28f",
+      "horizon": 884,
+      "cases": [
+        {
+          "original_arm_literal": 52877,
+          "fixed_presence_facts": 20,
+          "derived_clock_rows": 116,
+          "inactive_resource_members": 11,
+          "source_sha256": "db8122518871d0d2000acc2336f474030f3f3f95b722275ed843cc7a25996cec",
+          "horizon": 884,
+          "core_startup": [
+            {
+              "source_sha256": "db8122518871d0d2000acc2336f474030f3f3f95b722275ed843cc7a25996cec",
+              "horizon": 884,
+              "width": 1,
+              "constraint_counts": {
+                "bool_or": 315,
+                "linear": 491
+              },
+              "lag_counts": {
+                "guarded": 128,
+                "unconditional": 1299
+              },
+              "upper": 8,
+              "minimum_idle": 52,
+              "feasible": 8,
+              "status": "OPTIMAL",
+              "deterministic_budget": 2.0,
+              "deterministic_time": 0.00032240999999999997,
+              "branches": 0,
+              "conflicts": 0
+            },
+            {
+              "source_sha256": "db8122518871d0d2000acc2336f474030f3f3f95b722275ed843cc7a25996cec",
+              "horizon": 884,
+              "width": 2,
+              "constraint_counts": {
+                "bool_or": 315,
+                "linear": 491
+              },
+              "lag_counts": {
+                "guarded": 128,
+                "unconditional": 1299
+              },
+              "upper": 40,
+              "minimum_idle": 80,
+              "feasible": 40,
+              "status": "OPTIMAL",
+              "deterministic_budget": 2.0,
+              "deterministic_time": 0.0030628101685672127,
+              "branches": 567,
+              "conflicts": 2
+            },
+            {
+              "source_sha256": "db8122518871d0d2000acc2336f474030f3f3f95b722275ed843cc7a25996cec",
+              "horizon": 884,
+              "width": 3,
+              "constraint_counts": {
+                "bool_or": 315,
+                "linear": 491
+              },
+              "lag_counts": {
+                "guarded": 128,
+                "unconditional": 1299
+              },
+              "upper": 75,
+              "minimum_idle": 105,
+              "feasible": 75,
+              "status": "OPTIMAL",
+              "deterministic_budget": 2.0,
+              "deterministic_time": 0.13478341083151296,
+              "branches": 12484,
+              "conflicts": 84
+            }
+          ],
+          "other_startup_credit": 16,
+          "other_startup_guards": 16,
+          "total_startup_credit": 91,
+          "after_drain": {
+            "source_sha256": "db8122518871d0d2000acc2336f474030f3f3f95b722275ed843cc7a25996cec",
+            "horizon": 884,
+            "head": 0,
+            "tail": 3,
+            "arm": null,
+            "total_work": 52859,
+            "middle_lower": 52783,
+            "middle_capacity": 52860,
+            "excludes": false,
+            "head_projection": {
+              "owners": 0,
+              "owned_issues": 0,
+              "paths": 0
+            },
+            "tail_projection": {
+              "owners": 32,
+              "owned_issues": 864,
+              "paths": 864
+            },
+            "status": "FEASIBLE",
+            "deterministic_budget": 2.0,
+            "deterministic_time": 2.002832211322115,
+            "projection_witness": {
+              "head": 0,
+              "tail": 64,
+              "work": 52859,
+              "selected": 0
+            }
+          },
+          "middle_lower": 52692,
+          "middle_capacity": 52680,
+          "excludes_horizon": true
+        },
+        {
+          "original_arm_literal": 52878,
+          "fixed_presence_facts": 12,
+          "derived_clock_rows": 60,
+          "inactive_resource_members": 11,
+          "source_sha256": "6a1b9473ea77799de63da427c9fb1dec7ccf3ab6fce32f1468429e7054ba3c6a",
+          "horizon": 884,
+          "core_startup": [
+            {
+              "source_sha256": "6a1b9473ea77799de63da427c9fb1dec7ccf3ab6fce32f1468429e7054ba3c6a",
+              "horizon": 884,
+              "width": 1,
+              "constraint_counts": {
+                "bool_or": 315,
+                "linear": 483
+              },
+              "lag_counts": {
+                "guarded": 128,
+                "unconditional": 1299
+              },
+              "upper": 8,
+              "minimum_idle": 52,
+              "feasible": 8,
+              "status": "OPTIMAL",
+              "deterministic_budget": 2.0,
+              "deterministic_time": 0.00032625,
+              "branches": 0,
+              "conflicts": 0
+            },
+            {
+              "source_sha256": "6a1b9473ea77799de63da427c9fb1dec7ccf3ab6fce32f1468429e7054ba3c6a",
+              "horizon": 884,
+              "width": 2,
+              "constraint_counts": {
+                "bool_or": 315,
+                "linear": 483
+              },
+              "lag_counts": {
+                "guarded": 128,
+                "unconditional": 1299
+              },
+              "upper": 40,
+              "minimum_idle": 80,
+              "feasible": 40,
+              "status": "OPTIMAL",
+              "deterministic_budget": 2.0,
+              "deterministic_time": 0.0030758941685672127,
+              "branches": 567,
+              "conflicts": 2
+            },
+            {
+              "source_sha256": "6a1b9473ea77799de63da427c9fb1dec7ccf3ab6fce32f1468429e7054ba3c6a",
+              "horizon": 884,
+              "width": 3,
+              "constraint_counts": {
+                "bool_or": 315,
+                "linear": 483
+              },
+              "lag_counts": {
+                "guarded": 128,
+                "unconditional": 1299
+              },
+              "upper": 75,
+              "minimum_idle": 105,
+              "feasible": 75,
+              "status": "OPTIMAL",
+              "deterministic_budget": 2.0,
+              "deterministic_time": 0.13480403083151293,
+              "branches": 12484,
+              "conflicts": 84
+            }
+          ],
+          "other_startup_credit": 16,
+          "other_startup_guards": 16,
+          "total_startup_credit": 91,
+          "after_drain": {
+            "source_sha256": "6a1b9473ea77799de63da427c9fb1dec7ccf3ab6fce32f1468429e7054ba3c6a",
+            "horizon": 884,
+            "head": 0,
+            "tail": 3,
+            "arm": null,
+            "total_work": 52851,
+            "middle_lower": 52775,
+            "middle_capacity": 52860,
+            "excludes": false,
+            "head_projection": {
+              "owners": 0,
+              "owned_issues": 0,
+              "paths": 0
+            },
+            "tail_projection": {
+              "owners": 32,
+              "owned_issues": 864,
+              "paths": 864
+            },
+            "status": "FEASIBLE",
+            "deterministic_budget": 2.0,
+            "deterministic_time": 2.0001054436372456,
+            "projection_witness": {
+              "head": 0,
+              "tail": 64,
+              "work": 52851,
+              "selected": 1
+            }
+          },
+          "middle_lower": 52684,
+          "middle_capacity": 52680,
+          "excludes_horizon": true
+        },
+        {
+          "original_arm_literal": 52879,
+          "fixed_presence_facts": 20,
+          "derived_clock_rows": 135,
+          "inactive_resource_members": 10,
+          "source_sha256": "e7d09746d2017cf394e23f589bcdad2ebde60fe3a6384c1288ce66d768ffca1b",
+          "horizon": 884,
+          "core_startup": [
+            {
+              "source_sha256": "e7d09746d2017cf394e23f589bcdad2ebde60fe3a6384c1288ce66d768ffca1b",
+              "horizon": 884,
+              "width": 1,
+              "constraint_counts": {
+                "bool_or": 315,
+                "linear": 491
+              },
+              "lag_counts": {
+                "guarded": 128,
+                "unconditional": 1299
+              },
+              "upper": 8,
+              "minimum_idle": 52,
+              "feasible": 8,
+              "status": "OPTIMAL",
+              "deterministic_budget": 2.0,
+              "deterministic_time": 0.00032240999999999997,
+              "branches": 0,
+              "conflicts": 0
+            },
+            {
+              "source_sha256": "e7d09746d2017cf394e23f589bcdad2ebde60fe3a6384c1288ce66d768ffca1b",
+              "horizon": 884,
+              "width": 2,
+              "constraint_counts": {
+                "bool_or": 315,
+                "linear": 491
+              },
+              "lag_counts": {
+                "guarded": 128,
+                "unconditional": 1299
+              },
+              "upper": 40,
+              "minimum_idle": 80,
+              "feasible": 40,
+              "status": "OPTIMAL",
+              "deterministic_budget": 2.0,
+              "deterministic_time": 0.0030628101685672127,
+              "branches": 567,
+              "conflicts": 2
+            },
+            {
+              "source_sha256": "e7d09746d2017cf394e23f589bcdad2ebde60fe3a6384c1288ce66d768ffca1b",
+              "horizon": 884,
+              "width": 3,
+              "constraint_counts": {
+                "bool_or": 315,
+                "linear": 491
+              },
+              "lag_counts": {
+                "guarded": 128,
+                "unconditional": 1299
+              },
+              "upper": 75,
+              "minimum_idle": 105,
+              "feasible": 75,
+              "status": "OPTIMAL",
+              "deterministic_budget": 2.0,
+              "deterministic_time": 0.13478341083151296,
+              "branches": 12484,
+              "conflicts": 84
+            }
+          ],
+          "other_startup_credit": 16,
+          "other_startup_guards": 16,
+          "total_startup_credit": 91,
+          "after_drain": {
+            "source_sha256": "e7d09746d2017cf394e23f589bcdad2ebde60fe3a6384c1288ce66d768ffca1b",
+            "horizon": 884,
+            "head": 0,
+            "tail": 3,
+            "arm": null,
+            "total_work": 52875,
+            "middle_lower": 52799,
+            "middle_capacity": 52860,
+            "excludes": false,
+            "head_projection": {
+              "owners": 0,
+              "owned_issues": 0,
+              "paths": 0
+            },
+            "tail_projection": {
+              "owners": 32,
+              "owned_issues": 864,
+              "paths": 864
+            },
+            "status": "FEASIBLE",
+            "deterministic_budget": 2.0,
+            "deterministic_time": 2.000049528249721,
+            "projection_witness": {
+              "head": 0,
+              "tail": 64,
+              "work": 52875,
+              "selected": 2
+            }
+          },
+          "middle_lower": 52708,
+          "middle_capacity": 52680,
+          "excludes_horizon": true
+        }
+      ],
+      "excludes_horizon": true
+    },
+    "requested_units": 2.0,
+    "compared": {
+      "source": {
+        "status": "FEASIBLE",
+        "objective": 886.0,
+        "bound": 883.0,
+        "deterministic_time": 2.0005475373025168,
+        "identical_to_checked_hint": true
+      },
+      "strengthened": {
+        "status": "FEASIBLE",
+        "objective": 886.0,
+        "bound": 885.0,
+        "deterministic_time": 2.0005475373025168,
+        "identical_to_checked_hint": true
+      }
+    }
+  },
+  "h885_direct_projection_probes": [
+    {
+      "requested_units": 2,
+      "arm": 1,
+      "horizon": 885,
+      "launch": 6,
+      "drain": 3,
+      "status": "UNKNOWN",
+      "deterministic_time": 2.000271947343303,
+      "cap": 52560,
+      "minimum_work": 52851,
+      "rows": 23361,
+      "variables": 11034,
+      "witness": null
+    },
+    {
+      "requested_units": 12,
+      "arm": 1,
+      "horizon": 885,
+      "launch": 6,
+      "drain": 3,
+      "status": "UNKNOWN",
+      "deterministic_time": 12.000267038400908,
+      "cap": 52560,
+      "minimum_work": 52851,
+      "rows": 23361,
+      "variables": 11034,
+      "witness": null
+    }
+  ],
+  "proof_checkout_base": "c2fa04e15a87e18faa72a4dbf48d180dac394b1c",
+  "h885_unrestricted_native_probe": {
+    "source_sha256": "71e69940e47d01069011fdbfe1fb632405f355cf49db574a1e6687401a17e28f",
+    "status": "UNKNOWN",
+    "objective": null,
+    "bound": 885.0,
+    "deterministic_budget": 4,
+    "deterministic_time": 4.779729603339573,
+    "coordinates": 0,
+    "branches": 8740,
+    "kept_all_arms": true,
+    "made_makespan_equal_to": 885,
+    "hint_repair_conflict_limit": 10000
+  }
+}

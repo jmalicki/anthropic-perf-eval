@@ -14,6 +14,8 @@ from startup_choices import launch_bounds
 
 def derive(raw, target, budget, *, width=3, drain=3):
     """Exclude all makespans at most target if the middle service cannot fit."""
+    if min(width, drain) < 1 or width + drain >= target:
+        raise ValueError("startup and drain must be disjoint and leave an interior tick")
     _, _, _, _, _, tasks, _, dates = prepare(raw, target)
     costs = Counter()
     for engine, _, guard in tasks:
