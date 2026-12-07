@@ -701,7 +701,7 @@ pub struct Resolution {
 impl Resolution {
     /// True when nothing changes.
     pub fn is_empty(&self) -> bool {
-        self.alternative_taken.is_empty() && self.absent_roots.is_empty()
+        self.alternative_taken.is_empty() && self.absent_roots.is_empty() && self.derive_inputs.is_empty()
     }
 }
 
@@ -1347,6 +1347,49 @@ mod cpsat_tests {
         assert_eq!(result.makespan, 3);
         assert!(result.vector_const_resolution.alternative_taken.contains(&derived));
         assert!(result.vector_const_resolution.absent_roots.contains(&second_root));
+    }
+
+    #[test]
+    fn mux_owned_scalar_keeps_its_structural_presence() {
+        use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl, Expansion, Optional};
+        use crate::types::Engine;
+        let (mut ops, zero) = program(&[1], true);
+        let zero = zero.unwrap();
+        let root = ops.iter().position(|op| op.opcode == Opcode::ConstChoice).unwrap();
+        let offered = ops.iter().position(|op| op.opcode == Opcode::Vbroadcast).unwrap();
+        ops[offered].parallel_mux_choice = true;
+        let source = ops[offered].clone();
+        let mut second = SsaOp::new(30, Engine::Valu, Opcode::Vbroadcast, Some(VReg::vector(30)), source.srcs.clone());
+        second.dep_ids.insert(ops[root].id);
+        ops.push(second);
+        let template = |id| {
+            SsaOp::new(
+                id,
+                Engine::Valu,
+                Opcode::Eq,
+                Some(VReg::vector(u32::try_from(id).unwrap())),
+                vec![Operand::VReg(zero); 2],
+            )
+        };
+        let original = vec![source.dest.unwrap(), VReg::vector(30)];
+        let groups = vec![AltGroup {
+            inline_ops: vec![source.id, 30],
+            address_bindings: vec![],
+            outputs: original.clone(),
+            implementations: vec![
+                AltImpl { name: "two-broadcasts".into(), ops: vec![], outputs: original },
+                AltImpl {
+                    name: "two-ones".into(),
+                    ops: vec![template(40), template(41)],
+                    outputs: vec![VReg::vector(40), VReg::vector(41)],
+                },
+            ],
+        }];
+        let exp = Expansion::build(&ops, &groups, &|_| false, None).unwrap();
+        assert!(matches!(exp.optional[root], Some(Optional::Producer { .. })));
+        let plan = Plan::find_with_groups(&exp.ops, None, true, true, Some(&exp)).unwrap();
+        assert!(plan.sites.iter().all(|site| site.root != root));
+        assert!(!plan.optional_roots.contains_key(&root));
     }
 
     #[test]
