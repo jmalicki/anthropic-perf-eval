@@ -1,0 +1,53 @@
+{
+  "cycles": 897,
+  "issued": {
+    "load": 1654,
+    "flow": 780,
+    "valu": 5357,
+    "alu": 10640,
+    "store": 95
+  },
+  "arithmetic_lanes": 53496,
+  "peak_live": 1252,
+  "selected": [],
+  "frame": true,
+  "replay": {
+    "cycles": 897,
+    "samples": [
+      {
+        "layout": "problem",
+        "seed": 123,
+        "cycles": 897
+      },
+      {
+        "layout": "problem",
+        "seed": 9241,
+        "cycles": 897
+      },
+      {
+        "layout": "upstream.tests.frozen_problem",
+        "seed": 123,
+        "cycles": 897
+      },
+      {
+        "layout": "upstream.tests.frozen_problem",
+        "seed": 9241,
+        "cycles": 897
+      }
+    ],
+    "score_kind": "sampled_frozen_max_not_proven_worst",
+    "values_only": true,
+    "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts"
+  },
+  "visit_vloads": {
+    "3": 256,
+    "5": 256,
+    "6": 0,
+    "7": 256,
+    "8": 0,
+    "9": 256,
+    "10": 256
+  },
+  "ssa_sha256": "1610a5eac7905e4274de522030324dd3508f1425992924348770b810a2487116",
+  "kernel_sha256": "aa2d24a2c7740c49d4cb3ac845bc2ce4ceca8eaa79e28e51c0f24dcf4d881c0b"
+}

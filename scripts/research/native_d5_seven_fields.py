@@ -28,7 +28,7 @@ def d5_start(row):
     return FIRST + 7 * row + (SECOND - FIRST - 112 if row >= 16 else 0)
 
 
-def destination(word, aligned=False):
+def destination(word, aligned=False, d3_start=d3_start, d5_start=d5_start):
     if word < 24:
         row, lane = divmod(word, 3)
         return "tree", d3_start(row) + lane
@@ -39,7 +39,7 @@ def destination(word, aligned=False):
     return "slab", 4 * row + (lane + 1) % 3 + int(aligned)
 
 
-def packet_start(round_id, old, aligned=False):
+def packet_start(round_id, old, aligned=False, d3_start=d3_start, d5_start=d5_start):
     if round_id in (3, 14):
         return "tree", d3_start(old // 3)
     if round_id == 5:
@@ -106,13 +106,13 @@ def assemble_epochs(original, inject):
     return epochs, tape
 
 
-def pointer_fields(tape, epochs, inject, shared):
+def pointer_fields(tape, epochs, inject, shared, d5_start=d5_start, pointer_home=POINTER_HOME):
     result = {}
     for after, rows in inject.items():
         for tick in range(epochs[after] + 1, epochs[after] + len(rows) + 1):
             for engine, slots in tape[tick].items():
                 for slot in slots:
-                    idx = slot[1] - POINTER_HOME
+                    idx = slot[1] - pointer_home
                     if 0 <= idx < 128:
                         row, inverse_q = divmod(idx, 4)
                         result["tree", d5_start(row) + 6 - inverse_q] = tick, engine, tuple(slot)
@@ -228,7 +228,12 @@ def route_d3_d5(code, raw_pointers, folds):
         replace(tick, "valu", list(slot), [*slot[:3], VNEG7, slot[4]])
 
 
-def build(archive, *, aligned=False):
+def build(archive, *, aligned=False, temporal=None):
+    if temporal and not aligned:
+        raise ValueError("temporal geometry requires aligned pointer fields")
+    tables, bank = (temporal.tables, temporal.bank) if temporal else (TABLES, BANK)
+    d3, d5 = (temporal.layout.d3.__getitem__, temporal.layout.d5.__getitem__) if temporal else (d3_start, d5_start)
+    pointer_home = temporal.pointer_home if temporal else POINTER_HOME
     original = base.read_pinned(archive / "native.kernel.json", base.KERNEL_SHA)["instrs"]
     export = base.read_pinned(archive / "native.ssa.json", base.SSA_SHA)
     ssa = base.Schedule(export)
@@ -237,11 +242,13 @@ def build(archive, *, aligned=False):
         key = op["cycle"], op["engine"], (op["slot"][0], *map(int, op["slot"][1:]))
         sid, _ = ssa.owner[i]
         owners[key] = ssa.ssa[sid] if sid is not None else None
+    if temporal:
+        original, owners = temporal.exchange(original, owners)
     calendar = base.Calendar(original)
     census = base.provenance(original, owners, calendar, 7)
     assert base.provenance(original, owners, calendar, 8) == census
     entry, entry_loads, finals, raw_stage, packets, _, _ = census
-    offsets = {start for lo, hi in (*TABLES, BANK) for start in range(lo, hi, 8)}
+    offsets = {start for lo, hi in (*tables, bank) for start in range(lo, hi, 8)}
     raw, last = scan_raw(original, 7, offsets)
     assert scan_raw(original, 8, offsets) == (raw, last)
 
@@ -279,7 +286,7 @@ def build(archive, *, aligned=False):
         latest = max(birth[0] for birth in shared.values())
         assert latest == 54
         mids = [
-            {"alu": [["-", POINTER_HOME + 2 * k, shared[k][2][1], STEP4] for k in range(first, min(first + 12, 64))]}
+            {"alu": [["-", pointer_home + 2 * k, shared[k][2][1], STEP4] for k in range(first, min(first + 12, 64))]}
             for first in range(0, 64, 12)
         ]
         injections = {0: aligned_bootstrap(), latest: mids}
@@ -302,7 +309,7 @@ def build(archive, *, aligned=False):
         # Original VSTORE lane order identifies the existing XOR definition.
         token = calendar.effects[shifted(site)][1][1][1][word % 8]
         stage[word] = shifted(site), token
-    fields = pointer_fields(taped, epochs, injections, shared)
+    fields = pointer_fields(taped, epochs, injections, shared, d5, pointer_home)
     shared_tokens = {calendar.effects[shifted(key)][0][0] for key in shared.values()}
 
     demand = defaultdict(list)
@@ -310,17 +317,17 @@ def build(archive, *, aligned=False):
         width = 7 if round_id == 5 else 3
         for key, options in sites:
             for old in options:
-                region, start = packet_start(round_id, old, aligned)
+                region, start = packet_start(round_id, old, aligned, d3, d5)
                 for lane in range(5, 8) if round_id == 7 else range(width):
                     demand[region, start + lane].append(epochs[key[0]])
     assert all(max(demand["slab", w], default=-1) < epochs[tick] for w, tick in finals.items())
-    cells = {destination(w, aligned): births[token][0] + 1 for w, (_, token) in stage.items()}
+    cells = {destination(w, aligned, d3, d5): births[token][0] + 1 for w, (_, token) in stage.items()}
     cells.update({cell: key[0] + 1 for cell, key in fields.items()})
     capacity = [base.isa.SLOT_LIMITS["store"] - len(bundle.get("store", ())) for bundle in taped]
     for key in {site for site, _ in stage.values()}:
         capacity[key[0]] += 1
     windows = {}
-    for region, offset in [("tree", w) for lo, hi in TABLES for w in range(lo, hi, 8)] + [
+    for region, offset in [("tree", w) for lo, hi in tables for w in range(lo, hi, 8)] + [
         ("slab", w) for w in range(0, 512, 8)
     ]:
         if region == "tree":
@@ -338,6 +345,8 @@ def build(archive, *, aligned=False):
         release = max((t + 1 for word in range(offset, offset + 8) for t in demand["tree", word]), default=epochs[860])
         windows["restore", offset] = release, len(taped) - 1
 
+    if temporal:
+        temporal.later_pass(windows, epochs, demand)
     solution, raw_edits, raw_pointers, extended = place_addresses(
         calendar, births, addresses, windows, capacity, raw, shared=shared_tokens
     )
@@ -351,7 +360,7 @@ def build(archive, *, aligned=False):
         {},
         RAW_HOME,
         solution,
-        destination=lambda w: destination(w, aligned),
+        destination=lambda w: destination(w, aligned, d3, d5),
         extra_definitions=fields,
         share_store_addresses=aligned,
         packing_limit=HELPERS.start if aligned else None,
@@ -370,10 +379,13 @@ def build(archive, *, aligned=False):
         and slot[3] == 137
     ]
     assert len(folds) == 24
-    route_d3_d5(body, raw_pointers, folds)
+    if temporal is None:
+        route_d3_d5(body, raw_pointers, folds)
     shifted_injections = {
         tick: assembled[epochs[tick] + 1 : epochs[tick] + 1 + len(rows)] for tick, rows in injections.items()
     }
+    if temporal:
+        temporal.early_pass(body, shifted_injections, physical, solution)
     prefix = [bundle for rows in shifted_injections.values() for bundle in rows]
     assert all(
         len(slots) <= base.isa.SLOT_LIMITS[engine] for bundle in [*body, *prefix] for engine, slots in bundle.items()
@@ -383,10 +395,12 @@ def build(archive, *, aligned=False):
         "prefix_bundles": shift,
         "prefix_issues": dict(Counter(engine for bundle in prefix for engine, slots in bundle.items() for _ in slots)),
         "stores": [(kind, offset, tick - shift) for (kind, offset), tick in solution.items()],
-        "last_raw_read_by_region": [[lo, hi, max(last[w] for w in range(lo, hi))] for lo, hi in (*TABLES, BANK)],
+        "last_raw_read_by_region": [[lo, hi, max(last[w] for w in range(lo, hi))] for lo, hi in (*tables, bank)],
         "extended_slab_pointers": len(extended),
         "packed_max_word": physical["packing_max_scratch_word"],
     }
+    if temporal:
+        report["bank_pointers"] = {k: raw_pointers[k] for k in (bank[0], bank[0] + 8)}
     if aligned:
         report["shared_slab_bases"] = len(shared)
         return original, export, body, shifted_injections, report

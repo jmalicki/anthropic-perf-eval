@@ -1282,6 +1282,7 @@ mod tests {
         use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl};
         let group = || AltGroup {
             inline_ops: vec![], outputs: vec![], address_bindings: vec![],
+            conditional_scratch_input: None,
             implementations: (0..2).map(|_| AltImpl { name: String::new(), ops: vec![], outputs: vec![] }).collect(),
         };
         let expansion = Expansion {

@@ -16,11 +16,11 @@ An eight-round, height-seven program with 256 inputs supplies two matched child/
 
 On the full 889-cycle two-child source, exchange and same-home both use 53,070 arithmetic lanes, 1,661 LOAD, 1,119 STORE and 858 FLOW. Exchange takes 890 cycles and raises peak scratch from 1,483 to 1,507. Both schedules pass dataflow and reference replay.
 
-On the 888-cycle private-child source, exchanging all 12 selected sites reduces unplaced SSA from 13,207 to 13,185 operations. The savings are 12 vector selects, nine scalar additions and one constant choice. Reusing the backing adds 19,200 WAW, 9,024 WAR and 768 RAW edges, all from round six to round seven. The dedicated source has zero direct memory edges between these rounds. The all-exchanged greedy schedule attempts 3,563 live words against its 1,535-word budget and cannot allocate a 14-word group. Exchanging just group 6 or 17 while leaving the other eleven private also fails allocation. These are failures of the tested schedules. The full unplaced temporal checker proves 160 of 256 output words on each ABI and leaves the 96 affected lanes unresolved. The cheaper address calculation has no measured cycle win in these controls.
+On the 888-cycle private-child source, exchanging all 12 selected sites reduces unplaced SSA from 13,207 to 13,185 operations. The savings are 12 vector selects, nine scalar additions and one constant choice. Reusing the backing adds 19,200 WAW, 9,024 WAR and 768 RAW edges, all from round six to round seven. The dedicated source has zero direct memory edges between these rounds. The all-exchanged greedy schedule attempts 3,563 live words against its 1,535-word budget and cannot allocate a 14-word group. Exchanging just group 6 or 17 while leaving the other eleven private also fails allocation. These are failures of the tested schedules. The original whole-output temporal checker resolved 160 of 256 output words on each ABI. The 96 remaining words are the twelve affected groups. The source-order proof below resolves those groups as well. The cheaper address calculation has no measured cycle win in these controls.
 
 ## Reproduce
 
-Use a Python extension built from this checkout. From the repository root, set `PYTHONPATH=.` and give each command a new output directory. Run each native build in a project build slot. The driver records original source counts even when final allocation fails.
+Use a Python extension built from this checkout. From the repository root, set `PYTHONPATH=.` and give each command a new output directory. Run each native build in a project build slot. The driver records original source counts even when final allocation fails. Pass `--unplaced-only` to skip placement.
 
 ```sh
 study=docs/research/exchanged-child-bank/compare.py
@@ -32,6 +32,24 @@ python "$study" 889 exchange "$OUT/exchanged889"
 python "$study" 888 private "$OUT/private888"
 python "$study" 888 exchange "$OUT/exchanged888"
 python "$study" 888 private "$OUT/one888" --exchange-group 6
+```
+
+### Full source-order proof
+
+The checked inputs are the private and exchanged exports of the same height-10, 256-input, 16-round rollout plan. The proof uses the benchmark's Tree and Values words in `[0, 2^30)`, zero initial Indices, and separate fixed seven- and eight-word headers. It permits temporary writes only to checked Values words. Final computed Values stores cover all temporarily written words. Tree and the rest of the non-Indices frame are compared. The proof interprets the unplaced SSA in source order.
+
+Each bank reload follows its own contiguous stores. Eight unconditional writes initialize its eight words. The checker recovers the actual Boolean address predicates, proves that lane target sets cannot collide, and enumerates all two-way child and four-way descendant routes. It compares the last writer's payload SSA identity for arbitrary 32-bit payloads. Per ABI it checks 192 child cases across 12 groups and 1,024 descendant cases across 32 groups. The checked dirty windows exclude all 1,024 nonbank loads that could otherwise see staged values. Six final Values stores cover the 48 touched words in the private arm. Five cover the 40 words in the exchange arm.
+
+After each reload the proof substitutes the same symbolic result vector in both arms. Ordinary address arithmetic, hashing, and later memory operations then use their original SSA definitions. The checker compares their expression graphs, including all 1,665 unstaged memory accesses and the input expressions for every checked bank. This composes the local last-writer equalities without enumerating the joint branch space. The proof does not imply an available scratch allocation or authenticate a scheduled full tape.
+
+The tracked receipt pins both source files by SHA256. The wrong-writer control changes the first exchanged default payload and must fail at round 6, group 6, lane 0.
+
+```sh
+proof=docs/research/exchanged-child-bank/route_witness.py
+python "$study" 888 private "$OUT/source-private" --unplaced-only
+python "$study" 888 exchange "$OUT/source-exchange" --unplaced-only
+python "$proof" "$OUT/source-private/unplaced.json" "$OUT/source-exchange/unplaced.json" --historical
+python "$proof" "$OUT/source-private/unplaced.json" "$OUT/source-exchange/unplaced.json" --historical --bad-writer
 ```
 
 ### Which memory edges affect the fixed graph?

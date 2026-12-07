@@ -40,6 +40,12 @@ In a minimization model, the root objective lower bound is a second measure of s
 
 The profiler works outside the compiler. It consumes exported models, partial assignments and named projections. The compiler supplies semantic identities, operation-to-resource mappings and validity arguments. This division also permits independent experiments with other CP-SAT models. Richer attribution, such as recording which individual propagator justified every deletion, would need further instrumentation. Public response counters are aggregate. [OR-Tools response schema](https://github.com/google/or-tools/blob/stable/ortools/sat/cp_model.proto)
 
+For a declared fixed-arm scheduling DAG, run the endpoint-window diagnostic
+at the target horizon. Its proof reports a concrete resource interval and the
+jobs that exhaust it, and the independent replay checks the same declaration.
+Use the ordinary paired probe to measure whether the solver already makes the
+deduction. [Endpoint diagnostic](../../packages/cpsat_lab/docs/endpoint-windows.md)
+
 ## A full-size control
 
 On the fixed 883 native emission at horizon 882 we compared the original decision model with a second model that explicitly fills each issue engine after the horizon. The reservation expresses capacity that is already unavailable. The scratch constraint and the scheduling choices are identical. OR-Tools 9.15.6755 presolve, with zero branches, returned exactly the same domains for all 12,027 issue clocks, 3,816 shift choices, and makespan. Each arm retained 8,298,028 instruction–tick pairs. Presolve consumed 0.174893 and 0.175626 deterministic units respectively. In matched full searches, each arm used approximately 16 deterministic units, retained the 880 lower bound, and returned `UNKNOWN`. This particular encoding of the empty tail supplies no additional measured filtering on these projections. The result leaves other ways of reasoning about the tail open. [Full control export settings and digest](https://github.com/jmalicki/anthropic-perf-eval/pull/520)

@@ -1567,7 +1567,27 @@ def check_delta_select_fma_form_needs_boolean(ctx=None) -> tuple[str, str, float
     return ("R40-delta-select-fma-form-needs-boolean", str(solver.check()), 0.0, _stats(solver))
 
 
+def check_signed_mask_record_bounds(ctx=None) -> tuple[str, str, float, dict]:
+    """An arbitrary word OR a sign-set mask stays in its signed interval.
+
+    For the four-field record, the two finite signed factors produce four
+    possible displacements modulo the machine word. The R3 row varies
+    independently across its eight admitted values.
+    """
+    x, mask, pred, row = (_bv(name) for name in ("x", "mask", "pred", "row"))
+    masked = x | mask
+    bit = pred & _const(1)
+    multiplier = x | _const(-2)
+    bias = bit * _const(112) + _const(-56)
+    offset = _const(112) + _const(7) * row + bias * multiplier
+    return _refute("signed-mask-record-bounds",
+                   And(mask < 0, Or(masked < mask, masked >= 0)),
+                   And(ULT(row, _const(8)), Or(ULT(_const(273), offset), URem(offset, _const(7)) != 0)),
+                   ctx=ctx)
+
+
 REWRITE_CHECKS = [
+    ("signed-mask-record-bounds", "Signed mask range and relative record offsets", check_signed_mask_record_bounds),
     ("R1-hash-fma-fusion", "Hash stages 0/2/4 equal one multiply_add", check_hash_fma_fusion),
     ("R2-stage5-xor-deferral", "Stage-5 constant deferred into the next round's node XOR", check_stage5_xor_deferral),
     ("R3-branch-offset", "Branch on the optimised-form value picks the reference child", check_branch_offset_on_optimised_value),

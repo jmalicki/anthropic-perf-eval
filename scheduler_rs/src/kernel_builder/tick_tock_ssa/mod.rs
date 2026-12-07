@@ -128,6 +128,7 @@ pub struct SsaScheduleResult {
     pub early_branch_bit_sites: Vec<(u32, u32)>,
     pub shared_route_report: Option<crate::kernel_builder::transform::shared_route::SharedRouteReport>,
     pub route_lane_report: crate::kernel_builder::transform::route_produced_lanes::RouteReport,
+    pub packet_bank_selection: Option<crate::kernel_builder::transform::packet_grandchild_bank::BankSelectionReport>,
     pub pure_cse: Option<crate::kernel_builder::transform::pure_cse::PureCseReport>,
     /// Live-ins and live-outs when the schedule is of a cut (`kernel_builder::subprogram`);
     /// None for a whole kernel.
@@ -167,6 +168,8 @@ pub struct SsaTickTockKernelBuilder {
     /// Per-solve CP-SAT budget in deterministic time (None = wall-clock limit only). Set
     /// before `build_and_schedule_cpsat`; applies to the per-section and full-kernel solves.
     pub cpsat_deterministic_time: Option<f64>,
+    /// Optional verified whole-program origin rewrite after the unplaced pipeline.
+    pub origin_certificate: Option<crate::kernel_builder::transform::origin_delta::Certificate>,
     /// Switchable CP-SAT configuration for the full-kernel solve (workers, search mode, ...).
     /// The default leaves the model and the solver parameters as they were. Set after `new()`.
     pub cpsat_tuning: crate::cpsat_scheduler::CpsatTuning,
@@ -659,6 +662,19 @@ impl std::fmt::Display for KernelBuilderError {
 
 impl std::error::Error for KernelBuilderError {}
 
+impl KernelBuilderError {
+    pub(crate) fn is_scratch_window_failure(&self) -> bool {
+        matches!(
+            self,
+            Self::Other(reason)
+                if reason
+                    .strip_prefix("no ")
+                    .and_then(|detail| detail.split_once("-word scratch window for VReg "))
+                    .is_some_and(|(width, _)| width.parse::<usize>().is_ok())
+        )
+    }
+}
+
 /// Export partial schedule result to JSON on error for debugging/reproduction.
 ///
 /// This function attempts to write a partial `SsaScheduleResult` to JSON even when
@@ -671,8 +687,9 @@ pub fn export_partial_result_on_error(
     ctx: &super::pipeline::PipelineContext,
     error: &KernelBuilderError,
 ) -> Option<String> {
-    let export_disabled = std::env::var("SCHEDULER_NO_EXPORT_ON_ERROR").is_ok();
-    if export_disabled {
+    let export_disabled = crate::speculative_build::SpeculativeBuild::active()
+        || std::env::var("SCHEDULER_NO_EXPORT_ON_ERROR").is_ok();
+    if export_disabled || !ctx.config.compiler.export_error_json {
         return None;
     }
 
@@ -724,6 +741,7 @@ pub fn export_partial_result_on_error(
         early_branch_bit_sites: ctx.early_branch_bit_sites.clone(),
         shared_route_report: ctx.shared_route_report.clone(),
         route_lane_report: ctx.route_lane_report.clone(),
+        packet_bank_selection: ctx.packet_bank_selection.clone(),
         pure_cse: ctx.pure_cse.clone(),
         subprogram: ctx.subprogram.clone(),
     };
@@ -819,6 +837,7 @@ impl SsaTickTockKernelBuilder {
             instantiation: tree_access_transform.then(Default::default),
             zero_vreg: None,
             cpsat_deterministic_time: None,
+            origin_certificate: None,
             cpsat_tuning: crate::cpsat_scheduler::CpsatTuning::default(),
             cpsat_scratch_time: crate::cpsat_scheduler::ScratchTime::default(),
             greedy_forced_shifts: None,
@@ -864,6 +883,14 @@ impl SsaTickTockKernelBuilder {
     }
 
     pub(crate) fn build_checked(&mut self) -> Result<SsaProgram, KernelBuilderError> {
+        #[cfg(feature = "cpsat")]
+        if !self.config.compiler.packet_child_exchanged_bank_sites.is_empty()
+            && self.cpsat_tuning.packet_payload_choice.is_some()
+        {
+            return Err(KernelBuilderError::Other(
+                "exchanged child banks cannot compose with cpsat packet payload choices".into(),
+            ));
+        }
         let program = self.build();
         self.check_tree_packet_observers(&program.ops).map_err(KernelBuilderError::Other)?;
         Ok(program)
@@ -983,7 +1010,14 @@ impl SsaTickTockKernelBuilder {
         ctx.tree_access = self.take_tree_access_transform_input();
         ctx.restored_affine_tree = self.restored_affine_tree();
         ctx.memory_contract = Some(self.store_contract());
-        ctx.run_greedy_pipeline(self.config.compiler.enable_ssa_dce).map_err(|e| {
+        let schedule = if let Some(certificate) = &self.origin_certificate {
+            ctx.run_unplaced_pipeline(self.config.compiler.enable_ssa_dce)
+                .and_then(|()| ctx.apply_origin_certificate(certificate))
+                .and_then(|()| ctx.run_greedy_after_unplaced())
+        } else {
+            ctx.run_greedy_pipeline(self.config.compiler.enable_ssa_dce)
+        };
+        schedule.map_err(|e| {
             let error = KernelBuilderError::Other(e);
             export_partial_result_on_error_safe(&ctx, &error);
             error
@@ -1171,6 +1205,14 @@ impl SsaTickTockKernelBuilder {
         if self.config.compiler.enable_ssa_dce {
             run_pass_with_error_export!(&mut ctx, &DcePass);
             run_pass_with_error_export!(&mut ctx, &ComputeDependenciesPass);
+        }
+
+        if let Some(certificate) = &self.origin_certificate {
+            ctx.apply_origin_certificate(certificate).map_err(|message| {
+                let error = KernelBuilderError::Other(message);
+                export_partial_result_on_error_safe(&ctx, &error);
+                error
+            })?;
         }
 
         // DCE assertion: every defined VReg must have a use
@@ -1899,7 +1941,7 @@ impl SsaTickTockKernelBuilder {
         } else {
             vec![]
         };
-        let cse_groups_ref = if cse_groups.is_empty() { None } else { Some(cse_groups.as_slice()) };
+
 
         // Window optimality probe (analysis only; CPSAT_WINDOW_PROBE=spec.json): instead of the
         // whole-program solve, re-optimise windows of the warm start with everything outside
@@ -1913,7 +1955,20 @@ impl SsaTickTockKernelBuilder {
                 return Err(error);
             }
         };
-        if cpsat_config.tuning.boolean_select_fma {
+        if window_probe_spec.is_none() && ctx.ops.iter().any(|op| op.parallel_mux_choice) {
+            let reserved = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+            crate::kernel_builder::transform::collected_field_select::offer_groups(&mut ctx, reserved);
+        }
+        if cpsat_config.tuning.gather_pack_choice && !cpsat_config.scratch_pools && window_probe_spec.is_none() {
+            let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+            let count = ctx.offer_gather_pack_choices(first_vreg).map_err(KernelBuilderError::Other)?;
+            if verbose {
+                eprintln!("  Gather packing: {count} alternative sites");
+            }
+            ctx.transform_sites.push(("gather-pack-choice".into(), count));
+        }
+        let factored_shallow = cpsat_config.tuning.factored_shallow_addresses;
+        if cpsat_config.tuning.boolean_select_fma || factored_shallow {
             if window_probe_spec.is_some() {
                 return Err(KernelBuilderError::Other(
                     "Boolean select FMA offers require a whole-kernel solve without a window probe".into(),
@@ -1921,12 +1976,13 @@ impl SsaTickTockKernelBuilder {
             }
             let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
             let count = crate::kernel_builder::transform::boolean_select_fma::offer_boolean_select_fma(
-                &mut ctx, first_vreg,
+                &mut ctx, first_vreg, cpsat_config.tuning.boolean_select_fma, factored_shallow, &cse_groups,
             ).map_err(KernelBuilderError::Other)?;
             if verbose {
                 eprintln!("  Boolean select FMA: {count} alternative sites");
             }
-            ctx.transform_sites.push(("boolean-select-fma".into(), count));
+            let name = if factored_shallow { "factored-shallow-addresses" } else { "boolean-select-fma" };
+            ctx.transform_sites.push((name.into(), count));
         }
         if window_probe_spec.is_none() && cse_groups.is_empty() {
             crate::kernel_builder::transform::rematerialize::offer(
@@ -1943,6 +1999,21 @@ impl SsaTickTockKernelBuilder {
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("loaded-address-field-choice".into(), count));
         }
+        if let Some(ordinal) = cpsat_config.tuning.packed_xor_choice {
+            if window_probe_spec.is_none() {
+                crate::kernel_builder::transform::packed_xor_choice::offer(&mut ctx, ordinal, &mut cse_groups, cpsat_config.select_choice_mode).map_err(KernelBuilderError::Other)?;
+                ctx.transform_sites.push(("packed-xor-choice".into(), 1));
+            }
+        }
+        if let Some(ordinal) = cpsat_config.tuning.packet_payload_choice {
+            if window_probe_spec.is_none() {
+                let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+                crate::kernel_builder::transform::packet_payload_choice::offer(&mut ctx, ordinal, first_vreg)
+                    .map_err(KernelBuilderError::Other)?;
+                ctx.transform_sites.push(("packet-payload-choice".into(), 1));
+            }
+        }
+        let cse_groups_ref = if cse_groups.is_empty() { None } else { Some(cse_groups.as_slice()) };
         if cpsat_config.tuning.unit_fma_choice && window_probe_spec.is_none() {
             let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
             let count = crate::kernel_builder::transform::unit_fma::offer_unit_fma(&mut ctx, first_vreg)
@@ -1969,6 +2040,15 @@ impl SsaTickTockKernelBuilder {
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("supplied-affine-select".into(), count));
         }
+        if cpsat_config.tuning.cursor_mask_choice && window_probe_spec.is_none() {
+            let count = crate::kernel_builder::transform::supplied_affine_select::offer_cursor_masks(&mut ctx, &cse_groups, shift_hints)
+                .map_err(KernelBuilderError::Other)?;
+            ctx.transform_sites.push(("cursor-mask-choice".into(), count));
+        }
+        if cpsat_config.tuning.compact_child_staging && window_probe_spec.is_none() && cse_groups.is_empty() {
+            let count = crate::kernel_builder::transform::child_staging::offer(&mut ctx);
+            ctx.transform_sites.push(("compact-child-staging-choice".into(), count));
+        }
         if cpsat_config.tuning.resident_scalar_const
             && window_probe_spec.is_none()
             && cse_groups.is_empty()
@@ -1977,6 +2057,26 @@ impl SsaTickTockKernelBuilder {
             let count = crate::kernel_builder::transform::resident_scalar_const::offer(&mut ctx, &greedy_hints)
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("resident-scalar-const".into(), count));
+        }
+
+        if (cpsat_config.tuning.constant_materialization || cpsat_config.tuning.shared_constant_dag) && window_probe_spec.is_none() {
+            let spec = &self.config.spec;
+            let mut header = [None; crate::types::VLEN];
+            for (word, value) in [spec.rounds, spec.n_nodes, spec.batch_size, spec.forest_height].into_iter().enumerate() {
+                header[word] = u32::try_from(value).ok();
+            }
+            let layout = super::transform::values::MemoryLayout::problem_with_tree(spec.n_nodes, spec.batch_size);
+            let count = if cpsat_config.tuning.shared_constant_dag {
+                super::transform::constant_materialization::offer_shared(
+                    &mut ctx, &header, layout, &cse_groups, shift_hints, const_add_imm_hints,
+                )
+            } else {
+                super::transform::constant_materialization::offer(
+                    &mut ctx, &header, layout, &cse_groups, shift_hints,
+                )
+            }
+            .map_err(KernelBuilderError::Other)?;
+            ctx.transform_sites.push(("constant-materialization".into(), count));
         }
 
         // Use lane cycles from the greedy schedule and from section repair, in full-kernel cycles.
@@ -2073,17 +2173,15 @@ impl SsaTickTockKernelBuilder {
                 op.cycle = cpsat_result.cycle_assignments[idx];
             }
         }
-        // Alternative groups: splice in the chosen implementations before anything reads the
-        // program (checks, address assignment, lowering).
-        if let Err(e) = crate::cpsat_scheduler::alt_groups::apply_resolution(
+        // Resolve the choice families against the same expanded operation list.
+        if let Err(e) = crate::cpsat_scheduler::vector_const_choice::apply_solver_result(
             &mut ctx.ops,
             &mut ctx.vreg_def,
             &ctx.alt_groups,
-            Some(&ctx.vector_group_lanes),
-            &cpsat_result.cycle_assignments,
-            cpsat_result.alt_resolution.as_ref(),
-            &mut cpsat_result.schedule_constraints,
+            &ctx.vector_group_lanes,
+            ctx.zero_vreg,
             &mut cse_groups,
+            &mut cpsat_result,
         ) {
             let error = KernelBuilderError::Other(e);
             export_partial_result_on_error_safe(&ctx, &error);
@@ -2091,6 +2189,7 @@ impl SsaTickTockKernelBuilder {
         }
 
         if cpsat_result.alt_resolution.is_some() {
+            ctx.discard_unused_gather_pack_inputs();
             ctx.alt_groups.clear();
         }
 
@@ -2191,8 +2290,10 @@ impl SsaTickTockKernelBuilder {
         }
 
         // Capture CP-SAT extra results (bulk-move, constraints, etc.)
-        // Indexed like `ctx.ops` (the resolved program when groups were offered)
-        let ssa_cycle_assignments: Vec<i32> = if cpsat_result.alt_resolution.is_some() {
+        // Reindex cycles when a choice changed the program's operation list.
+        let ssa_cycle_assignments: Vec<i32> = if cpsat_result.alt_resolution.is_some()
+            || !cpsat_result.vector_const_resolution.absent_roots.is_empty()
+        {
             ctx.ops.iter().map(|op| op.cycle).collect()
         } else {
             cpsat_result.cycle_assignments.clone()

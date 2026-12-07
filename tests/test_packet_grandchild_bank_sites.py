@@ -74,8 +74,9 @@ def test_shared_sink_survives_seed_and_run_options(nested):
     assert override[key] is False
 
 
+@pytest.mark.parametrize("preparation", [[], ["pack-xor"]], ids=["canonical", "distributed-xor"])
 @pytest.mark.parametrize("exchange", [False, True])
-def test_child_and_grandchild_bank_choice_is_structural(tmp_path, exchange):
+def test_child_and_grandchild_bank_choice_is_structural(tmp_path, exchange, preparation):
     options = dict(
         forest_height=7,
         batch_size=256,
@@ -86,7 +87,7 @@ def test_child_and_grandchild_bank_choice_is_structural(tmp_path, exchange):
         values_only=True,
         packet_groups=4,
         packet_levels=3,
-        transform=["pack-xor", "packet-grandchild-bank"],
+        transform=[*preparation, "packet-grandchild-bank"],
         packet_grandchild_shared_sink=True,
         packet_child_shared_bank_sites=[[6, 1], [6, 2]],
         packet_child_exchanged_bank_sites=[[6, 1], [6, 2]] if exchange else [],
@@ -140,6 +141,47 @@ def test_shared_child_bank_sites_survive_refinement_and_replay():
     assert json.loads(kwargs["run_options_json"])[key] == sites
 
 
+def test_exchanged_child_sites_are_replayable_and_require_fixed_routing(tmp_path):
+    key = "packet_child_exchanged_bank_sites"
+    sites = [[6, 1]]
+    options = {
+        "forest_height": 7,
+        "batch_size": 256,
+        "rounds": 8,
+        "use_greedy": True,
+        "index_form": "mirrored",
+        "select_bit_source": "path",
+        "values_only": True,
+        "packet_groups": 4,
+        "packet_levels": 3,
+        "transform": ["packet-grandchild-bank"],
+        "packet_grandchild_shared_sink": True,
+        "packet_child_shared_bank_sites": [[6, 1], [6, 2]],
+        key: sites,
+    }
+    plan = {"access": ["bits-flow"] * 5 + ["gather"] * 3, "build_options": options}
+    assert seed_memory_options(plan, EMISSION_DEFAULTS, TRANSFORM_RULES)[key] == sites
+    kwargs = args_to_build_kwargs(**options, emission_plan=plan)
+    assert kwargs[key] == [(6, 1)]
+    assert json.loads(kwargs["run_options_json"])[key] == sites
+    with pytest.raises(ValueError, match="distinct"):
+        args_to_build_kwargs(**(options | {key: sites * 2}))
+    with pytest.raises(ValueError, match="models shared child routing"):
+        args_to_build_kwargs(**options, packet_grandchild_cpsat_choice=True)
+    with pytest.raises(ValueError, match="require fixed ordinary store routing"):
+        unplaced_graph(options | {"packet_bank_payload_select_groups": [1]}, tmp_path / "payload.json")
+    mixed = unplaced_graph(options | {"packet_child_dedicated_bank": True}, tmp_path / "mixed.json")
+    reloads = {}
+    for op in mixed["ssa_ops"]:
+        region = op.get("region") or {}
+        if op["opcode"] == "vload" and region.get("group") in {1, 2} and region.get("round") in {6, 7}:
+            reloads[region["round"], region["group"]] = op["srcs"][0]
+    assert len(reloads) == 4
+    assert reloads[6, 1] != reloads[7, 1]
+    assert reloads[6, 2] != reloads[7, 2]
+    assert reloads[6, 1] != reloads[6, 2]
+
+
 @pytest.mark.parametrize("nested", [False, True])
 def test_reload_bank_count_survives_seed_and_run_options(nested):
     key = "packet_grandchild_reload_banks"
@@ -164,6 +206,74 @@ def test_reload_bank_count_survives_seed_and_run_options(nested):
 def test_reload_bank_count_refuses_invalid_options(count, transform):
     with pytest.raises(ValueError, match="packet_grandchild_reload_banks"):
         args_to_build_kwargs(transform=transform, packet_grandchild_reload_banks=count)
+
+
+@pytest.mark.deep
+@pytest.mark.parametrize(("seed_bounded", "mixed"), [(False, False), (True, False), (False, True)])
+def test_cpsat_bank_choice_replays_in_the_fixed_native_emitter(tmp_path, seed_bounded, mixed):
+    options = dict(
+        forest_height=7,
+        batch_size=256,
+        rounds=8,
+        use_greedy=True,
+        index_form="mirrored",
+        select_bit_source="path",
+        values_only=True,
+        packet_groups=4,
+        packet_levels=3,
+        transform=["pack-xor", "packet-grandchild-bank"],
+        packet_grandchild_shared_sink=True,
+        packet_grandchild_cpsat_choice=True,
+        packet_grandchild_cpsat_seed_bounded=seed_bounded,
+        packet_child_shared_bank_sites=[[6, 1], [6, 2]],
+        use_git_sha=False,
+        verbose=False,
+    )
+    if mixed:
+        options.update(packet_bank_payload_select_groups=[0], packet_bank_register_select_groups=[1])
+    chosen = unplaced_graph(options, tmp_path / "chosen.ssa.json")
+    choices = chosen["packet_bank_selection"]
+    assert 1 <= choices["reload_cap"] <= 4
+    assert choices["seed_reload_cap"] == 4
+    if seed_bounded:
+        assert 0 < len(choices["child_sites"]) <= choices["child_route_budget"] == 2
+    else:
+        assert choices["child_route_budget"] is None
+        assert max(len(candidate["child_sites"]) for candidate in choices["portfolio"]) > 2
+        assert (
+            max(candidate["source_order_route_scratch_words"] for candidate in choices["portfolio"])
+            > (choices["seed_route_scratch_words"])
+        )
+    fixed = unplaced_graph(
+        options
+        | {
+            "packet_grandchild_cpsat_choice": False,
+            "packet_grandchild_cpsat_seed_bounded": False,
+            "packet_grandchild_reload_banks": choices["reload_cap"],
+            "packet_child_shared_bank_sites": choices["child_sites"],
+        },
+        tmp_path / "fixed.ssa.json",
+    )
+    assert chosen["ssa_ops"] == fixed["ssa_ops"]
+
+
+def test_cpsat_bank_choice_requires_the_native_transform():
+    with pytest.raises(ValueError, match="packet_grandchild_cpsat_choice"):
+        args_to_build_kwargs(packet_grandchild_cpsat_choice=True)
+
+
+def test_cpsat_bank_choice_refuses_graph_specific_solver_options():
+    import scheduler_rs
+
+    options = dict(forest_height=7, n_nodes=255, batch_size=256, rounds=8, packet_grandchild_cpsat_choice=True)
+    with pytest.raises(ValueError, match="fixed bank plan"):
+        scheduler_rs.build_tick_tock_kernel_ssa(**options, forced_shifts=[41])
+    with pytest.raises(ValueError, match="fixed bank plan"):
+        scheduler_rs.build_tick_tock_kernel_ssa(
+            **options,
+            use_cpsat=True,
+            cpsat_tuning_json='{"makespan_lower_bound":{"value":500}}',
+        )
 
 
 def test_dedicated_child_and_sink_options_replay():

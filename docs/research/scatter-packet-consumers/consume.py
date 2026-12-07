@@ -1,7 +1,5 @@
 """Lower shared-predicate packet selections through a restore-backed memory bank."""
 
-import copy
-
 from route_replay import check
 
 
@@ -32,7 +30,7 @@ def consume(
     relayout=None,
 ):
     # Scratch operands at and above Extra's base are symbolic until place().
-    body = copy.deepcopy(staged)
+    body = [{e: list(slots) for e, slots in bundle.items()} for bundle in staged]
     data = {o["id"]: o for o in ssa["ops"]}
 
     def physical(o):

@@ -67,10 +67,14 @@ def main():
     parser.add_argument("mode", choices=("shared", "private", "exchange"))
     parser.add_argument("out", type=Path)
     parser.add_argument("--exchange-group", type=int, action="append", default=[])
+    parser.add_argument("--unplaced-only", action="store_true", help="Export only the paid unplaced source")
     args = parser.parse_args()
     options = configuration(args.source, args.mode, [[6, g] for g in args.exchange_group])
     args.out.mkdir()
     source = census(options, args.out / "unplaced.json")
+    if args.unplaced_only:
+        print(json.dumps(source))
+        return
 
     import scheduler_rs
 

@@ -50,6 +50,19 @@ def test_parent_audit_fails_for_different_graph_or_invalid_hint(tmp_path: Path):
         parent_pair(paths)
 
 
+def test_assignment_checks_one_selected_signed_literal():
+    model = cp_model_pb2.CpModelProto()
+    for name in ("a", "b", "makespan"):
+        model.variables.add(name=name, domain=[0, 1])
+    model.objective.CopyFrom(cp_model_pb2.CpObjectiveProto(vars=[2], coeffs=[1], scaling_factor=1))
+    model.constraints.add(name="two_arms").exactly_one.literals.extend([0, -2])
+    for values in ([0, 0, 1], [1, 1, 1]):
+        verify_assignment(model, values)
+    for values in ([0, 1, 1], [1, 0, 1]):
+        with pytest.raises(ValueError, match="violates exactly_one"):
+            verify_assignment(model, values)
+
+
 def test_parent_and_witness_audits_enforce_the_objective_domain(tmp_path: Path):
     paths = parents(tmp_path, (4, 7), (6,))
     for path in paths:

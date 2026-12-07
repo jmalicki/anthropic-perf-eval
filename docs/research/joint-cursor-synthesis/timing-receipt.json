@@ -1,0 +1,1354 @@
+{
+  "interval48": [
+    33,
+    34
+  ],
+  "other_48_word_families": {
+    "rank-anchor": {
+      "live_words": 46,
+      "usable_words": 44
+    },
+    "rank-carry": {
+      "bound": 34,
+      "engine": "flow",
+      "head": 2,
+      "tail": 6,
+      "issues": 26
+    },
+    "anchor-anchor": {
+      "live_words": 48,
+      "usable_words": 44
+    },
+    "anchor-carry": {
+      "bound": 35,
+      "engine": "flow",
+      "head": 2,
+      "tail": 6,
+      "issues": 27
+    },
+    "carry-rank": {
+      "bound": 35,
+      "engine": "flow",
+      "head": 2,
+      "tail": 7,
+      "issues": 26
+    },
+    "carry-anchor": {
+      "bound": 39,
+      "engine": "flow",
+      "head": 2,
+      "tail": 8,
+      "issues": 29
+    },
+    "carry-carry": {
+      "bound": 43,
+      "engine": "flow",
+      "head": 2,
+      "tail": 6,
+      "issues": 35
+    }
+  },
+  "enumerated_horizons": {
+    "32": {
+      "horizon": 32,
+      "budget_per_signature": 0.55,
+      "refinement_budget": 4.0,
+      "seed": 0,
+      "workers": 1,
+      "families": {
+        "rank": {
+          "layouts": 240,
+          "signatures": 74,
+          "signatures_within_horizon": 42,
+          "searched": [
+            {
+              "signature_ordinal": 0,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.3763389044081534,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 35,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 1,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.37612580711420324,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 35,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 2,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.35538414542102753,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 35,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 8,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.32295175058342396,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 35,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 9,
+              "status": "INFEASIBLE",
+              "deterministic_time": 3.3314366366301043,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 35,
+              "window_bound": 31,
+              "first_attempt": {
+                "status": "UNKNOWN",
+                "deterministic_time": 0.5794504395312103,
+                "stop": "dtime"
+              }
+            },
+            {
+              "signature_ordinal": 10,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.2655018701984237,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 35,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 42,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.36585816875073357,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 35,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 63,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.4475399639661143,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 35,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 72,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.565353366765022,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 35,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 73,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.322802170350304,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 35,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 29,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.5403671079547732,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 36,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 31,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.4708014215428125,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 36,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 35,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.4826752532080848,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 36,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 36,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.48040176468694085,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 36,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 40,
+              "status": "INFEASIBLE",
+              "deterministic_time": 3.365112851600058,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 36,
+              "window_bound": 31,
+              "first_attempt": {
+                "status": "UNKNOWN",
+                "deterministic_time": 0.562255995651489,
+                "stop": "dtime"
+              }
+            },
+            {
+              "signature_ordinal": 41,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.5234799489583162,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 36,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 44,
+              "status": "INFEASIBLE",
+              "deterministic_time": 3.3304676659585737,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 36,
+              "window_bound": 31,
+              "first_attempt": {
+                "status": "UNKNOWN",
+                "deterministic_time": 0.5501938204605572,
+                "stop": "dtime"
+              }
+            },
+            {
+              "signature_ordinal": 45,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.3469553075253486,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 36,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 3,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.44560547953419277,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 4,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.15999104005588524,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 5,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.30129978238861954,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 6,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.2963212500364783,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 7,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.1499350443269953,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 11,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.43098332515522086,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 12,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.49315558925208836,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 13,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.15240064472258513,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 60,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.30334841120111533,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 61,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.3819891868186613,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 62,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.4324507576682345,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 64,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.38262696273699737,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 65,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.46340260703227903,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 66,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.45042472126856975,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 67,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.3548078039576086,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 68,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.39271053014407054,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 69,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.45966185121254133,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 70,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.4799538575143874,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 71,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.1476043629272927,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 28,
+              "status": "INFEASIBLE",
+              "deterministic_time": 1.33140565720174,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 32,
+              "first_attempt": {
+                "status": "UNKNOWN",
+                "deterministic_time": 0.5500660686179846,
+                "stop": "dtime"
+              }
+            },
+            {
+              "signature_ordinal": 32,
+              "status": "INFEASIBLE",
+              "deterministic_time": 1.3233449927732144,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 32,
+              "first_attempt": {
+                "status": "UNKNOWN",
+                "deterministic_time": 0.5500006554055352,
+                "stop": "dtime"
+              }
+            },
+            {
+              "signature_ordinal": 33,
+              "status": "INFEASIBLE",
+              "deterministic_time": 1.3233486638630665,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 32,
+              "first_attempt": {
+                "status": "UNKNOWN",
+                "deterministic_time": 0.5500146198586234,
+                "stop": "dtime"
+              }
+            },
+            {
+              "signature_ordinal": 34,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.19719867017879505,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 32
+            },
+            {
+              "signature_ordinal": 43,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.12401717236072479,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 38,
+              "window_bound": 32
+            }
+          ]
+        },
+        "anchor": {
+          "layouts": 80,
+          "signatures": 20,
+          "signatures_within_horizon": 4,
+          "searched": [
+            {
+              "signature_ordinal": 0,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.009721939000002911,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 38,
+              "window_bound": 32
+            },
+            {
+              "signature_ordinal": 1,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.00968666900000321,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 38,
+              "window_bound": 32
+            },
+            {
+              "signature_ordinal": 2,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.009940865000002541,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 39,
+              "window_bound": 32
+            },
+            {
+              "signature_ordinal": 3,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.009905379000002575,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 39,
+              "window_bound": 32
+            }
+          ]
+        }
+      }
+    },
+    "33": {
+      "horizon": 33,
+      "budget_per_signature": 0.8,
+      "refinement_budget": 4.0,
+      "seed": 0,
+      "workers": 1,
+      "families": {
+        "rank": {
+          "layouts": 240,
+          "signatures": 74,
+          "signatures_within_horizon": 46,
+          "searched": [
+            {
+              "signature_ordinal": 0,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.29863599991036227,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 35,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 1,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.2663467166271685,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 35,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 2,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.28629740052606095,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 35,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 8,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.2971380989630029,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 35,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 9,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.275530369583155,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 35,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 10,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.2678564310602629,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 35,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 42,
+              "status": "UNKNOWN",
+              "deterministic_time": 4.000085693432415,
+              "stop": "dtime",
+              "solver_bound": 31.0,
+              "greedy": 35,
+              "window_bound": 31,
+              "first_attempt": {
+                "status": "UNKNOWN",
+                "deterministic_time": 0.8019686258021099,
+                "stop": "dtime"
+              }
+            },
+            {
+              "signature_ordinal": 63,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.2850642517492904,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 35,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 72,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.3078295604182478,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 35,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 73,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.28995884936176924,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 35,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 29,
+              "status": "UNKNOWN",
+              "deterministic_time": 4.000012884498846,
+              "stop": "dtime",
+              "solver_bound": 31.0,
+              "greedy": 36,
+              "window_bound": 31,
+              "first_attempt": {
+                "status": "UNKNOWN",
+                "deterministic_time": 0.8881310978912271,
+                "stop": "dtime"
+              }
+            },
+            {
+              "signature_ordinal": 31,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.3953540666752938,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 36,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 35,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.5252693588317656,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 36,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 36,
+              "status": "UNKNOWN",
+              "deterministic_time": 4.00112418800401,
+              "stop": "dtime",
+              "solver_bound": 32.0,
+              "greedy": 36,
+              "window_bound": 31,
+              "first_attempt": {
+                "status": "UNKNOWN",
+                "deterministic_time": 0.8919212041148847,
+                "stop": "dtime"
+              }
+            },
+            {
+              "signature_ordinal": 40,
+              "status": "UNKNOWN",
+              "deterministic_time": 4.000043377760519,
+              "stop": "dtime",
+              "solver_bound": 31.0,
+              "greedy": 36,
+              "window_bound": 31,
+              "first_attempt": {
+                "status": "UNKNOWN",
+                "deterministic_time": 0.8000599829946038,
+                "stop": "dtime"
+              }
+            },
+            {
+              "signature_ordinal": 41,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.3615980857629435,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 36,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 44,
+              "status": "UNKNOWN",
+              "deterministic_time": 4.000082573721922,
+              "stop": "dtime",
+              "solver_bound": 31.0,
+              "greedy": 36,
+              "window_bound": 31,
+              "first_attempt": {
+                "status": "UNKNOWN",
+                "deterministic_time": 0.8001011220877482,
+                "stop": "dtime"
+              }
+            },
+            {
+              "signature_ordinal": 45,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.3791772287087032,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 36,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 3,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.4520956915948302,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 4,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.46860952590454613,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 5,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.4910851707780445,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 6,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.4047299807963181,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 7,
+              "status": "UNKNOWN",
+              "deterministic_time": 4.000020889754197,
+              "stop": "dtime",
+              "solver_bound": 31.0,
+              "greedy": 37,
+              "window_bound": 31,
+              "first_attempt": {
+                "status": "UNKNOWN",
+                "deterministic_time": 0.8200335971539533,
+                "stop": "dtime"
+              }
+            },
+            {
+              "signature_ordinal": 11,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.4675908718636408,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 12,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.46898729274299306,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 13,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.5043711089311764,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 60,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.43116188671239564,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 61,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.45364408993814276,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 62,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.4891972050340662,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 64,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.48683261119625604,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 65,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.4359427566644402,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 66,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.5398206099622941,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 67,
+              "status": "UNKNOWN",
+              "deterministic_time": 4.000039004436088,
+              "stop": "dtime",
+              "solver_bound": 31.0,
+              "greedy": 37,
+              "window_bound": 31,
+              "first_attempt": {
+                "status": "UNKNOWN",
+                "deterministic_time": 0.8001322641842873,
+                "stop": "dtime"
+              }
+            },
+            {
+              "signature_ordinal": 68,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.5077805967425691,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 69,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.5056334030560685,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 70,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.46550768103790396,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 71,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.46143086329648153,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 31
+            },
+            {
+              "signature_ordinal": 28,
+              "status": "INFEASIBLE",
+              "deterministic_time": 1.8439977303715276,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 32,
+              "first_attempt": {
+                "status": "UNKNOWN",
+                "deterministic_time": 0.8028295118422226,
+                "stop": "dtime"
+              }
+            },
+            {
+              "signature_ordinal": 32,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.36443067522656597,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 32
+            },
+            {
+              "signature_ordinal": 33,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.3018036945825242,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 32
+            },
+            {
+              "signature_ordinal": 34,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.3420142664975845,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 37,
+              "window_bound": 32
+            },
+            {
+              "signature_ordinal": 43,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.4871962056070157,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 38,
+              "window_bound": 32
+            },
+            {
+              "signature_ordinal": 30,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.24530861770775916,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 38,
+              "window_bound": 33
+            },
+            {
+              "signature_ordinal": 37,
+              "status": "INFEASIBLE",
+              "deterministic_time": 1.3445207608567498,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 38,
+              "window_bound": 33,
+              "first_attempt": {
+                "status": "UNKNOWN",
+                "deterministic_time": 0.8069230692677376,
+                "stop": "dtime"
+              }
+            },
+            {
+              "signature_ordinal": 38,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.26826019863749284,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 38,
+              "window_bound": 33
+            },
+            {
+              "signature_ordinal": 39,
+              "status": "INFEASIBLE",
+              "deterministic_time": 1.360645114351678,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 38,
+              "window_bound": 33,
+              "first_attempt": {
+                "status": "UNKNOWN",
+                "deterministic_time": 0.811253969223428,
+                "stop": "dtime"
+              }
+            }
+          ]
+        },
+        "anchor": {
+          "layouts": 80,
+          "signatures": 20,
+          "signatures_within_horizon": 4,
+          "searched": [
+            {
+              "signature_ordinal": 0,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.1664285637063554,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 38,
+              "window_bound": 32
+            },
+            {
+              "signature_ordinal": 1,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.6348852212821721,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 38,
+              "window_bound": 32
+            },
+            {
+              "signature_ordinal": 2,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.5140316600958174,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 39,
+              "window_bound": 32
+            },
+            {
+              "signature_ordinal": 3,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.38647217562863945,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 39,
+              "window_bound": 32
+            }
+          ]
+        }
+      }
+    },
+    "34": {
+      "horizon": 34,
+      "budget_per_signature": 0.8,
+      "refinement_budget": 0.0,
+      "seed": 0,
+      "workers": 1,
+      "families": {
+        "rank": {
+          "layouts": 240,
+          "signatures": 74,
+          "signatures_within_horizon": 74,
+          "searched": [
+            {
+              "signature_ordinal": 0,
+              "status": "OPTIMAL",
+              "deterministic_time": 0.459050160416878,
+              "stop": "proof",
+              "solver_bound": 34.0,
+              "greedy": 35,
+              "window_bound": 31,
+              "layout": {
+                "capacity": 48,
+                "starts": [
+                  [
+                    40,
+                    36
+                  ],
+                  [
+                    33,
+                    30,
+                    27,
+                    24
+                  ],
+                  [
+                    21,
+                    18,
+                    15,
+                    12,
+                    9,
+                    6,
+                    3,
+                    0
+                  ]
+                ],
+                "modes": [
+                  "rank",
+                  "rank"
+                ],
+                "pitch": [
+                  -4,
+                  -3,
+                  -3
+                ],
+                "tagged_delta": [
+                  [
+                    0,
+                    -3
+                  ],
+                  [
+                    0,
+                    0
+                  ]
+                ],
+                "blocks": [
+                  0,
+                  1,
+                  2,
+                  3,
+                  4,
+                  5
+                ]
+              },
+              "physical": {
+                "samples_by_header": {
+                  "7": 12,
+                  "8": 12
+                },
+                "charged": 34
+              },
+              "tape_sha256": "70648b58905ae2e348f87dd08235e852efab639c3e1f54f57dc8620925e2c66b"
+            }
+          ]
+        },
+        "anchor": {
+          "layouts": 80,
+          "signatures": 20,
+          "signatures_within_horizon": 4,
+          "searched": [
+            {
+              "signature_ordinal": 0,
+              "status": "UNKNOWN",
+              "deterministic_time": 0.8076112412361307,
+              "stop": "dtime",
+              "solver_bound": 32.0,
+              "greedy": 38,
+              "window_bound": 32
+            },
+            {
+              "signature_ordinal": 1,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.6050185531348667,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 38,
+              "window_bound": 32
+            },
+            {
+              "signature_ordinal": 2,
+              "status": "INFEASIBLE",
+              "deterministic_time": 0.6453176626361229,
+              "stop": "proof",
+              "solver_bound": 0.0,
+              "greedy": 39,
+              "window_bound": 32
+            },
+            {
+              "signature_ordinal": 3,
+              "status": "UNKNOWN",
+              "deterministic_time": 0.8457792832081614,
+              "stop": "dtime",
+              "solver_bound": 32.0,
+              "greedy": 39,
+              "window_bound": 32
+            }
+          ]
+        }
+      }
+    }
+  },
+  "ortools_version": "9.15.6755",
+  "joint_horizon_33_capacity_56": {
+    "rank-rank": {
+      "status": "UNKNOWN",
+      "deterministic_time": 6.00021342666409,
+      "budget": 6.0,
+      "best_bound": 29.0,
+      "tested_horizon": 33,
+      "placement_independent_window": {
+        "bound": 29,
+        "engine": "load",
+        "head": 0,
+        "tail": 4,
+        "issues": 49
+      },
+      "startup_floors": [
+        7,
+        12,
+        19
+      ],
+      "certified_bound": 29
+    },
+    "rank-anchor": {
+      "status": "INFEASIBLE",
+      "deterministic_time": 0.1570505899997223,
+      "budget": 6.0,
+      "best_bound": 0.0,
+      "tested_horizon": 33,
+      "placement_independent_window": {
+        "bound": 30,
+        "engine": "load",
+        "head": 22,
+        "tail": 4,
+        "issues": 8
+      },
+      "startup_floors": [
+        7,
+        16,
+        22
+      ],
+      "certified_bound": 34
+    },
+    "rank-carry": {
+      "status": "INFEASIBLE",
+      "deterministic_time": 0.0,
+      "budget": 6.0,
+      "best_bound": 0.0,
+      "tested_horizon": 33,
+      "placement_independent_window": {
+        "bound": 34,
+        "engine": "flow",
+        "head": 2,
+        "tail": 6,
+        "issues": 26
+      },
+      "startup_floors": [
+        7,
+        12,
+        21
+      ],
+      "certified_bound": 34
+    },
+    "anchor-rank": {
+      "status": "UNKNOWN",
+      "deterministic_time": 6.000059695910333,
+      "budget": 6.0,
+      "best_bound": 29.0,
+      "tested_horizon": 33,
+      "placement_independent_window": {
+        "bound": 29,
+        "engine": "load",
+        "head": 0,
+        "tail": 4,
+        "issues": 49
+      },
+      "startup_floors": [
+        9,
+        13,
+        20
+      ],
+      "certified_bound": 29
+    },
+    "anchor-anchor": {
+      "status": "INFEASIBLE",
+      "deterministic_time": 0.05301349099987575,
+      "budget": 6.0,
+      "best_bound": 0.0,
+      "tested_horizon": 33,
+      "placement_independent_window": {
+        "bound": 31,
+        "engine": "load",
+        "head": 23,
+        "tail": 4,
+        "issues": 8
+      },
+      "startup_floors": [
+        9,
+        17,
+        23
+      ],
+      "certified_bound": 34
+    },
+    "anchor-carry": {
+      "status": "INFEASIBLE",
+      "deterministic_time": 0.0,
+      "budget": 6.0,
+      "best_bound": 0.0,
+      "tested_horizon": 33,
+      "placement_independent_window": {
+        "bound": 35,
+        "engine": "flow",
+        "head": 2,
+        "tail": 6,
+        "issues": 27
+      },
+      "startup_floors": [
+        9,
+        13,
+        22
+      ],
+      "certified_bound": 35
+    },
+    "carry-rank": {
+      "status": "INFEASIBLE",
+      "deterministic_time": 0.0,
+      "budget": 6.0,
+      "best_bound": 0.0,
+      "tested_horizon": 33,
+      "placement_independent_window": {
+        "bound": 35,
+        "engine": "flow",
+        "head": 2,
+        "tail": 7,
+        "issues": 26
+      },
+      "startup_floors": [
+        7,
+        14,
+        21
+      ],
+      "certified_bound": 35
+    },
+    "carry-anchor": {
+      "status": "INFEASIBLE",
+      "deterministic_time": 0.0,
+      "budget": 6.0,
+      "best_bound": 0.0,
+      "tested_horizon": 33,
+      "placement_independent_window": {
+        "bound": 39,
+        "engine": "flow",
+        "head": 2,
+        "tail": 8,
+        "issues": 29
+      },
+      "startup_floors": [
+        7,
+        18,
+        24
+      ],
+      "certified_bound": 39
+    },
+    "carry-carry": {
+      "status": "INFEASIBLE",
+      "deterministic_time": 0.0,
+      "budget": 6.0,
+      "best_bound": 0.0,
+      "tested_horizon": 33,
+      "placement_independent_window": {
+        "bound": 43,
+        "engine": "flow",
+        "head": 2,
+        "tail": 6,
+        "issues": 35
+      },
+      "startup_floors": [
+        7,
+        14,
+        23
+      ],
+      "certified_bound": 43
+    }
+  }
+}

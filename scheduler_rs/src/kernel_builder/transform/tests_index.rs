@@ -91,11 +91,14 @@ pub(super) fn with_flags(spec: &ProblemSpec, transforms: &[TransformKind]) -> Pr
             TransformKind::TreeAccess => {}
             TransformKind::MemoryForward
             | TransformKind::LoadedAddressField
+            | TransformKind::ParallelMuxDelta
+            | TransformKind::ParallelMuxFma
             | TransformKind::CollectedFieldSelectDelta
             | TransformKind::CollectedFieldSelectFma
             | TransformKind::CoalesceLoads
             | TransformKind::MemoryBankSelect
             | TransformKind::MemoryBankSelectForceOne
+            | TransformKind::SnapshotTable
             | TransformKind::RouteLanesScratchOne
             | TransformKind::RouteLanesBankOne
             | TransformKind::RouteLanesBankSites
@@ -103,10 +106,11 @@ pub(super) fn with_flags(spec: &ProblemSpec, transforms: &[TransformKind]) -> Pr
             | TransformKind::HeaderRead
             | TransformKind::HeaderLoadForward
             | TransformKind::DeadVstorePadding
+            | TransformKind::CompactChildStaging
             | TransformKind::PointerIncrements => panic!("memory rewrite has no equivalent emission flag"),
-            TransformKind::TwoBitPath | TransformKind::AffinePacketAddress | TransformKind::FusedLoadWindow | TransformKind::EarlyBranchBit | TransformKind::EarlySelectBit => {}
+            TransformKind::TwoBitPath | TransformKind::AffineBitJoin | TransformKind::AffinePacketAddress | TransformKind::FusedLoadWindow | TransformKind::EarlyBranchBit | TransformKind::EarlySelectBit => {}
             TransformKind::HashTailFold => {}
-            TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::PackXor | TransformKind::PacketGrandchildBank => {}
+            TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::ObservedVloadLanes | TransformKind::ResidentVectorLiteral | TransformKind::PackXor | TransformKind::PackXorStrided | TransformKind::CancelXorMasks | TransformKind::PacketAddressMixed | TransformKind::PacketGrandchildBank => {}
             TransformKind::VectorConstants | TransformKind::VectorConstantsChoice => {}
         }
     }

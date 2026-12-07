@@ -25,20 +25,21 @@ from ortools.sat import cp_model_pb2
 from ortools.sat.python import cp_model
 
 
-def hint_status(model: cp_model_pb2.CpModelProto, time_limit: float = 60.0) -> str:
+def hint_status(
+    model: cp_model_pb2.CpModelProto, time_limit: float = 60.0, deterministic_time: float | None = None
+) -> str:
     """CP-SAT status of the model with every hinted variable fixed to its hint."""
     fixed = cp_model_pb2.CpModelProto()
     fixed.CopyFrom(model)
-    for var, value in zip(fixed.solution_hint.vars, fixed.solution_hint.values):
-        del fixed.variables[var].domain[:]
-        fixed.variables[var].domain.extend([value, value])
-    fixed.ClearField("solution_hint")
     fixed.ClearField("search_strategy")
     solver_model = cp_model.CpModel()
     solver_model.proto.parse_text_format(text_format.MessageToString(fixed))
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = time_limit
+    if deterministic_time is not None:
+        solver.parameters.max_deterministic_time = deterministic_time
     solver.parameters.num_workers = 1
+    solver.parameters.fix_variables_to_their_hinted_value = True
     return solver.StatusName(solver.Solve(solver_model))
 
 
@@ -46,13 +47,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("model", nargs="+", help="exported model(s) (CPSAT_EXPORT_MODEL)")
     parser.add_argument("--time-limit", type=float, default=60.0)
+    parser.add_argument("--deterministic-time", type=float, help="deterministic solver budget per model")
     args = parser.parse_args()
     ok = True
     for path in args.model:
         model = cp_model_pb2.CpModelProto()
         with open(path, "rb") as f:
             model.ParseFromString(f.read())
-        status = hint_status(model, args.time_limit)
+        status = hint_status(model, args.time_limit, args.deterministic_time)
         print(f"{path}: {status} ({len(model.solution_hint.vars)} of {len(model.variables)} variables hinted)")
         ok &= status in ("FEASIBLE", "OPTIMAL")
     return 0 if ok else 1

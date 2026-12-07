@@ -124,6 +124,8 @@ def main():
                         help="Maximum movement from the original physical issue tick (default: 1)")
     parser.add_argument("--physical-dead-store-producers", action="store_true",
                         help="After allocation, remove pure producers with no path to any observed memory word")
+    parser.add_argument("--physical-scratch-retime", action="store_true",
+                        help="Try checked physical scratch relocation and retiming, retaining the shorter tape")
     parser.add_argument("--physical-partial-splats", action="store_true",
                         help="After allocation, lower splats with unobserved lanes without moving issue bundles")
 
@@ -194,7 +196,7 @@ def main():
             return 2
 
     if (args.physical_operand_sharing is not None or args.scalar_issue_dtime is not None
-            or args.physical_dead_store_producers or args.physical_partial_splats):
+            or args.physical_dead_store_producers or args.physical_partial_splats or args.physical_scratch_retime):
         schedule = args.output_json if args.output_json is not None else DEFAULT_SCHEDULER_JSON
         if args.save_kernel is None and args.validate:
             args.save_kernel = "kernel_to_validate.json"
@@ -217,6 +219,8 @@ def main():
 
     if getattr(args, "values_only", None) is False and "values-only" in (args.transform or []):
         parser.error("--full-output cannot be combined with --transform values-only")
+    if args.cpsat_vector_literal_splats and (args.count_bounds or args.cpsat_bound_stage):
+        parser.error("the certificate stages do not model per-lane vector literal splats")
     if args.count_bounds:
         if args.use_greedy:
             parser.error("--count-bounds restricts the CP-SAT model; drop --use-greedy")
@@ -326,10 +330,27 @@ def main():
 
     output_json_path = args.output_json if args.output_json is not None else DEFAULT_SCHEDULER_JSON
     start_time = time.time()
+    cached_pair_high_score = None
+    if (
+        (args.auto_cached_pair_high or args.auto_joint_packet_portfolio)
+        and args.use_greedy
+        and args.physical_scratch_retime
+        and not relaxed
+        and not (
+            args.physical_operand_sharing is not None
+            or args.scalar_issue_dtime is not None
+            or args.physical_dead_store_producers
+            or args.physical_partial_splats
+        )
+    ):
+        def cached_pair_high_score(tape):
+            return cached_pair_high_physical_score(tape, args)
+
     instrs, stats = build_kernel_with_args(
         args,
         verbose=verbose,
         output_json=output_json_path,
+        cached_pair_high_score=cached_pair_high_score,
     )
     build_time = time.time() - start_time
     restricted = (getattr(args, "choice_restrictions", None) or {})
@@ -375,9 +396,11 @@ def main():
                 if postpass is None:
                     selection["schedule_role"] = "native pre-selection scheduler mapping"
                 postpass = append_physical_postpass(postpass, selection)
+    score_stats = stats
     for enabled, rewrite in (
         (args.physical_partial_splats, lower_partial_splats),
         (args.physical_dead_store_producers, retire_dead_store_producers),
+        (args.physical_scratch_retime, retime_physical_scratch),
     ):
         if not enabled:
             continue
@@ -389,6 +412,8 @@ def main():
         except (OSError, ValueError) as exc:
             parser.error(str(exc))
         if stage:
+            if rewrite is retime_physical_scratch:
+                score_stats = stats | {"cycles": stats["cycles"] + stage["after"] - stage["before"]}
             postpass = append_physical_postpass(postpass, stage)
     if postpass:
         schedule = Path(output_json_path)
@@ -396,7 +421,7 @@ def main():
         data["physical_postpass"] = postpass
         schedule.write_text(json.dumps(data))
     try:
-        counts = scored_cycle_counts(instrs, stats, forest_height=args.forest_height, batch_size=args.batch_size,
+        counts = scored_cycle_counts(instrs, score_stats, forest_height=args.forest_height, batch_size=args.batch_size,
                                      rounds=args.rounds, values_only=indices_unobserved)
         accounting_error = None
     except CycleAccountingError as e:
@@ -442,6 +467,7 @@ def main():
         "physical operand sharing": "Pre-sharing schedule JSON",
         "scalar issue selection": "Pre-selection schedule JSON",
         "physical dead store producers": "Pre-retirement schedule JSON",
+        "physical scratch retiming": "Native pre-retiming schedule JSON",
         "physical partial splats": "Pre-scalarization schedule JSON",
         "physical post-allocation passes": "Native pre-pass schedule JSON",
     }.get(postpass["kind"], "Schedule JSON") if postpass else "Schedule JSON"
@@ -621,6 +647,21 @@ def retire_dead_store_producers(instrs, args):
     return apply_physical_word_rewrite(
         instrs, args, module="dead_packet_store_lanes", kind="physical dead store producers",
         schedule_role="native pre-retirement scheduler mapping", options=("--transitive",), counts=("retired",),
+    )
+
+
+def cached_pair_high_physical_score(instrs, args):
+    if not linear_pause_wrapped(instrs) and not linear_unpaused(instrs):
+        raise ValueError("cached-pair physical scoring requires a straight-line schedule")
+    rewritten, _ = retime_physical_scratch(instrs, args)
+    return static_bundle_footprint(rewritten)[0]
+
+
+def retime_physical_scratch(instrs, args):
+    return apply_physical_word_rewrite(
+        instrs, args, module="retime_scratch", kind="physical scratch retiming",
+        schedule_role="native pre-retiming scheduler mapping", counts=("before", "after", "vector_shifts", "calendars"),
+        options=("--scratch-size", str(args.scratch_budget_override or MACHINE_SCRATCH_SIZE)),
     )
 
 
