@@ -1,0 +1,63 @@
+{
+  "work_limit": 4000000,
+  "archived_normal_model": {
+    "variables": 72396,
+    "constraints": 348333,
+    "groups": 124,
+    "model_sha256": "befbf7937d193dfe39320970f157440fdcd6308e884c62c48e2da91e6a7574e0",
+    "prior_minimum_source_row_visits": 33439968,
+    "work": {
+      "total": 3999998,
+      "source_rows": 348333,
+      "terms": 674864,
+      "clauses": 4563,
+      "case_rows": 358374,
+      "intervals": 882,
+      "graph": 2612982,
+      "windows": 0
+    },
+    "exhausted": true,
+    "complete_partitions": 0
+  },
+  "public_api_full_export_control": {
+    "variables": 72397,
+    "constraints": 348334,
+    "groups": 124,
+    "model_sha256": "ef502c987c432457e1b2f676d18f2b86905951070e0beb2ecee50f79cc794835",
+    "work": {
+      "total": 3999999,
+      "source_rows": 348334,
+      "terms": 671051,
+      "clauses": 4563,
+      "case_rows": 362192,
+      "intervals": 882,
+      "graph": 2612977,
+      "windows": 0
+    },
+    "exhausted": true,
+    "byte_identical_original_and_enabled_models": true
+  },
+  "reduced_controls": {
+    "private": {
+      "total": 26392,
+      "source_rows": 1172,
+      "terms": 2528,
+      "clauses": 81,
+      "case_rows": 2712,
+      "intervals": 231,
+      "graph": 19576,
+      "windows": 92
+    },
+    "retained": {
+      "total": 26692,
+      "source_rows": 1232,
+      "terms": 2677,
+      "clauses": 18,
+      "case_rows": 2474,
+      "intervals": 241,
+      "graph": 19933,
+      "windows": 117
+    },
+    "model_exports_match_pre_audit_revision": true
+  }
+}

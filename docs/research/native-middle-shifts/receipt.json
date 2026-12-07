@@ -1,0 +1,534 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "makespan": 883,
+  "original_shifts": 904,
+  "original_statistics": {
+    "w7": {
+      "cumul_valu": 27,
+      "cumul_alu": 19,
+      "cumul_load": 14,
+      "cumul_store": 0,
+      "cumul_flow": 7
+    },
+    "w14": {
+      "cumul_valu": 69,
+      "cumul_alu": 86,
+      "cumul_load": 28,
+      "cumul_store": 0,
+      "cumul_flow": 14
+    },
+    "w7_arithmetic": 235,
+    "w14_arithmetic": 638,
+    "tail_valu": [
+      [
+        133043,
+        880
+      ],
+      [
+        133070,
+        880
+      ],
+      [
+        134636,
+        880
+      ],
+      [
+        134690,
+        880
+      ],
+      [
+        134717,
+        880
+      ],
+      [
+        134744,
+        881
+      ],
+      [
+        134771,
+        880
+      ],
+      [
+        134798,
+        881
+      ]
+    ],
+    "tail_alu": []
+  },
+  "allowed_scalar_ticks": [
+    7,
+    880
+  ],
+  "original_free_alu_slots": {
+    "7": 1,
+    "8": 11,
+    "11": 4,
+    "13": 1,
+    "150": 1,
+    "879": 6
+  },
+  "considered_ops": 2892,
+  "individual_matchable_ops": {
+    "878": {
+      "original_valu_date": 8,
+      "lane_slot_choices": {
+        "alu_c878_0": [
+          8
+        ],
+        "alu_c878_1": [
+          8
+        ],
+        "alu_c878_2": [
+          8
+        ],
+        "alu_c878_3": [
+          8
+        ],
+        "alu_c878_4": [
+          8
+        ],
+        "alu_c878_5": [
+          8
+        ],
+        "alu_c878_6": [
+          8
+        ],
+        "alu_c878_7": [
+          8
+        ]
+      }
+    },
+    "879": {
+      "original_valu_date": 8,
+      "lane_slot_choices": {
+        "alu_c879_0": [
+          8
+        ],
+        "alu_c879_1": [
+          8
+        ],
+        "alu_c879_2": [
+          8
+        ],
+        "alu_c879_3": [
+          8
+        ],
+        "alu_c879_4": [
+          8
+        ],
+        "alu_c879_5": [
+          8
+        ],
+        "alu_c879_6": [
+          8
+        ],
+        "alu_c879_7": [
+          8
+        ]
+      }
+    },
+    "943": {
+      "original_valu_date": 8,
+      "lane_slot_choices": {
+        "alu_c943_0": [
+          8
+        ],
+        "alu_c943_1": [
+          8
+        ],
+        "alu_c943_2": [
+          8
+        ],
+        "alu_c943_3": [
+          8
+        ],
+        "alu_c943_4": [
+          8
+        ],
+        "alu_c943_5": [
+          8
+        ],
+        "alu_c943_6": [
+          8
+        ],
+        "alu_c943_7": [
+          8
+        ]
+      }
+    },
+    "944": {
+      "original_valu_date": 8,
+      "lane_slot_choices": {
+        "alu_c944_0": [
+          8
+        ],
+        "alu_c944_1": [
+          8
+        ],
+        "alu_c944_2": [
+          8
+        ],
+        "alu_c944_3": [
+          8
+        ],
+        "alu_c944_4": [
+          8
+        ],
+        "alu_c944_5": [
+          8
+        ],
+        "alu_c944_6": [
+          8
+        ],
+        "alu_c944_7": [
+          8
+        ]
+      }
+    },
+    "1038": {
+      "original_valu_date": 8,
+      "lane_slot_choices": {
+        "alu_c1038_0": [
+          8
+        ],
+        "alu_c1038_1": [
+          8
+        ],
+        "alu_c1038_2": [
+          8
+        ],
+        "alu_c1038_3": [
+          8
+        ],
+        "alu_c1038_4": [
+          8
+        ],
+        "alu_c1038_5": [
+          8
+        ],
+        "alu_c1038_6": [
+          8
+        ],
+        "alu_c1038_7": [
+          8
+        ]
+      }
+    }
+  },
+  "window_eligible_lane_counts": {
+    "8": 31,
+    "0": 2860,
+    "4": 1
+  },
+  "source_verified_single_ops": [
+    878,
+    879,
+    943,
+    944,
+    1038
+  ],
+  "simultaneous_candidates": [
+    {
+      "ops": [
+        878,
+        879
+      ],
+      "usable_ticks": [
+        8
+      ],
+      "available_slots": 11,
+      "required_slots": 16
+    },
+    {
+      "ops": [
+        878,
+        943
+      ],
+      "usable_ticks": [
+        8
+      ],
+      "available_slots": 11,
+      "required_slots": 16
+    },
+    {
+      "ops": [
+        878,
+        944
+      ],
+      "usable_ticks": [
+        8
+      ],
+      "available_slots": 11,
+      "required_slots": 16
+    },
+    {
+      "ops": [
+        878,
+        1038
+      ],
+      "usable_ticks": [
+        8
+      ],
+      "available_slots": 11,
+      "required_slots": 16
+    },
+    {
+      "ops": [
+        879,
+        943
+      ],
+      "usable_ticks": [
+        8
+      ],
+      "available_slots": 11,
+      "required_slots": 16
+    },
+    {
+      "ops": [
+        879,
+        944
+      ],
+      "usable_ticks": [
+        8
+      ],
+      "available_slots": 11,
+      "required_slots": 16
+    },
+    {
+      "ops": [
+        879,
+        1038
+      ],
+      "usable_ticks": [
+        8
+      ],
+      "available_slots": 11,
+      "required_slots": 16
+    },
+    {
+      "ops": [
+        943,
+        944
+      ],
+      "usable_ticks": [
+        8
+      ],
+      "available_slots": 11,
+      "required_slots": 16
+    },
+    {
+      "ops": [
+        943,
+        1038
+      ],
+      "usable_ticks": [
+        8
+      ],
+      "available_slots": 11,
+      "required_slots": 16
+    },
+    {
+      "ops": [
+        944,
+        1038
+      ],
+      "usable_ticks": [
+        8
+      ],
+      "available_slots": 11,
+      "required_slots": 16
+    },
+    {
+      "ops": [
+        878,
+        879,
+        943
+      ],
+      "usable_ticks": [
+        8
+      ],
+      "available_slots": 11,
+      "required_slots": 24
+    },
+    {
+      "ops": [
+        878,
+        879,
+        944
+      ],
+      "usable_ticks": [
+        8
+      ],
+      "available_slots": 11,
+      "required_slots": 24
+    },
+    {
+      "ops": [
+        878,
+        879,
+        1038
+      ],
+      "usable_ticks": [
+        8
+      ],
+      "available_slots": 11,
+      "required_slots": 24
+    },
+    {
+      "ops": [
+        878,
+        943,
+        944
+      ],
+      "usable_ticks": [
+        8
+      ],
+      "available_slots": 11,
+      "required_slots": 24
+    },
+    {
+      "ops": [
+        878,
+        943,
+        1038
+      ],
+      "usable_ticks": [
+        8
+      ],
+      "available_slots": 11,
+      "required_slots": 24
+    },
+    {
+      "ops": [
+        878,
+        944,
+        1038
+      ],
+      "usable_ticks": [
+        8
+      ],
+      "available_slots": 11,
+      "required_slots": 24
+    },
+    {
+      "ops": [
+        879,
+        943,
+        944
+      ],
+      "usable_ticks": [
+        8
+      ],
+      "available_slots": 11,
+      "required_slots": 24
+    },
+    {
+      "ops": [
+        879,
+        943,
+        1038
+      ],
+      "usable_ticks": [
+        8
+      ],
+      "available_slots": 11,
+      "required_slots": 24
+    },
+    {
+      "ops": [
+        879,
+        944,
+        1038
+      ],
+      "usable_ticks": [
+        8
+      ],
+      "available_slots": 11,
+      "required_slots": 24
+    },
+    {
+      "ops": [
+        943,
+        944,
+        1038
+      ],
+      "usable_ticks": [
+        8
+      ],
+      "available_slots": 11,
+      "required_slots": 24
+    }
+  ],
+  "replay_rejections": {},
+  "witnesses": {
+    "905": {
+      "ops": [
+        878
+      ],
+      "lane_dates": {
+        "alu_c878_0": 8,
+        "alu_c878_1": 8,
+        "alu_c878_2": 8,
+        "alu_c878_3": 8,
+        "alu_c878_4": 8,
+        "alu_c878_5": 8,
+        "alu_c878_6": 8,
+        "alu_c878_7": 8
+      },
+      "statistics": {
+        "w7": {
+          "cumul_valu": 27,
+          "cumul_alu": 19,
+          "cumul_load": 14,
+          "cumul_store": 0,
+          "cumul_flow": 7
+        },
+        "w14": {
+          "cumul_valu": 68,
+          "cumul_alu": 94,
+          "cumul_load": 28,
+          "cumul_store": 0,
+          "cumul_flow": 14
+        },
+        "w7_arithmetic": 235,
+        "w14_arithmetic": 638,
+        "tail_valu": [
+          [
+            133043,
+            880
+          ],
+          [
+            133070,
+            880
+          ],
+          [
+            134636,
+            880
+          ],
+          [
+            134690,
+            880
+          ],
+          [
+            134717,
+            880
+          ],
+          [
+            134744,
+            881
+          ],
+          [
+            134771,
+            880
+          ],
+          [
+            134798,
+            881
+          ]
+        ],
+        "tail_alu": []
+      },
+      "assignment_sha256": "176c2acc802369222a73c66c611b72a63f19e958bee7281c74bb723811093e47"
+    }
+  }
+}

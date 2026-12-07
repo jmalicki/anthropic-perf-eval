@@ -1,0 +1,31 @@
+{
+  "source_sha256": "befbf7937d193dfe39320970f157440fdcd6308e884c62c48e2da91e6a7574e0",
+  "certified_floor_model_sha256": "cb9e8bbb85d097de8c994c42de0253a684b8ef87c8a92dbbf34c0e74dfce18d2",
+  "ortools": "9.15.6755",
+  "search_settings": {
+    "workers": 1,
+    "seed": 0,
+    "absolute_gap_limit": 0,
+    "relative_gap_limit": 0,
+    "mip_compute_true_objective_bound": true,
+    "stop_after_first_solution": true,
+    "deterministic_budget": 8.0,
+    "mode_preference_variables": 4432,
+    "source_offers": 124
+  },
+  "source_floor": 881,
+  "search": {
+    "horizon": 881,
+    "query_sha256": "8190f6b25277c23a134dd5815b0799f185d0f953fcdf9cfdbc1a1ef60ee9f166",
+    "status": "UNKNOWN",
+    "budget": 8.0,
+    "consumed": 8.001491600347732,
+    "branches": 10658,
+    "conflicts": 6,
+    "lp": 22421
+  },
+  "verifier": null,
+  "consumed": 8.001491600347732,
+  "lower": 881,
+  "upper": 883
+}

@@ -1,0 +1,30 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "model_sha256": "488a6deea03122f894009edb05274efece3964fca92d53f173602712b739c5ef",
+  "ortools_version": "9.15.6755",
+  "parameters": {
+    "num_workers": 1,
+    "random_seed": 0,
+    "max_deterministic_time": 64.0,
+    "relative_gap_limit": 0,
+    "absolute_gap_limit": 0,
+    "mip_compute_true_objective_bound": true
+  },
+  "status": "FEASIBLE",
+  "incumbent": 883.0,
+  "observed_bound": 882.0,
+  "incumbent_events": [
+    {
+      "incumbent": 883.0,
+      "bound": 882.0,
+      "deterministic_time": 3.712582907768674
+    }
+  ],
+  "bound_events": [
+    882.0
+  ],
+  "deterministic_time": 64.00086127592405,
+  "branches": 63705,
+  "conflicts": 1172,
+  "lp_iterations": 106726
+}

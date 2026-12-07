@@ -36,3 +36,22 @@ Both lowered the address-CSE tape byte for byte. The enabled arm kept the 124 in
 Reduced native regressions activate both an affine FMA and a later shared SUB, then remap the shared group as the selected alternatives change the SSA indices. They allocate scratch, lower to concrete issues, and replay that tape against the original SSA on wraparound words. Separate tests exercise a non-Boolean mask and reject shared SUBs with optional input definitions.
 
 To reproduce the production observation, follow the [native 883 driver](native-883-cpsat.md) with `cpsat_boolean_select_fma=True` and `cpsat_makespan_rows="floor"`. Use the exact reserve plan's recorded address encodings.
+
+## Independent affine-select program
+
+A Rust `SsaProgram` fixture reads eight input words at addresses 0–7 and takes word 0 as the scalar base. It writes ten eight-word records to addresses 8–87. On each record, lane `j` receives `base - 6` if input word `j` is odd and `base` otherwise, with 32-bit wrapping. The full-memory check covers the input and a trailing eight-word block. It initializes the word at address `i` to `seed + 0x9e3779b9 * i` with wrapping arithmetic and seeds 0, 5, 17, and `2^32 - 3`. The fixture uses the compiler's SSA dependencies, bounds, greedy warm start, CP-SAT scheduling pass, scratch allocation and lowering. The fixture builds the input directly from generic SSA operations.
+
+The fixed-instruction arm fixes all ten VSELECTs and optimizes their dates. The second arm keeps each inline VSELECT as a fallback and offers the equivalent VALU FMA. The existing matcher derives the Boolean predicate from the low-bit mask and the common base from the two broadcast arms. The FMAs share one conditional delta setup. Both arms start with identical generated hints, use the same 1,535-word scratch budget and machine widths, and minimize makespan with one worker, seed zero, and a budget of one deterministic unit. Constants use LOAD in both arms, VALU-to-ALU shifts are disabled, and both arms omit greedy ALAP and symmetry restrictions.
+
+| Arm | Status | Makespan / lower bound | Lowered cycles | FMA offers taken | Deterministic units |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Fixed instructions | OPTIMAL | 15 / 15 | 15 | 0 | 0.000031828 |
+| Open alternatives | OPTIMAL | 9 / 9 | 9 | 10 | 0.055742456 |
+
+These optima cover the entire small program over each arm's offered implementations. Both lowered schedules passed the machine issue-capacity check and the independent arithmetic replay on all four inputs. The model bounds also follow from the fixture itself. A VSELECT on tick 3 would need three distinct loads on tick 0 for the scalar base, six, and the predicate mask. The machine has two LOAD slots. Ten fixed VSELECTs therefore use ten FLOW ticks from tick 4 onward, and the last result needs a later STORE. With alternatives open, the mask load, broadcast and AND still require at least three ticks before any result-producing select can issue. The ten dependent stores therefore need five or more ticks starting at tick 4. The two physical tapes attain these bounds.
+
+Run the focused Rust test with the normal CP-SAT toolchain.
+
+```sh
+./scripts/test.sh rust-shallow affine_ssa_fixed_instructions_and_open_offers_are_rescheduled_exactly -- --nocapture
+```

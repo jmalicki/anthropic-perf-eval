@@ -586,6 +586,9 @@ pub struct SsaCpsatHints<'a> {
     pub zero_reserved: bool,
     /// Alternative groups offered to the solver (alt_groups.rs); whole-kernel solves only.
     pub alt_groups: Option<&'a [super::alt_groups::AltGroup]>,
+    /// Fix the implementation of every offered group for a matched scheduling control.
+    /// Supply no inline greedy hint when fixing a non-inline implementation.
+    pub fixed_alt_choices: Option<&'a [usize]>,
 }
 
 /// Result from SSA CP-SAT scheduling with VALU shift decisions
@@ -602,7 +605,7 @@ pub struct SsaCpsatResult {
     pub solve_time_secs: f64,
     /// Native solver response diagnostics. Absent when a solve was unnecessary.
     pub(crate) solve_stats: Option<super::window::WindowSolveStats>,
-    /// Optimality gap (0.0 = optimal)
+    /// Makespan gap relative to the incumbent (0.0 when the integer makespan is proved).
     pub gap: f64,
     /// Set of op IDs that should be shifted from VALU to ALU
     pub shifted_ops: HashSet<usize>,
@@ -617,8 +620,10 @@ pub struct SsaCpsatResult {
     pub empty_cycle_count: usize,
     /// True when makespan equals capacity lower bound (structural bound caused the gap).
     pub makespan_driven_by_capacity: bool,
-    /// Proven lower bound on makespan (cycles). When status is Optimal, equals makespan; when Feasible, solver's best_bound in cycles.
+    /// Proven lower bound from CP-SAT's objective bound, converted to cycles.
     pub lb_cycles: Option<usize>,
+    /// Scope of `lb_cycles`, including any heuristic search restrictions on issue dates.
+    pub lb_scope: &'static str,
     /// Op IDs of vbroadcasts that were eliminated (not emitted; consumers use scalar producer).
     pub eliminated_vbroadcast_ops: HashSet<usize>,
     /// For each eliminated vb op ID, the op ID of its scalar producer (for lowering).

@@ -1,0 +1,49 @@
+{
+  "components": 9856,
+  "checked_word_reads": 146023,
+  "cycles": 880,
+  "peak_live_words": 983,
+  "synchronous_shifts": 1,
+  "priority": "reallocated-forward-1",
+  "memory_source": "both-header physical alias graph",
+  "instruction_sha": "614604e6108e5e67cb197cf30daa692ca0a74b23e9321fbfe7ce5969cfcc85e5",
+  "source_ordered_sha256": "490003c5b9a06c36f0c9ca9dd3e2f152fe778cf93a695a5a2d46b060c8eb40fb",
+  "ordered_sha256": "98fd3b71b24a49beb43809840dd21fd42f6946bfbe6cfcd9fafad7b792877c7c",
+  "source_cycles": 881,
+  "source_issues": {
+    "alu": 10494,
+    "flow": 859,
+    "load": 1658,
+    "store": 95,
+    "valu": 5266
+  },
+  "issues": {
+    "alu": 10502,
+    "flow": 859,
+    "load": 1658,
+    "store": 95,
+    "valu": 5265
+  },
+  "memory_rows": 25919,
+  "symbolic_memory_equal": true,
+  "layouts": {
+    "7": {
+      "sample_cycles": [
+        880
+      ],
+      "seeds": [
+        20000,
+        20063
+      ]
+    },
+    "8": {
+      "sample_cycles": [
+        880
+      ],
+      "seeds": [
+        20000,
+        20063
+      ]
+    }
+  }
+}

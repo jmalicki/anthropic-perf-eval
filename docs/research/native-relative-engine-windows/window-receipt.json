@@ -1,0 +1,190 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "target_horizon": 882,
+  "mode_dependent_precedence": {
+    "mode_aliases": 256,
+    "ternary_lags": 1280
+  },
+  "resources": {
+    "cumul_alu": {
+      "certified_intervals": 33770,
+      "all_possible_interval_pressure": {
+        "chosen": 33770,
+        "window": [
+          1,
+          2
+        ],
+        "contained": 33762,
+        "slots": 10560,
+        "slack": -23202,
+        "overfull_windows": 10893
+      },
+      "original_selectors": {
+        "chosen": 10471,
+        "window": [
+          2,
+          2
+        ],
+        "contained": 10460,
+        "slots": 10548,
+        "slack": 88,
+        "overfull_windows": 0
+      }
+    },
+    "cumul_valu": {
+      "certified_intervals": 6500,
+      "all_possible_interval_pressure": {
+        "chosen": 6500,
+        "window": [
+          1,
+          2
+        ],
+        "contained": 6499,
+        "slots": 5280,
+        "slack": -1219,
+        "overfull_windows": 1047
+      },
+      "original_selectors": {
+        "chosen": 5273,
+        "window": [
+          1,
+          2
+        ],
+        "contained": 5272,
+        "slots": 5280,
+        "slack": 8,
+        "overfull_windows": 0
+      }
+    },
+    "cumul_flow": {
+      "certified_intervals": 882,
+      "all_possible_interval_pressure": {
+        "chosen": 882,
+        "window": [
+          0,
+          11
+        ],
+        "contained": 882,
+        "slots": 872,
+        "slack": -10,
+        "overfull_windows": 10
+      },
+      "original_selectors": {
+        "chosen": 861,
+        "window": [
+          0,
+          11
+        ],
+        "contained": 861,
+        "slots": 872,
+        "slack": 11,
+        "overfull_windows": 0
+      }
+    },
+    "cumul_load": {
+      "certified_intervals": 1667,
+      "all_possible_interval_pressure": {
+        "chosen": 1667,
+        "window": [
+          0,
+          22
+        ],
+        "contained": 1667,
+        "slots": 1722,
+        "slack": 55,
+        "overfull_windows": 0
+      },
+      "original_selectors": {
+        "chosen": 1655,
+        "window": [
+          0,
+          22
+        ],
+        "contained": 1655,
+        "slots": 1722,
+        "slack": 67,
+        "overfull_windows": 0
+      }
+    },
+    "cumul_store": {
+      "certified_intervals": 95,
+      "all_possible_interval_pressure": {
+        "chosen": 95,
+        "window": [
+          198,
+          1
+        ],
+        "contained": 32,
+        "slots": 1368,
+        "slack": 1336,
+        "overfull_windows": 0
+      },
+      "original_selectors": {
+        "chosen": 95,
+        "window": [
+          198,
+          1
+        ],
+        "contained": 32,
+        "slots": 1368,
+        "slack": 1336,
+        "overfull_windows": 0
+      }
+    }
+  },
+  "probe": {
+    "select_literals_probed": 512,
+    "nontrivial_improvements": 0,
+    "largest_count_increase_any_window": 4,
+    "individually_excluded_modes": [],
+    "strongest": []
+  },
+  "unrestricted_rows": [
+    {
+      "engine": "cumul_flow",
+      "release": 0,
+      "tail": 11,
+      "offset": 849,
+      "terms": 289,
+      "chosen_count": 861,
+      "limit_at_target": 872
+    },
+    {
+      "engine": "cumul_load",
+      "release": 0,
+      "tail": 22,
+      "offset": 1664,
+      "terms": 33,
+      "chosen_count": 1655,
+      "limit_at_target": 1722
+    },
+    {
+      "engine": "cumul_alu",
+      "release": 1,
+      "tail": 2,
+      "offset": 3239,
+      "terms": 3818,
+      "chosen_count": 10471,
+      "limit_at_target": 10560
+    },
+    {
+      "engine": "cumul_alu",
+      "release": 2,
+      "tail": 2,
+      "offset": 3228,
+      "terms": 3814,
+      "chosen_count": 10460,
+      "limit_at_target": 10548
+    },
+    {
+      "engine": "cumul_valu",
+      "release": 1,
+      "tail": 2,
+      "offset": 6176,
+      "terms": 4138,
+      "chosen_count": 5272,
+      "limit_at_target": 5280
+    }
+  ],
+  "unrestricted_export_sha256": "7429b2e2045426c4576ab08aa5e78e6d1763b7d2087b6af738eda1846dff9503"
+}

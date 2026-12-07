@@ -1,0 +1,329 @@
+{
+  "dual16-887.json.gz": {
+    "arithmetic_window_operators": {
+      "&": 2817,
+      "+": 256,
+      ">>": 8192,
+      "^": 21744,
+      "multiply_add": 17792,
+      "|": 768
+    },
+    "cycles": 887,
+    "lane_capacity_per_tick": 60,
+    "load_address_operators": {
+      "load": {
+        "constant": 3
+      },
+      "vload": {
+        "+": 398,
+        "constant": 1,
+        "load": 2,
+        "multiply_add": 1280
+      }
+    },
+    "lower_bound": 864,
+    "operators": {
+      "&": 2817,
+      "*": 1,
+      "+": 443,
+      "-": 3,
+      ">>": 8192,
+      "^": 21759,
+      "multiply_add": 17792,
+      "select": 5522,
+      "|": 768
+    },
+    "source_file_sha256": "a08ec8e042e09e7ffbdc148edc6c2cc86bc8ada7ef9a45e69f08407917bd1661",
+    "strongest_windows": {
+      "arithmetic": {
+        "capacity_per_tick": 60,
+        "flexible_adds": 0,
+        "head": 3,
+        "lower_bound": 864,
+        "mandatory_arithmetic": 51569,
+        "select_lanes": 5522,
+        "shortfall_at_previous_cycle": 29,
+        "tail": 1,
+        "work": 51569
+      },
+      "coupled": {
+        "capacity_per_tick": 61,
+        "flexible_adds": 187,
+        "head": 1,
+        "lower_bound": 863,
+        "mandatory_arithmetic": 51588,
+        "select_lanes": 5522,
+        "shortfall_at_previous_cycle": 6,
+        "tail": 1,
+        "work": 52466
+      },
+      "flow": {
+        "capacity_per_tick": 1,
+        "flexible_adds": 0,
+        "head": 12,
+        "lower_bound": 710,
+        "mandatory_arithmetic": 45176,
+        "select_lanes": 5504,
+        "shortfall_at_previous_cycle": 1,
+        "tail": 10,
+        "work": 688
+      }
+    },
+    "target": 860,
+    "target_deficit": {
+      "arithmetic": 209,
+      "coupled": 128,
+      "flow": -150
+    },
+    "terms": {
+      "add_immediate": 187,
+      "arithmetic": 51588,
+      "select": 5522
+    }
+  },
+  "joint-887.json.gz": {
+    "arithmetic_window_operators": {
+      "&": 2818,
+      "+": 256,
+      ">>": 8192,
+      "^": 21744,
+      "multiply_add": 17920,
+      "|": 768
+    },
+    "cycles": 887,
+    "lane_capacity_per_tick": 60,
+    "load_address_operators": {
+      "load": {
+        "constant": 3
+      },
+      "vload": {
+        "+": 382,
+        "constant": 1,
+        "load": 2,
+        "multiply_add": 1280
+      }
+    },
+    "lower_bound": 866,
+    "operators": {
+      "&": 2818,
+      "*": 1,
+      "+": 435,
+      "-": 3,
+      ">>": 8192,
+      "^": 21759,
+      "multiply_add": 17920,
+      "select": 5392,
+      "|": 768
+    },
+    "source_file_sha256": "b098b5b9df807298ee8c060d8e0fb6fd39326d57380864b3c421fb9a8e323d38",
+    "strongest_windows": {
+      "arithmetic": {
+        "capacity_per_tick": 60,
+        "flexible_adds": 0,
+        "head": 3,
+        "lower_bound": 866,
+        "mandatory_arithmetic": 51698,
+        "select_lanes": 5392,
+        "shortfall_at_previous_cycle": 38,
+        "tail": 1,
+        "work": 51698
+      },
+      "coupled": {
+        "capacity_per_tick": 61,
+        "flexible_adds": 179,
+        "head": 1,
+        "lower_bound": 864,
+        "mandatory_arithmetic": 51717,
+        "select_lanes": 5392,
+        "shortfall_at_previous_cycle": 49,
+        "tail": 1,
+        "work": 52570
+      },
+      "flow": {
+        "capacity_per_tick": 1,
+        "flexible_adds": 0,
+        "head": 12,
+        "lower_bound": 694,
+        "mandatory_arithmetic": 45304,
+        "select_lanes": 5376,
+        "shortfall_at_previous_cycle": 1,
+        "tail": 10,
+        "work": 672
+      }
+    },
+    "target": 860,
+    "target_deficit": {
+      "arithmetic": 338,
+      "coupled": 232,
+      "flow": -166
+    },
+    "terms": {
+      "add_immediate": 179,
+      "arithmetic": 51717,
+      "select": 5392
+    }
+  },
+  "ordinary-883.json.gz": {
+    "arithmetic_window_operators": {
+      "&": 3584,
+      "-": 256,
+      ">>": 8192,
+      "^": 21744,
+      "multiply_add": 18384
+    },
+    "cycles": 883,
+    "lane_capacity_per_tick": 60,
+    "load_address_operators": {
+      "load": {
+        "constant": 1
+      },
+      "vload": {
+        "+": 94,
+        "-": 256,
+        "constant": 1,
+        "load": 2,
+        "multiply_add": 1280
+      }
+    },
+    "lower_bound": 874,
+    "operators": {
+      "&": 3584,
+      "*": 2,
+      "+": 163,
+      "-": 263,
+      ">>": 8192,
+      "^": 21759,
+      "multiply_add": 18384,
+      "select": 5744
+    },
+    "source_file_sha256": "f48af4d8cac44b66323f84dd1d06129ce1fee8b0865b5ff547c16778a8ad2d91",
+    "strongest_windows": {
+      "arithmetic": {
+        "capacity_per_tick": 60,
+        "flexible_adds": 0,
+        "head": 3,
+        "lower_bound": 874,
+        "mandatory_arithmetic": 52160,
+        "select_lanes": 5744,
+        "shortfall_at_previous_cycle": 20,
+        "tail": 1,
+        "work": 52160
+      },
+      "coupled": {
+        "capacity_per_tick": 61,
+        "flexible_adds": 163,
+        "head": 1,
+        "lower_bound": 872,
+        "mandatory_arithmetic": 52184,
+        "select_lanes": 5744,
+        "shortfall_at_previous_cycle": 56,
+        "tail": 1,
+        "work": 53065
+      },
+      "flow": {
+        "capacity_per_tick": 1,
+        "flexible_adds": 0,
+        "head": 12,
+        "lower_bound": 740,
+        "mandatory_arithmetic": 45768,
+        "select_lanes": 5744,
+        "shortfall_at_previous_cycle": 1,
+        "tail": 10,
+        "work": 718
+      }
+    },
+    "target": 860,
+    "target_deficit": {
+      "arithmetic": 800,
+      "coupled": 727,
+      "flow": -120
+    },
+    "terms": {
+      "add_immediate": 163,
+      "arithmetic": 52184,
+      "select": 5744
+    }
+  },
+  "rebound-885.json.gz": {
+    "arithmetic_window_operators": {
+      "&": 2818,
+      "+": 256,
+      ">>": 8192,
+      "^": 21744,
+      "multiply_add": 17920,
+      "|": 768
+    },
+    "cycles": 885,
+    "lane_capacity_per_tick": 60,
+    "load_address_operators": {
+      "load": {
+        "constant": 3
+      },
+      "vload": {
+        "+": 382,
+        "constant": 1,
+        "load": 2,
+        "multiply_add": 1280
+      }
+    },
+    "lower_bound": 866,
+    "operators": {
+      "&": 2818,
+      "*": 1,
+      "+": 435,
+      "-": 3,
+      ">>": 8192,
+      "^": 21759,
+      "multiply_add": 17920,
+      "select": 5392,
+      "|": 768
+    },
+    "source_file_sha256": "b4466fdc83d5c39b2c515621811b8111ed2f5d6f2fa3d36d8aca2fe3e6b49c42",
+    "strongest_windows": {
+      "arithmetic": {
+        "capacity_per_tick": 60,
+        "flexible_adds": 0,
+        "head": 3,
+        "lower_bound": 866,
+        "mandatory_arithmetic": 51698,
+        "select_lanes": 5392,
+        "shortfall_at_previous_cycle": 38,
+        "tail": 1,
+        "work": 51698
+      },
+      "coupled": {
+        "capacity_per_tick": 61,
+        "flexible_adds": 179,
+        "head": 1,
+        "lower_bound": 864,
+        "mandatory_arithmetic": 51717,
+        "select_lanes": 5392,
+        "shortfall_at_previous_cycle": 49,
+        "tail": 1,
+        "work": 52570
+      },
+      "flow": {
+        "capacity_per_tick": 1,
+        "flexible_adds": 0,
+        "head": 12,
+        "lower_bound": 694,
+        "mandatory_arithmetic": 45304,
+        "select_lanes": 5376,
+        "shortfall_at_previous_cycle": 1,
+        "tail": 10,
+        "work": 672
+      }
+    },
+    "target": 860,
+    "target_deficit": {
+      "arithmetic": 338,
+      "coupled": 232,
+      "flow": -166
+    },
+    "terms": {
+      "add_immediate": 179,
+      "arithmetic": 51717,
+      "select": 5392
+    }
+  }
+}

@@ -1,0 +1,70 @@
+{
+  "alu": {
+    "original": {
+      "incumbent": 3.0,
+      "bound": 3.0,
+      "dtime": 4.29e-06,
+      "fused": 0,
+      "issues": {
+        "alu": 25,
+        "store": 1
+      }
+    },
+    "forced": {
+      "incumbent": 2.0,
+      "bound": 2.0,
+      "dtime": 1.538549999999999e-05,
+      "fused": 0,
+      "issues": {
+        "alu": 17,
+        "valu": 1,
+        "store": 1
+      }
+    },
+    "open": {
+      "incumbent": 2.0,
+      "bound": 2.0,
+      "dtime": 0.00012463200000000004,
+      "fused": 1,
+      "issues": {
+        "valu": 1,
+        "alu": 17,
+        "store": 1
+      }
+    }
+  },
+  "valu": {
+    "original": {
+      "incumbent": 2.0,
+      "bound": 2.0,
+      "dtime": 4.202799999999997e-05,
+      "fused": 0,
+      "issues": {
+        "alu": 8,
+        "valu": 12,
+        "store": 1
+      }
+    },
+    "forced": {
+      "incumbent": 3.0,
+      "bound": 3.0,
+      "dtime": 4.491099999999997e-05,
+      "fused": 0,
+      "issues": {
+        "valu": 13,
+        "store": 1
+      }
+    },
+    "open": {
+      "incumbent": 2.0,
+      "bound": 2.0,
+      "dtime": 0.00010071699999999998,
+      "fused": 0,
+      "issues": {
+        "alu": 8,
+        "valu": 12,
+        "store": 1
+      }
+    }
+  }
+}

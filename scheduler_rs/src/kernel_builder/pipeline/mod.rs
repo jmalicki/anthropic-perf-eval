@@ -24,7 +24,7 @@ use std::time::Instant;
 
 use crate::address_assign::{build_vreg_metadata, AddressAssignmentResult, VRegMeta};
 use crate::schedule_constraints::ScheduleConstraint;
-use crate::types::{Op, SsaOp, UsageAccounting, VReg};
+use crate::types::{MemLocation, Op, SsaOp, UsageAccounting, VReg};
 
 use super::emit_ssa::ConstAlternative;
 use super::ssa_program::SsaProgram;
@@ -88,6 +88,8 @@ pub struct CpSatExtra {
     pub ssa_ops_bulk_move: Vec<(usize, Vec<usize>)>,
     /// Proven lower bound on cycles.
     pub lb_cycles: Option<usize>,
+    /// Scope of the CP-SAT bound.
+    pub lb_scope: Option<&'static str>,
     /// Scratch budget the full-kernel CP-SAT model was given (0 = no scratch constraint).
     pub cpsat_scratch_budget: Option<usize>,
     /// Status and timing of the schedule’s native CP-SAT solve, when there was one.
@@ -134,6 +136,9 @@ pub struct PipelineContext {
         crate::kernel_builder::config::ProblemSpec,
         crate::kernel_builder::transform::TreeAccessInstantiation,
     )>,
+
+    /// Exact footprint of the restored D3 table, when emitted.
+    pub(crate) restored_affine_tree: Option<MemLocation>,
 
     // --- Scheduling state ---
     /// ASAP/ALAP bounds (populated by ComputeBoundsPass, consumed by greedy + CP-SAT).
@@ -221,6 +226,7 @@ impl PipelineContext {
             route_lane_report: Default::default(),
             pure_cse: None,
             tree_access: None,
+            restored_affine_tree: None,
             bounds: None,
             greedy_decisions: SchedulingDecisions::default(),
             final_decisions: SchedulingDecisions::default(),
@@ -310,13 +316,19 @@ impl PipelineContext {
         self.config.compiler.cpsat_scratch_budget(self.zero_vreg.is_some())
     }
 
-    /// Scratch budget the greedy schedules against: the configured budget less the greedy
-    /// headroom. With the scratch model `pools` the base is capped at the assignable words
-    /// (`effective_scratch_budget`, which excludes the reserved zero word), since the pool
-    /// condition is checked against exactly those words at address assignment; `words` keeps
-    /// the configured budget so default schedules do not change.
+    /// Scratch budget used by the greedy scheduler and justification, after headroom.
+    ///
+    /// Pool accounting and CP-SAT's policy-only warm start use assignable words,
+    /// as the standalone greedy path does. The latter must see the same pressure
+    /// budget to reproduce the same calendar when its other settings agree.
     pub fn greedy_budget(&self) -> usize {
-        let base = if self.config.compiler.scratch_model.is_pools() {
+        let use_assignable_words = self.config.compiler.scratch_model.is_pools();
+        #[cfg(feature = "cpsat")]
+        let use_assignable_words = use_assignable_words
+            || (self.config.cpsat.is_some()
+                && self.config.compiler.cpsat_greedy_policy_bounds
+                && !self.config.bounds.greedy_use_full_bounds);
+        let base = if use_assignable_words {
             self.config.scratch_budget.min(self.effective_scratch_budget())
         } else {
             self.config.scratch_budget
@@ -544,6 +556,7 @@ impl PipelineContext {
                 .into_iter()
                 .collect(),
             lb_cycles: self.cpsat_extra.as_ref().and_then(|e| e.lb_cycles),
+            lb_scope: self.cpsat_extra.as_ref().and_then(|e| e.lb_scope),
             cpsat_scratch_budget: self.cpsat_extra.as_ref().and_then(|e| e.cpsat_scratch_budget),
             cpsat_solve: self.cpsat_extra.as_ref().and_then(|e| e.solve.clone()),
             scratch_relaxed: self.config.compiler.is_relaxed_scratch(),

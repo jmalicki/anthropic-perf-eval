@@ -76,34 +76,54 @@ def issue_resources(issues, capacities, project_valu_shift):
     return projected, {**capacities, lanes: capacities["alu"] + VLEN * capacities["valu"]}
 
 
-def independent_lane_issues(graph, demand):
+def retiming_edges(ops, memory_edges, *, rename_scratch):
+    edges, raw = scratch_edges(ops)
+    if rename_scratch:
+        edges = {edge: edges[edge] for edge in raw}
+    for edge, lag in memory_edges:
+        edges[edge] = max(lag, edges.get(edge, 0))
+    return edges
+
+
+def expand_binary_lanes(graph):
+    """Expand binary vectors while retaining physical per-word and memory dependencies."""
+    ops = []
+    groups = []
+    for op in graph.ops:
+        first = len(ops)
+        if op.engine != "valu" or op.slot[0] in NON_SHIFTABLE:
+            ops.append(replace(op, index=first))
+        else:
+            opcode, dest, left, right = op.slot
+            for lane in range(VLEN):
+                reads = [left + lane, right + lane]
+                word = dest + lane
+                ops.append(KOp(len(ops), op.cycle, "alu", [opcode, word, *reads], reads, [word]))
+        groups.append(tuple(range(first, len(ops))))
+
+    edges, raw = scratch_edges(ops)
+    memory = {}
+    for (a, b), lag in graph.memory.items():
+        edge = groups[a][0], groups[b][0]
+        memory[edge] = lag
+        edges[edge] = max(lag, edges.get(edge, 0))
+        if (a, b) in graph.raw:
+            raw.add(edge)
+    return ops, edges, raw, memory, groups
+
+
+def independent_lane_issues(graph, demand, *, rename_scratch=False):
     """Relax binary vector issues into eight independently timed lane demands.
 
     Charging scalarized lanes only against combined throughput admits both an
     intact vector and any legal interleaving of its scalar instructions.
     """
-    ops = []
+    ops, edges, raw, memory, groups = expand_binary_lanes(graph)
+    if rename_scratch:
+        edges = {edge: lag for edge, lag in edges.items() if edge in raw or edge in memory}
     relaxed_demand = []
-    original_to_first = []
-    for op, resources in zip(graph.ops, demand, strict=True):
-        original_to_first.append(len(ops))
-        if op.engine != "valu" or op.slot[0] in NON_SHIFTABLE:
-            ops.append(replace(op, index=len(ops)))
-            relaxed_demand.append(resources)
-            continue
-        opcode, dest, left, right = op.slot
-        for lane in range(VLEN):
-            reads = [left + lane, right + lane]
-            word = dest + lane
-            ops.append(KOp(len(ops), op.cycle, "alu", [opcode, word, *reads], reads, [word]))
-            relaxed_demand.append({"arithmetic lanes": 1})
-
-    edges, _ = scratch_edges(ops)
-    # The memory proof already includes both header layouts. Its endpoints
-    # remain whole instructions, even when they depend on a split scratch value.
-    for (source, dest), lag in graph.memory.items():
-        edge = original_to_first[source], original_to_first[dest]
-        edges[edge] = max(lag, edges.get(edge, 0))
+    for indices, resources in zip(groups, demand, strict=True):
+        relaxed_demand.extend([{"arithmetic lanes": 1}] * VLEN if len(indices) > 1 else [resources])
     return ops, edges, relaxed_demand
 
 
@@ -169,21 +189,35 @@ class Graph:
         return cls(data["cycle"], data["cost"], data["preds"], capacities, data.get("bounds"))
 
     @classmethod
-    def from_tape(cls, data, *, project_valu_shift=False, independent_lanes=False):
+    def from_tape(cls, data, *, project_valu_shift=False, independent_lanes=False, dependency_scope="physical"):
         if independent_lanes and not project_valu_shift:
             raise ValueError("independent lane clocks require projected VALU shifts")
         if "relaxed_scratch" in data:
             raise ValueError("expected a machine-legal source tape")
-        from scripts.research.core_guided_retiming import ExtendedHeader, lift_tape
-        from verification.memory_alias import MemLayout
+        if dependency_scope not in ("physical", "renamed", "scratch-dataflow"):
+            raise ValueError("unknown dependency scope")
+        if dependency_scope == "scratch-dataflow":
+            # This lower bound deliberately admits every possible memory ordering.
+            # Recover scratch operand versions without running memory alias analysis.
+            from scripts.research.constant_issue_repair import checked_ops
 
-        frozen = MemLayout.from_metadata(data)
-        extended = ExtendedHeader(frozen.forest_height, frozen.batch_size, frozen.rounds)
-        graph = lift_tape(data["instrs"], [frozen, extended])
+            graph = SimpleNamespace(ops=checked_ops(data), memory={}, edges={}, raw=set())
+        else:
+            from scripts.research.core_guided_retiming import ExtendedHeader, lift_tape
+            from verification.memory_alias import MemLayout
+
+            frozen = MemLayout.from_metadata(data)
+            if "n_nodes" in data and (type(data["n_nodes"]) is not int or data["n_nodes"] != frozen.n_nodes):
+                raise ValueError("n_nodes must match the lifted complete benchmark tree")
+            extended = ExtendedHeader(frozen.forest_height, frozen.batch_size, frozen.rounds)
+            graph = lift_tape(data["instrs"], [frozen, extended])
         ops, edges = graph.ops, graph.edges
         demand, capacities = issue_resources(((op.engine, op.slot) for op in ops), CAP, project_valu_shift)
+        rename_scratch = dependency_scope != "physical"
         if independent_lanes:
-            ops, edges, demand = independent_lane_issues(graph, demand)
+            ops, edges, demand = independent_lane_issues(graph, demand, rename_scratch=rename_scratch)
+        elif rename_scratch:
+            edges = retiming_edges(ops, graph.memory.items(), rename_scratch=True)
         preds = [[] for _ in ops]
         for (source, dest), lag in edges.items():
             preds[dest].append((source, lag))
@@ -377,13 +411,24 @@ def main() -> int:
         action="store_true",
         help="relax binary VALU lanes to independent clocks on a physical tape",
     )
+    parser.add_argument(
+        "--dependency-scope",
+        choices=("physical", "renamed", "scratch-dataflow"),
+        default="physical",
+        help="on a tape, keep all ordering, release scratch reuse, or keep only scratch producer edges",
+    )
     args = parser.parse_args()
     try:
         source = args.graph.read_bytes()
         certificate = Certificate.from_json(json.loads(args.certificate.read_text()))
         data = json.loads(source)
-        if args.independent_lanes:
-            graph = Graph.from_tape(data, project_valu_shift=certificate.project_valu_shift, independent_lanes=True)
+        if args.independent_lanes or args.dependency_scope != "physical":
+            graph = Graph.from_tape(
+                data,
+                project_valu_shift=certificate.project_valu_shift,
+                independent_lanes=args.independent_lanes,
+                dependency_scope=args.dependency_scope,
+            )
         else:
             graph = Graph.from_json(data, project_valu_shift=certificate.project_valu_shift)
         result = verify(graph, certificate)
@@ -399,6 +444,7 @@ def main() -> int:
                 "later": certificate.later,
                 "project_valu_shift": certificate.project_valu_shift,
                 **({"independent_lanes": True} if args.independent_lanes else {}),
+                **({"dependency_scope": args.dependency_scope} if args.dependency_scope != "physical" else {}),
             },
             indent=2,
         )

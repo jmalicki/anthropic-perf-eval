@@ -627,3 +627,118 @@ def test_fixed_retry_does_not_swallow_other_index_errors(monkeypatch, retry_star
     with pytest.raises(IndexError, match="unrelated bad index"):
         solve_fixed(kernel_lift.lift(original), [0], original, 0.1, workers=1)
     assert len(calls) == (2 if retry_started else 1)
+
+
+def test_independent_vector_lanes_can_cross_a_tick_boundary():
+    from scripts.research.retiming_independent_lanes import measure
+
+    tape = {
+        "forest_height": 10,
+        "batch_size": 256,
+        "rounds": 16,
+        "instrs": [
+            {"load": [["const", 31, 42]]},
+            {"valu": [["+", 64, 16, 24]]},
+            {"store": [["store", 128, 64]]},
+        ],
+    }
+    report, result = measure(tape, 0.1)
+    assert report["synchronous"]["cycles"] == 3
+    assert report["independent"]["cycles"] == 2
+    assert report["independent"]["scalarized_vectors"] == 1
+    assert report["independent"]["asynchronous_vectors"] == 1
+    assert ["+", 64, 16, 24] in result["instrs"][0]["alu"]
+    assert ["+", 71, 23, 31] in result["instrs"][1]["alu"]
+
+
+def test_independent_vector_warm_calendar_fits_saturated_engines():
+    from scripts.research.retiming_independent_lanes import measure
+
+    tape = {
+        "forest_height": 10,
+        "batch_size": 256,
+        "rounds": 16,
+        "instrs": [
+            {
+                "valu": [["+", 64 + i * 8, 8, 16] for i in range(6)],
+                "alu": [["+", 128 + i, 8, 16] for i in range(12)],
+            },
+        ],
+    }
+    report, _ = measure(tape, 0.1)
+    assert report["independent"]["status"] == "OPTIMAL"
+    assert report["independent"]["cycles"] == 1
+    assert report["optional_vectors"] == 6
+    assert report["independent"]["scalarized_vectors"] == 0
+
+
+@pytest.mark.parametrize(("target", "status"), [(1, 1), (2, 0), (None, 0)])
+def test_independent_cli_only_writes_tapes_meeting_target(monkeypatch, tmp_path, capsys, target, status):
+    import json
+    import sys
+
+    from scripts.research.retiming_independent_lanes import main
+
+    source = tmp_path / "source.json"
+    output = tmp_path / "candidate.json"
+    tape = {
+        "forest_height": 10,
+        "batch_size": 256,
+        "rounds": 16,
+        "instrs": [{"load": [["const", 1, 42]]}, {"store": [["store", 0, 1]]}],
+    }
+    source.write_text(json.dumps(tape))
+    argv = ["retiming_independent_lanes", str(source), "--deterministic-time", "0.1", "--out", str(output)]
+    if target is not None:
+        argv.extend(["--target", str(target)])
+    monkeypatch.setattr(sys, "argv", argv)
+
+    assert main() == status
+    report = json.loads(capsys.readouterr().out)
+    assert report["best_verified_cycles"] == 2
+    if target is not None:
+        assert report["target"] == target
+        assert report["target_met"] is (status == 0)
+    assert report["output_written"] is (status == 0)
+    assert output.exists() is (status == 0)
+    if output.exists():
+        emitted = json.loads(output.read_text())
+        assert kernel_lift.simulator_cycles(emitted["instrs"]) == 2
+
+
+def test_split_scalar_producers_offer_only_the_vector_readers_reaching_values():
+    from scripts.research.constant_issue_repair import checked_ops
+    from scripts.research.retiming_revectorization import alu_octets
+
+    lanes = [slot for _, slot in _physical_octet()]
+    reader = ["vstore", 64, 0]
+    other = ["+", 3, 67, 68]
+
+    def candidates(last_early, read_bundle):
+        tape = [{"alu": lanes[:4]}, {"alu": lanes[4:]}]
+        if last_early:
+            tape.append({"alu": [other]})
+        tape.append(read_bundle)
+        return alu_octets(checked_ops({"instrs": tape}))
+
+    assert candidates(False, {"alu": [other], "store": [reader]}) == (tuple(range(8)),)
+    assert candidates(True, {"store": [reader]}) == ()
+    assert candidates(False, {"store": [["store", 64, 0]]}) == ()
+
+
+@pytest.mark.parametrize("opcode", ["//", "cdiv", "%", "-"])
+def test_scalar_pack_respects_division_trap_across_store(opcode):
+    from scripts.research.constant_issue_repair import checked_ops
+    from scripts.research.retiming_revectorization import alu_octets
+
+    # Early lanes have valid divisors. The first late lane reads initial zero.
+    lanes = [[opcode, i, 16 + i, 32 + i] for i in range(8)]
+    for split in (True, False):
+        tape = [{"load": [["const", 80, 8], ["const", 81, 19]]}]
+        tape += [{"load": [["const", i, 1], ["const", i + 1, 1]]} for i in (32, 34)]
+        if split:
+            tape += [{"alu": lanes[:4]}, {"store": [["store", 80, 81]]}, {"alu": lanes[4:]}]
+        else:
+            tape += [{"store": [["store", 80, 81]]}, {"alu": lanes}]
+        tape.append({"store": [["vstore", 80, 0]]})
+        assert bool(alu_octets(checked_ops({"instrs": tape}))) == (opcode == "-")

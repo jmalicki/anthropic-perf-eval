@@ -1,0 +1,78 @@
+{
+  "balanced902": {
+    "addressable_words": 2566,
+    "cases": {
+      "payload_stays_in_Indices_or_Values": {
+        "available": 65,
+        "lowest_pointer": 2050,
+        "missing": 63,
+        "placements": 131,
+        "stride": 4
+      },
+      "whole_address_space": {
+        "available": 71,
+        "lowest_pointer": 2,
+        "missing": 57,
+        "placements": 17703,
+        "stride": 4
+      }
+    },
+    "cycles": 902,
+    "digest": "8183554bb62f27513865c6294f1584c3e8f83b55f7d73afaaadd83f498f7c279",
+    "included_initial_values": [
+      0,
+      7,
+      10,
+      16,
+      256,
+      2047,
+      2054,
+      2310
+    ],
+    "issues": {
+      "alu": 10512,
+      "flow": 860,
+      "load": 1720,
+      "store": 621,
+      "valu": 5185
+    }
+  },
+  "native889": {
+    "addressable_words": 2566,
+    "cases": {
+      "payload_stays_in_Indices_or_Values": {
+        "available": 65,
+        "lowest_pointer": 2050,
+        "missing": 63,
+        "placements": 131,
+        "stride": 4
+      },
+      "whole_address_space": {
+        "available": 71,
+        "lowest_pointer": 2,
+        "missing": 57,
+        "placements": 17703,
+        "stride": 4
+      }
+    },
+    "cycles": 889,
+    "digest": "ff4f57c1c88cbadee419d838be1406b5d1322ed1a4e75625c4da38294c7971ae",
+    "included_initial_values": [
+      0,
+      7,
+      10,
+      16,
+      256,
+      2047,
+      2054,
+      2310
+    ],
+    "issues": {
+      "alu": 10518,
+      "flow": 860,
+      "load": 1720,
+      "store": 621,
+      "valu": 5192
+    }
+  }
+}

@@ -294,6 +294,16 @@ def test_independent_lane_clocks_keep_lane_dependencies_and_memory_order():
     assert g.demand[-1] == {"valu": 1, "arithmetic lanes": 8}
     assert (load, 1) in g.predecessors[-1]
 
+    overwrite = next(j for j, t in enumerate(g.cycles) if t == 3 and "alu" in g.demand[j])
+    assert (lanes[0], 1) in g.predecessors[overwrite]
+    for scope in ("renamed", "scratch-dataflow"):
+        relaxed = Graph.from_tape(tape, project_valu_shift=True, independent_lanes=True, dependency_scope=scope)
+        # Retain lane-specific RAWs and remove the original physical write order.
+        assert set(relaxed.predecessors[consumer]) == {(lanes[0], 1), (lanes[1], 1)}
+        assert (consumer, 1) in relaxed.predecessors[overwrite]
+        assert (lanes[0], 1) not in relaxed.predecessors[overwrite]
+        assert ((store, 1) in relaxed.predecessors[load]) == (scope == "renamed")
+
 
 def test_independent_lane_price_can_be_strictly_lower_than_whole_issue_price():
     tape = {"instrs": [{"load": [["const", 31, 3]]}, {"valu": [["+", 0, 24, 32]]}]}
@@ -302,3 +312,23 @@ def test_independent_lane_price_can_be_strictly_lower_than_whole_issue_price():
     split = Graph.from_tape(tape, project_valu_shift=True, independent_lanes=True)
     assert verify(whole, price).minimum_priced_work == 8
     assert verify(split, price).minimum_priced_work == 1
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_scratch_renaming_keeps_in_place_raw_and_can_release_memory_order(split):
+    tape = {
+        "instrs": [
+            {"load": [["const", 8, 4]]},
+            {"alu": [["+", 8, 8, 0]]},
+            {"store": [["store", 0, 8]]},
+            {"load": [["load", 16, 0]]},
+            {"load": [["const", 8, 5]]},
+        ]
+    }
+    for scope in ("physical", "renamed", "scratch-dataflow"):
+        model = Graph.from_tape(tape, project_valu_shift=True, independent_lanes=split, dependency_scope=scope)
+        assert (0, 1) in model.predecessors[1]
+        assert (1, 1) in model.predecessors[2]
+        assert ((2, 1) in model.predecessors[3]) == (scope != "scratch-dataflow")
+        assert ((1, 1) in model.predecessors[4]) == (scope == "physical")
+        assert ((2, 0) in model.predecessors[4]) == (scope == "physical")

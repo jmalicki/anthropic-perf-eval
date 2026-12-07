@@ -204,19 +204,15 @@ pub(super) fn recompute_alternatives(ops: &[SsaOp], zero: bool, foreign: impl Fn
 
 /// Which ops dead code elimination keeps, by index.
 ///
-/// A value named in a kept op's `keep_live` or `delta_vreg` is kept too (with what it reads):
-/// the emitter's dead code elimination follows `srcs` only, so on this private copy those
-/// entries are appended to `srcs`.
-fn dce_live(ops: &[SsaOp], program: &SsaProgram) -> Vec<bool> {
+/// A value named in a kept op's `keep_live` is kept too (with what it reads).
+/// The private copy appends those entries to `srcs` for the common DCE walk.
+pub(super) fn dce_live(ops: &[SsaOp], program: &SsaProgram) -> Vec<bool> {
     let mut ops: Vec<SsaOp> = ops.to_vec();
     let mut vreg_def: HashMap<VReg, usize> = HashMap::new();
     for (i, op) in ops.iter_mut().enumerate() {
         op.id = i;
         if let Some(keep) = op.keep_live.clone() {
             op.srcs.extend(keep.into_iter().map(Operand::VReg));
-        }
-        if let Some(delta) = op.delta_vreg {
-            op.srcs.push(Operand::VReg(delta));
         }
         if let Some(d) = op.dest {
             vreg_def.entry(d).or_insert(i);
@@ -238,6 +234,13 @@ fn dce_live(ops: &[SsaOp], program: &SsaProgram) -> Vec<bool> {
     live
 }
 
+fn ignores_store_lane(op: &SsaOp, vector: VReg, lane: usize) -> bool {
+    op.opcode == Opcode::Vstore
+        && op.srcs.get(1) == Some(&Operand::VReg(vector))
+        && lane < u8::BITS as usize
+        && op.vstore_padding & (1 << lane) != 0
+}
+
 /// Check that every VReg an op reads (or keeps live) is defined by an earlier op: the zero
 /// register, a vector group alias whose lanes are all defined, or a lane of a defined vector.
 ///
@@ -256,7 +259,9 @@ fn check_def_before_use(ops: &[SsaOp], program: &SsaProgram) -> Result<(), Strin
                 continue;
             }
             let ok = defined.contains(&v)
-                || graph.group_lanes(v).map_or(false, |ls| ls.iter().all(|l| defined.contains(l)))
+                || graph.group_lanes(v).is_some_and(|ls| ls.iter().enumerate().all(|(lane, l)| {
+                    defined.contains(l) || ignores_store_lane(op, v, lane)
+                }))
                 || graph.element_of(v).map_or(false, |(vec, _)| defined.contains(&vec));
             if !ok {
                 return Err(match graph.def_index(v) {
@@ -285,11 +290,17 @@ impl Surgery {
     /// # Returns
     /// Why it cannot be edited, if so.
     pub fn check(program: &SsaProgram) -> Result<(), String> {
+        Self::check_graph(program, false)
+    }
+
+    pub(super) fn check_graph(program: &SsaProgram, allow_dependencies: bool) -> Result<(), String> {
         if !program.const_alternatives.is_empty() {
             return Err("legacy dual-op constants (emit_const) are not supported".into());
         }
-        if let Some(op) = program.ops.iter().find(|o| !o.dep_ids.is_empty() || !o.mem_deps.is_empty()) {
-            return Err(format!("op {} already has dependencies: run transforms before ComputeDependencies", op.id));
+        if !allow_dependencies {
+            if let Some(op) = program.ops.iter().find(|o| !o.dep_ids.is_empty() || !o.mem_deps.is_empty()) {
+                return Err(format!("op {} already has dependencies: run transforms before ComputeDependencies", op.id));
+            }
         }
         let mut defined: HashSet<VReg> = HashSet::new();
         for (i, op) in program.ops.iter().enumerate() {
@@ -321,21 +332,23 @@ impl Surgery {
                 ));
             }
         }
-        // A vector with its own definer whose lanes are also listed as a group (a decomposed
-        // vector, read lane by lane) must not have a lane written by another op: its value would
-        // then be two things, and no rule's analysis (which reads the vector's definer) sees the
-        // lane write. Keys are checked in sorted order so the message is deterministic.
+        // A decomposed vector writes its scalar lane names implicitly. A lane must
+        // have a single writer, whether an explicit op or a vector lane. An assembled
+        // vector has no defining op and only reads its lane names.
         let mut keys: Vec<&VReg> = program.vector_group_lanes.keys().collect();
         keys.sort_by_key(|v| (v.id, v.is_vector()));
-        for key in keys {
-            if !defined.contains(key) {
-                continue;
-            }
-            if let Some(lane) = program.vector_group_lanes[key].iter().find(|l| defined.contains(l)) {
-                return Err(format!(
-                    "{:?} is defined as a vector and its lane {:?} is written separately: a lane written twice",
-                    key, lane
-                ));
+        let mut lane_writers = HashSet::new();
+        for key in keys.into_iter().filter(|key| defined.contains(*key)) {
+            for lane in &program.vector_group_lanes[key] {
+                if defined.contains(lane) {
+                    return Err(format!(
+                        "{:?} is defined as a vector and its lane {:?} is written separately: a lane written twice",
+                        key, lane
+                    ));
+                }
+                if !lane_writers.insert(*lane) {
+                    return Err(format!("{:?} has multiple implicit vector lane writers", lane));
+                }
             }
         }
         check_def_before_use(&program.ops, program)
@@ -676,6 +689,21 @@ impl Surgery {
     /// `Finished::Done` as `finish`, `Finished::Refused` with the original program and the
     /// reason, or an error for an inconsistency.
     pub fn finish_or_refuse(self) -> Result<Finished, String> {
+        self.finish_protecting(|_| false)
+    }
+
+    /// Refuse removal of any original instruction that may fault. This checks
+    /// identities after cascading cleanup; callers must separately prove that
+    /// retained operations keep equivalent operands and fault ordering.
+    /// The ordinary pipeline dead-code elimination is unchanged.
+    pub(crate) fn finish_preserving_faults(self) -> Result<Finished, String> {
+        self.finish_protecting(|op| matches!(op.opcode,
+            Opcode::Load | Opcode::Vload | Opcode::LoadOffset | Opcode::Store | Opcode::Vstore
+                | Opcode::Div | Opcode::Mod | Opcode::Cdiv))
+    }
+
+    /// Apply the edit only if every original op selected by `protect` survives.
+    pub(super) fn finish_protecting(self, protect: impl Fn(&SsaOp) -> bool) -> Result<Finished, String> {
         let Surgery { mut program, next_vreg_id, removed, mut before, mut after, moved, rename, new_decompositions, foreign, .. } = self;
         // Every rename chain must end (resolve below then terminates).
         for &start in rename.keys() {
@@ -820,7 +848,11 @@ impl Surgery {
                             continue;
                         }
                         if let Some(lanes) = graph.group_lanes(v) {
-                            if let Some(l) = lanes.iter().find(|&&l| Some(l) != program.zero_vreg && graph.def_index(l).is_none()) {
+                            if let Some((_, l)) = lanes.iter().enumerate().find(|&(lane, &l)| {
+                                Some(l) != program.zero_vreg
+                                    && graph.def_index(l).is_none()
+                                    && !ignores_store_lane(op, v, lane)
+                            }) {
                                 why = Some(format!(
                                     "the edit would drop lane {:?} of {:?}, which op {} reads as a vector group",
                                     l, v, op.id
@@ -833,6 +865,9 @@ impl Surgery {
             }
             if why.is_none() {
                 let survived: BTreeSet<usize> = kept.iter().filter_map(|(_, o)| *o).collect();
+                if let Some(i) = (0..program.ops.len()).find(|&i| !survived.contains(&i) && protect(&program.ops[i])) {
+                    why = Some(format!("the edit would drop protected op {} ({:?})", i, program.ops[i].opcode));
+                }
                 // A dropped traced op is refused unless a live op of the result carries its
                 // trace id (hash-merge moves the id of the XOR it replaces to the new XOR). An
                 // already-dead carrier does not count: pipeline dead code elimination removes it.
