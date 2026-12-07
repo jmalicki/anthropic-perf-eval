@@ -330,7 +330,7 @@ def main():
     start_time = time.time()
     cached_pair_high_score = None
     if (
-        args.auto_cached_pair_high
+        (args.auto_cached_pair_high or args.auto_joint_packet_portfolio)
         and args.use_greedy
         and args.physical_scratch_retime
         and not relaxed

@@ -666,7 +666,23 @@ impl Pass for TransformPass {
                 zero_vreg: ctx.zero_vreg,
                 vector_group_lanes: std::mem::take(&mut ctx.vector_group_lanes),
             };
-            let (p, outcome) = apply_transform_with(program, kind, batch_size, n_nodes)?;
+            let (p, outcome) =
+                if let (TransformKind::ParallelMuxFma, Some(displacements)) =
+                    (kind, &ctx.config.compiler.parallel_mux_displacements)
+                {
+                    let mut cohorts = std::collections::BTreeMap::new();
+                    let outcome = rule_outcome(
+                        crate::kernel_builder::transform::collected_field_select::apply_parallel_mux_displacements(
+                            program, displacements, &mut cohorts,
+                        )?,
+                    );
+                    ctx.transform_sites.extend(
+                        cohorts.into_iter().map(|(delta, count)| (format!("parallel-mux-displacement:{delta}"), count)),
+                    );
+                    outcome
+                } else {
+                    apply_transform_with(program, kind, batch_size, n_nodes)?
+                };
             if matches!(kind, TransformKind::AddressCse | TransformKind::ResidentVectorLiteral) {
                 if let Some(reason) = &outcome.refused {
                     return Err(format!("{} refused: {reason}",kind.as_str()));
