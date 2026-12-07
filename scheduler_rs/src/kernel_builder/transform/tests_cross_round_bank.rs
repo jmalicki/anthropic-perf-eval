@@ -459,3 +459,30 @@ fn scalar_bank_rejects_a_counterfeit_tag_named_only_by_the_rewrite() {
     assert_eq!(ctx.transform_sites.iter().find(|(name, _)| name == "packet-grandchild-bank").unwrap().1, 0);
     replay(&ctx);
 }
+
+#[test]
+fn selected_payload_bank_releases_scalar_stores() {
+    use crate::kernel_builder::config::TransformKind;
+    for rows in [0, SPREAD_ROWS] {
+        let mut counts = Vec::new();
+        for (groups, register) in [(0, 0), (1, 0), (0, 1)] {
+            let mut ctx = fixture_with_spread(rows);
+            ctx.config.compiler.transforms.push(TransformKind::PacketGrandchildBank);
+            ctx.config.compiler.packet_bank_payload_select_groups = groups;
+            ctx.config.compiler.packet_bank_register_select_groups = register;
+            ctx.run_greedy_pipeline(true).unwrap();
+            if register == 0 {
+                verify_shared_reload(&ctx);
+            }
+            replay_spread(&ctx, rows);
+            let ops = ctx.lowered_ops.as_ref().unwrap();
+            let count = |engine| ops.iter().filter(|op| op.engine == engine).count();
+            counts.push((count(Engine::Store), count(Engine::Alu) + 8 * count(Engine::Valu), count(Engine::Flow)));
+            eprintln!("selected payload groups={groups} register={register} rows={rows} {}", metrics(&ctx));
+        }
+        assert_eq!(counts[0].0, counts[1].0 + 16);
+        assert_eq!(counts[0].1, counts[1].1);
+        assert_eq!(counts[0].2 + 14, counts[1].2);
+        assert_eq!(counts[0].0, counts[2].0 + 32);
+    }
+}
