@@ -357,7 +357,7 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "early-select-bit", "tree-access",
                    "memory-forward", "loaded-address-field", "collected-field-select-delta", "collected-field-select-fma",
                    "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "address-cse", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "header-load-forward", "pointer-increments", "dead-vstore-padding",
+                   "snapshot-table", "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "address-cse", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "header-load-forward", "pointer-increments", "dead-vstore-padding",
                    "vector-constants", "vector-constants-choice", "hash-tail-fold"]
 
 
@@ -554,11 +554,12 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "--reassociate-gather-xor, --index-early-terms or --select-xor-pushdown. Off by default. "
                             "memory-bank-select keeps qualifying vector selects under the conservative cost policy. "
                             "memory-bank-select-force-one materializes one qualifying site for experiments. "
+                            "snapshot-table routes one packed row of scalar selects through saved and restored Tree packets. "
                             "route-lanes-scratch-one writes one select's producer lanes directly into vector "
                             "scratch (or use --route-lane-sites to choose a subset). route-lanes-bank-one uses scalar stores into restored output words "
                             "followed by a vector reload. route-lanes-bank-sites reports legal bank sites in "
                             "the schedule JSON's route_lane_report without editing SSA. "
-                            "Use any memory-bank-select or route-lanes mode as the last transform. "
+                            "Use any memory-bank-select, snapshot-table, or route-lanes mode as the last transform. "
                             "fused-load-window: use in-tree windows for proved depth 8–10 mirrored gathers and "
                             "fold each lane extraction into a scalar XOR. Off by default")
     group.add_argument("--address-forms", dest="address_forms", type=_address_forms_arg, default=argparse.SUPPRESS,
