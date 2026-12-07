@@ -247,6 +247,8 @@ def main():
     witness = hint_values(source)
     assert_witness(source, witness)
     makespan, intervals, omitted = actual_intervals(source, witness, cover_consumers=a.cover_consumers)
+    if a.raw_work and omitted:
+        raise ValueError("the raw-work certificate requires all native issue intervals to be covered")
     all_rows = whole_rows(source, makespan, intervals)
     menu = group_info(source)
     if not 0 <= a.old_count <= len(menu):
