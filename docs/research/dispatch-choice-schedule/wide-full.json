@@ -1,0 +1,5172 @@
+{
+  "original_sha256": "17a1209841e0120f6c3b944a7927b726bb9a8c34907cb2c500ecc9ca2e1e881b",
+  "retained_sha256": "d2562407743dcb50315d76678710c9ba53e04f334489afedcb2d58137942ee9a",
+  "source_placement_sha256": "2fd4fc24f39ec854ebd02b472763b5b213644a10adf7641654a0caad4170604a",
+  "placement_projection_sha256": "a2e2eea67890a35ad4f6e9fa8aecb4616e76b2528a3caa6a36a0690bce4bb59a",
+  "arms": {
+    "width2": {
+      "width": 2,
+      "setup_bundles": 6,
+      "setup_issues": {
+        "alu": 20,
+        "load": 5,
+        "flow": 1
+      },
+      "case_bases": [
+        865,
+        929,
+        993,
+        1057
+      ],
+      "case_count": 256,
+      "path_cases": 4,
+      "verified_target_expressions": 4,
+      "verified_old_target_expressions": 4,
+      "changed_scratch_words": [
+        377,
+        378,
+        379,
+        380,
+        381,
+        382,
+        383,
+        384,
+        385,
+        386,
+        387,
+        388
+      ],
+      "suffix_live_words": 412,
+      "static_bundles": 1150,
+      "tape_sha256": "377ebb8ac7e3d9e8a3e517bc91d726d1ea144e45e671e14d6c8f2e0baa27437c"
+    },
+    "width4": {
+      "width": 4,
+      "setup_bundles": 7,
+      "setup_issues": {
+        "alu": 22,
+        "load": 5,
+        "flow": 1
+      },
+      "case_bases": [
+        866,
+        4962
+      ],
+      "case_count": 8192,
+      "path_cases": 2,
+      "verified_target_expressions": 2,
+      "verified_old_target_expressions": 4,
+      "changed_scratch_words": [
+        377,
+        378,
+        379,
+        380,
+        381,
+        382,
+        383,
+        384,
+        385,
+        386,
+        387
+      ],
+      "suffix_live_words": 412,
+      "static_bundles": 9087,
+      "tape_sha256": "b7982eafb38545ea1ac006083afc1a8b952b804f6b29613076cdb8e415b2100f"
+    }
+  },
+  "samples": [
+    {
+      "arm": "original",
+      "abi": "problem",
+      "seed": 0,
+      "cycles": 883,
+      "issues": {
+        "load": 1655,
+        "flow": 861,
+        "valu": 5273,
+        "alu": 10471,
+        "store": 95
+      },
+      "path": []
+    },
+    {
+      "arm": "retained",
+      "abi": "problem",
+      "seed": 0,
+      "cycles": 899,
+      "issues": {
+        "load": 1654,
+        "flow": 862,
+        "valu": 5275,
+        "alu": 10523,
+        "store": 95
+      },
+      "path": [
+        [
+          866,
+          48
+        ],
+        [
+          930,
+          51
+        ],
+        [
+          994,
+          47
+        ],
+        [
+          1058,
+          12
+        ]
+      ]
+    },
+    {
+      "arm": "width2",
+      "abi": "problem",
+      "seed": 0,
+      "cycles": 898,
+      "issues": {
+        "load": 1655,
+        "flow": 862,
+        "valu": 5275,
+        "alu": 10515,
+        "store": 95
+      },
+      "path": [
+        [
+          865,
+          48
+        ],
+        [
+          929,
+          51
+        ],
+        [
+          993,
+          47
+        ],
+        [
+          1057,
+          12
+        ]
+      ]
+    },
+    {
+      "arm": "width4",
+      "abi": "problem",
+      "seed": 0,
+      "cycles": 897,
+      "issues": {
+        "load": 1655,
+        "flow": 860,
+        "valu": 5275,
+        "alu": 10517,
+        "store": 95
+      },
+      "path": [
+        [
+          866,
+          3123
+        ],
+        [
+          4962,
+          3020
+        ]
+      ]
+    },
+    {
+      "arm": "original",
+      "abi": "problem",
+      "seed": 1,
+      "cycles": 883,
+      "issues": {
+        "load": 1655,
+        "flow": 861,
+        "valu": 5273,
+        "alu": 10471,
+        "store": 95
+      },
+      "path": []
+    },
+    {
+      "arm": "retained",
+      "abi": "problem",
+      "seed": 1,
+      "cycles": 899,
+      "issues": {
+        "load": 1654,
+        "flow": 862,
+        "valu": 5275,
+        "alu": 10523,
+        "store": 95
+      },
+      "path": [
+        [
+          866,
+          4
+        ],
+        [
+          930,
+          17
+        ],
+        [
+          994,
+          43
+        ],
+        [
+          1058,
+          17
+        ]
+      ]
+    },
+    {
+      "arm": "width2",
+      "abi": "problem",
+      "seed": 1,
+      "cycles": 898,
+      "issues": {
+        "load": 1655,
+        "flow": 862,
+        "valu": 5275,
+        "alu": 10515,
+        "store": 95
+      },
+      "path": [
+        [
+          865,
+          4
+        ],
+        [
+          929,
+          17
+        ],
+        [
+          993,
+          43
+        ],
+        [
+          1057,
+          17
+        ]
+      ]
+    },
+    {
+      "arm": "width4",
+      "abi": "problem",
+      "seed": 1,
+      "cycles": 897,
+      "issues": {
+        "load": 1655,
+        "flow": 860,
+        "valu": 5275,
+        "alu": 10517,
+        "store": 95
+      },
+      "path": [
+        [
+          866,
+          273
+        ],
+        [
+          4962,
+          2769
+        ]
+      ]
+    },
+    {
+      "arm": "original",
+      "abi": "problem",
+      "seed": 67,
+      "cycles": 883,
+      "issues": {
+        "load": 1655,
+        "flow": 861,
+        "valu": 5273,
+        "alu": 10471,
+        "store": 95
+      },
+      "path": []
+    },
+    {
+      "arm": "retained",
+      "abi": "problem",
+      "seed": 67,
+      "cycles": 899,
+      "issues": {
+        "load": 1654,
+        "flow": 862,
+        "valu": 5275,
+        "alu": 10523,
+        "store": 95
+      },
+      "path": [
+        [
+          866,
+          63
+        ],
+        [
+          930,
+          40
+        ],
+        [
+          994,
+          34
+        ],
+        [
+          1058,
+          49
+        ]
+      ]
+    },
+    {
+      "arm": "width2",
+      "abi": "problem",
+      "seed": 67,
+      "cycles": 898,
+      "issues": {
+        "load": 1655,
+        "flow": 862,
+        "valu": 5275,
+        "alu": 10515,
+        "store": 95
+      },
+      "path": [
+        [
+          865,
+          63
+        ],
+        [
+          929,
+          40
+        ],
+        [
+          993,
+          34
+        ],
+        [
+          1057,
+          49
+        ]
+      ]
+    },
+    {
+      "arm": "width4",
+      "abi": "problem",
+      "seed": 67,
+      "cycles": 897,
+      "issues": {
+        "load": 1655,
+        "flow": 860,
+        "valu": 5275,
+        "alu": 10517,
+        "store": 95
+      },
+      "path": [
+        [
+          866,
+          4072
+        ],
+        [
+          4962,
+          2225
+        ]
+      ]
+    },
+    {
+      "arm": "original",
+      "abi": "problem",
+      "seed": 123,
+      "cycles": 883,
+      "issues": {
+        "load": 1655,
+        "flow": 861,
+        "valu": 5273,
+        "alu": 10471,
+        "store": 95
+      },
+      "path": []
+    },
+    {
+      "arm": "retained",
+      "abi": "problem",
+      "seed": 123,
+      "cycles": 899,
+      "issues": {
+        "load": 1654,
+        "flow": 862,
+        "valu": 5275,
+        "alu": 10523,
+        "store": 95
+      },
+      "path": [
+        [
+          866,
+          38
+        ],
+        [
+          930,
+          36
+        ],
+        [
+          994,
+          17
+        ],
+        [
+          1058,
+          40
+        ]
+      ]
+    },
+    {
+      "arm": "width2",
+      "abi": "problem",
+      "seed": 123,
+      "cycles": 898,
+      "issues": {
+        "load": 1655,
+        "flow": 862,
+        "valu": 5275,
+        "alu": 10515,
+        "store": 95
+      },
+      "path": [
+        [
+          865,
+          38
+        ],
+        [
+          929,
+          36
+        ],
+        [
+          993,
+          17
+        ],
+        [
+          1057,
+          40
+        ]
+      ]
+    },
+    {
+      "arm": "width4",
+      "abi": "problem",
+      "seed": 123,
+      "cycles": 897,
+      "issues": {
+        "load": 1655,
+        "flow": 860,
+        "valu": 5275,
+        "alu": 10517,
+        "store": 95
+      },
+      "path": [
+        [
+          866,
+          2468
+        ],
+        [
+          4962,
+          1128
+        ]
+      ]
+    },
+    {
+      "arm": "original",
+      "abi": "problem",
+      "seed": 9241,
+      "cycles": 883,
+      "issues": {
+        "load": 1655,
+        "flow": 861,
+        "valu": 5273,
+        "alu": 10471,
+        "store": 95
+      },
+      "path": []
+    },
+    {
+      "arm": "retained",
+      "abi": "problem",
+      "seed": 9241,
+      "cycles": 899,
+      "issues": {
+        "load": 1654,
+        "flow": 862,
+        "valu": 5275,
+        "alu": 10523,
+        "store": 95
+      },
+      "path": [
+        [
+          866,
+          57
+        ],
+        [
+          930,
+          12
+        ],
+        [
+          994,
+          51
+        ],
+        [
+          1058,
+          22
+        ]
+      ]
+    },
+    {
+      "arm": "width2",
+      "abi": "problem",
+      "seed": 9241,
+      "cycles": 898,
+      "issues": {
+        "load": 1655,
+        "flow": 862,
+        "valu": 5275,
+        "alu": 10515,
+        "store": 95
+      },
+      "path": [
+        [
+          865,
+          57
+        ],
+        [
+          929,
+          12
+        ],
+        [
+          993,
+          51
+        ],
+        [
+          1057,
+          22
+        ]
+      ]
+    },
+    {
+      "arm": "width4",
+      "abi": "problem",
+      "seed": 9241,
+      "cycles": 897,
+      "issues": {
+        "load": 1655,
+        "flow": 860,
+        "valu": 5275,
+        "alu": 10517,
+        "store": 95
+      },
+      "path": [
+        [
+          866,
+          3660
+        ],
+        [
+          4962,
+          3286
+        ]
+      ]
+    },
+    {
+      "arm": "original",
+      "abi": "upstream.tests.frozen_problem",
+      "seed": 0,
+      "cycles": 883,
+      "issues": {
+        "load": 1655,
+        "flow": 861,
+        "valu": 5273,
+        "alu": 10471,
+        "store": 95
+      },
+      "path": []
+    },
+    {
+      "arm": "retained",
+      "abi": "upstream.tests.frozen_problem",
+      "seed": 0,
+      "cycles": 899,
+      "issues": {
+        "load": 1654,
+        "flow": 862,
+        "valu": 5275,
+        "alu": 10523,
+        "store": 95
+      },
+      "path": [
+        [
+          866,
+          48
+        ],
+        [
+          930,
+          51
+        ],
+        [
+          994,
+          47
+        ],
+        [
+          1058,
+          12
+        ]
+      ]
+    },
+    {
+      "arm": "width2",
+      "abi": "upstream.tests.frozen_problem",
+      "seed": 0,
+      "cycles": 898,
+      "issues": {
+        "load": 1655,
+        "flow": 862,
+        "valu": 5275,
+        "alu": 10515,
+        "store": 95
+      },
+      "path": [
+        [
+          865,
+          48
+        ],
+        [
+          929,
+          51
+        ],
+        [
+          993,
+          47
+        ],
+        [
+          1057,
+          12
+        ]
+      ]
+    },
+    {
+      "arm": "width4",
+      "abi": "upstream.tests.frozen_problem",
+      "seed": 0,
+      "cycles": 897,
+      "issues": {
+        "load": 1655,
+        "flow": 860,
+        "valu": 5275,
+        "alu": 10517,
+        "store": 95
+      },
+      "path": [
+        [
+          866,
+          3123
+        ],
+        [
+          4962,
+          3020
+        ]
+      ]
+    },
+    {
+      "arm": "original",
+      "abi": "upstream.tests.frozen_problem",
+      "seed": 1,
+      "cycles": 883,
+      "issues": {
+        "load": 1655,
+        "flow": 861,
+        "valu": 5273,
+        "alu": 10471,
+        "store": 95
+      },
+      "path": []
+    },
+    {
+      "arm": "retained",
+      "abi": "upstream.tests.frozen_problem",
+      "seed": 1,
+      "cycles": 899,
+      "issues": {
+        "load": 1654,
+        "flow": 862,
+        "valu": 5275,
+        "alu": 10523,
+        "store": 95
+      },
+      "path": [
+        [
+          866,
+          4
+        ],
+        [
+          930,
+          17
+        ],
+        [
+          994,
+          43
+        ],
+        [
+          1058,
+          17
+        ]
+      ]
+    },
+    {
+      "arm": "width2",
+      "abi": "upstream.tests.frozen_problem",
+      "seed": 1,
+      "cycles": 898,
+      "issues": {
+        "load": 1655,
+        "flow": 862,
+        "valu": 5275,
+        "alu": 10515,
+        "store": 95
+      },
+      "path": [
+        [
+          865,
+          4
+        ],
+        [
+          929,
+          17
+        ],
+        [
+          993,
+          43
+        ],
+        [
+          1057,
+          17
+        ]
+      ]
+    },
+    {
+      "arm": "width4",
+      "abi": "upstream.tests.frozen_problem",
+      "seed": 1,
+      "cycles": 897,
+      "issues": {
+        "load": 1655,
+        "flow": 860,
+        "valu": 5275,
+        "alu": 10517,
+        "store": 95
+      },
+      "path": [
+        [
+          866,
+          273
+        ],
+        [
+          4962,
+          2769
+        ]
+      ]
+    },
+    {
+      "arm": "original",
+      "abi": "upstream.tests.frozen_problem",
+      "seed": 67,
+      "cycles": 883,
+      "issues": {
+        "load": 1655,
+        "flow": 861,
+        "valu": 5273,
+        "alu": 10471,
+        "store": 95
+      },
+      "path": []
+    },
+    {
+      "arm": "retained",
+      "abi": "upstream.tests.frozen_problem",
+      "seed": 67,
+      "cycles": 899,
+      "issues": {
+        "load": 1654,
+        "flow": 862,
+        "valu": 5275,
+        "alu": 10523,
+        "store": 95
+      },
+      "path": [
+        [
+          866,
+          63
+        ],
+        [
+          930,
+          40
+        ],
+        [
+          994,
+          34
+        ],
+        [
+          1058,
+          49
+        ]
+      ]
+    },
+    {
+      "arm": "width2",
+      "abi": "upstream.tests.frozen_problem",
+      "seed": 67,
+      "cycles": 898,
+      "issues": {
+        "load": 1655,
+        "flow": 862,
+        "valu": 5275,
+        "alu": 10515,
+        "store": 95
+      },
+      "path": [
+        [
+          865,
+          63
+        ],
+        [
+          929,
+          40
+        ],
+        [
+          993,
+          34
+        ],
+        [
+          1057,
+          49
+        ]
+      ]
+    },
+    {
+      "arm": "width4",
+      "abi": "upstream.tests.frozen_problem",
+      "seed": 67,
+      "cycles": 897,
+      "issues": {
+        "load": 1655,
+        "flow": 860,
+        "valu": 5275,
+        "alu": 10517,
+        "store": 95
+      },
+      "path": [
+        [
+          866,
+          4072
+        ],
+        [
+          4962,
+          2225
+        ]
+      ]
+    },
+    {
+      "arm": "original",
+      "abi": "upstream.tests.frozen_problem",
+      "seed": 123,
+      "cycles": 883,
+      "issues": {
+        "load": 1655,
+        "flow": 861,
+        "valu": 5273,
+        "alu": 10471,
+        "store": 95
+      },
+      "path": []
+    },
+    {
+      "arm": "retained",
+      "abi": "upstream.tests.frozen_problem",
+      "seed": 123,
+      "cycles": 899,
+      "issues": {
+        "load": 1654,
+        "flow": 862,
+        "valu": 5275,
+        "alu": 10523,
+        "store": 95
+      },
+      "path": [
+        [
+          866,
+          38
+        ],
+        [
+          930,
+          36
+        ],
+        [
+          994,
+          17
+        ],
+        [
+          1058,
+          40
+        ]
+      ]
+    },
+    {
+      "arm": "width2",
+      "abi": "upstream.tests.frozen_problem",
+      "seed": 123,
+      "cycles": 898,
+      "issues": {
+        "load": 1655,
+        "flow": 862,
+        "valu": 5275,
+        "alu": 10515,
+        "store": 95
+      },
+      "path": [
+        [
+          865,
+          38
+        ],
+        [
+          929,
+          36
+        ],
+        [
+          993,
+          17
+        ],
+        [
+          1057,
+          40
+        ]
+      ]
+    },
+    {
+      "arm": "width4",
+      "abi": "upstream.tests.frozen_problem",
+      "seed": 123,
+      "cycles": 897,
+      "issues": {
+        "load": 1655,
+        "flow": 860,
+        "valu": 5275,
+        "alu": 10517,
+        "store": 95
+      },
+      "path": [
+        [
+          866,
+          2468
+        ],
+        [
+          4962,
+          1128
+        ]
+      ]
+    },
+    {
+      "arm": "original",
+      "abi": "upstream.tests.frozen_problem",
+      "seed": 9241,
+      "cycles": 883,
+      "issues": {
+        "load": 1655,
+        "flow": 861,
+        "valu": 5273,
+        "alu": 10471,
+        "store": 95
+      },
+      "path": []
+    },
+    {
+      "arm": "retained",
+      "abi": "upstream.tests.frozen_problem",
+      "seed": 9241,
+      "cycles": 899,
+      "issues": {
+        "load": 1654,
+        "flow": 862,
+        "valu": 5275,
+        "alu": 10523,
+        "store": 95
+      },
+      "path": [
+        [
+          866,
+          57
+        ],
+        [
+          930,
+          12
+        ],
+        [
+          994,
+          51
+        ],
+        [
+          1058,
+          22
+        ]
+      ]
+    },
+    {
+      "arm": "width2",
+      "abi": "upstream.tests.frozen_problem",
+      "seed": 9241,
+      "cycles": 898,
+      "issues": {
+        "load": 1655,
+        "flow": 862,
+        "valu": 5275,
+        "alu": 10515,
+        "store": 95
+      },
+      "path": [
+        [
+          865,
+          57
+        ],
+        [
+          929,
+          12
+        ],
+        [
+          993,
+          51
+        ],
+        [
+          1057,
+          22
+        ]
+      ]
+    },
+    {
+      "arm": "width4",
+      "abi": "upstream.tests.frozen_problem",
+      "seed": 9241,
+      "cycles": 897,
+      "issues": {
+        "load": 1655,
+        "flow": 860,
+        "valu": 5275,
+        "alu": 10517,
+        "store": 95
+      },
+      "path": [
+        [
+          866,
+          3660
+        ],
+        [
+          4962,
+          3286
+        ]
+      ]
+    }
+  ],
+  "regional": {
+    "begin": 845,
+    "end": 874,
+    "deterministic_budget": 2,
+    "horizon": 45,
+    "sources": {
+      "original": {
+        "arm_sha256": "67870156d446657861a23ced66b7732e55cc66fa9adfe580444bf4b22234f6c1",
+        "seed_cycles": 29,
+        "floor": {
+          "precedence": 29,
+          "valu": 29,
+          "alu": 29,
+          "load": 29,
+          "flow": 29,
+          "store": 29
+        },
+        "boundary_edges": {
+          "in_RAW": 2258,
+          "in_WAW": 359,
+          "in_WAR": 6695,
+          "out_RAW": 120,
+          "out_WAW": 58,
+          "out_WAR": 757,
+          "in_memory": 1947,
+          "out_memory": 1
+        },
+        "tight_path": {
+          "issues": [
+            "s845_valu_2",
+            "s846_valu_2",
+            "s847_valu_1",
+            "s848_valu_2",
+            "s849_valu_1",
+            "s849_valu_3",
+            "s850_valu_4",
+            "s850_flow_0",
+            "s851_valu_2",
+            "s851_flow_0",
+            "s851_valu_1",
+            "s851_valu_0",
+            "s852_valu_0",
+            "s852_valu_2",
+            "s852_valu_5",
+            "s853_store_0",
+            "s853_valu_2",
+            "s854_valu_3",
+            "s854_valu_2",
+            "s854_valu_0",
+            "s854_valu_4",
+            "s855_valu_5",
+            "s855_valu_3",
+            "s856_valu_2",
+            "s856_valu_3",
+            "s857_valu_5",
+            "s857_valu_3",
+            "s858_valu_2",
+            "s858_valu_3",
+            "s859_valu_5",
+            "s859_valu_3",
+            "s860_valu_2",
+            "s860_valu_3",
+            "s861_valu_5",
+            "s861_valu_3",
+            "s862_valu_2",
+            "s862_valu_3",
+            "s863_valu_5",
+            "s863_valu_3",
+            "s863_valu_1",
+            "s864_valu_0",
+            "s864_valu_1",
+            "s864_valu_2",
+            "s865_valu_3",
+            "s865_valu_2",
+            "s865_valu_1",
+            "s866_valu_0",
+            "s866_valu_1",
+            "s867_valu_1",
+            "s867_valu_3",
+            "s868_valu_2",
+            "s868_alu_7",
+            "s868_valu_3",
+            "s868_valu_4",
+            "s868_valu_5",
+            "s868_valu_0",
+            "s869_valu_0",
+            "s869_valu_1",
+            "s870_alu_8",
+            "s870_flow_0",
+            "s870_valu_0",
+            "s870_valu_1",
+            "s870_alu_9",
+            "s871_valu_0",
+            "s871_valu_1",
+            "s872_valu_3",
+            "s872_flow_0",
+            "s873_alu_2"
+          ],
+          "lags": [
+            1,
+            1,
+            1,
+            1,
+            0,
+            1,
+            0,
+            1,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            0,
+            1,
+            0,
+            0,
+            0,
+            1,
+            0,
+            1,
+            0,
+            1,
+            0,
+            1,
+            0,
+            1,
+            0,
+            1,
+            0,
+            1,
+            0,
+            1,
+            0,
+            1,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            0,
+            1,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            1,
+            0,
+            1
+          ],
+          "release": 0,
+          "tail": 1,
+          "width": 29
+        },
+        "single_tick_overloads": []
+      },
+      "retained": {
+        "arm_sha256": "254bf96058f582a8c56cb84a3cd5da641937c6bf47ed9a8741fce87a4dbc960a",
+        "seed_cycles": 45,
+        "floor": {
+          "precedence": 35,
+          "valu": 35,
+          "alu": 36,
+          "load": 35,
+          "flow": 35,
+          "store": 35
+        },
+        "boundary_edges": {
+          "in_RAW": 2306,
+          "in_WAW": 380,
+          "in_WAR": 6651,
+          "out_RAW": 120,
+          "out_WAW": 58,
+          "out_WAR": 757,
+          "in_memory": 1915,
+          "out_memory": 1
+        },
+        "tight_path": {
+          "issues": [
+            "s845_valu_2",
+            "s846_valu_2",
+            "s847_valu_1",
+            "s848_valu_2",
+            "s849_valu_1",
+            "s849_valu_3",
+            "s850_valu_4",
+            "s850_flow_0",
+            "s851_valu_1",
+            "s851_valu_0",
+            "s852_valu_0",
+            "s852_valu_2",
+            "s852_valu_5",
+            "s853_alu_3",
+            "d856_valu_0",
+            "d857_valu_0",
+            "d858_valu_0",
+            "d859_alu_0",
+            "d860_alu_0",
+            "d861_alu_0",
+            "d862_alu_0",
+            "d863_alu_0",
+            "d864_alu_0",
+            "d865_flow_0",
+            "family_0",
+            "family_1",
+            "family_2",
+            "family_3",
+            "s856_valu_5",
+            "s857_alu_11",
+            "s858_alu_11",
+            "s860_alu_11",
+            "s861_store_0",
+            "s861_valu_4",
+            "s861_valu_2",
+            "s862_valu_2",
+            "s862_valu_3",
+            "s863_valu_5",
+            "s863_valu_3",
+            "s863_valu_1",
+            "s864_valu_0",
+            "s864_valu_1",
+            "s864_valu_2",
+            "s865_valu_3",
+            "s865_valu_2",
+            "s865_valu_1",
+            "s866_valu_0",
+            "s866_valu_1",
+            "s867_valu_1",
+            "s867_valu_3",
+            "s868_valu_2",
+            "s868_alu_7",
+            "s868_valu_3",
+            "s868_valu_4",
+            "s868_valu_5",
+            "s868_valu_0",
+            "s869_valu_0",
+            "s869_valu_1",
+            "s870_alu_8",
+            "s870_flow_0",
+            "s870_valu_0",
+            "s870_valu_1",
+            "s870_alu_9",
+            "s871_valu_0",
+            "s871_valu_1",
+            "s872_valu_3",
+            "s873_valu_4",
+            "s873_valu_0"
+          ],
+          "lags": [
+            1,
+            1,
+            1,
+            1,
+            0,
+            1,
+            0,
+            1,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            0,
+            0,
+            0,
+            1,
+            1,
+            0,
+            0,
+            1,
+            0,
+            1,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            0,
+            1,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            1,
+            1,
+            0
+          ],
+          "release": 0,
+          "tail": 1,
+          "width": 35
+        },
+        "single_tick_overloads": [
+          {
+            "engine": "alu",
+            "tick": 865,
+            "capacity": 12,
+            "demand": 22,
+            "jobs": {
+              "family_3": 6,
+              "s856_alu_10": 1,
+              "s856_alu_11": 1,
+              "s857_alu_6": 1,
+              "s857_alu_7": 1,
+              "s857_alu_8": 1,
+              "s857_alu_9": 1,
+              "s857_alu_10": 1,
+              "s857_alu_11": 1,
+              "s858_alu_4": 1,
+              "s858_alu_5": 1,
+              "s858_alu_6": 1,
+              "s858_alu_7": 1,
+              "s858_alu_8": 1,
+              "s858_alu_9": 1,
+              "s858_alu_10": 1,
+              "s858_alu_11": 1
+            }
+          }
+        ]
+      },
+      "width2": {
+        "arm_sha256": "186031a1f683a74825b55acc94655d0f1c9680de2707ac46175aa37adddbdc62",
+        "seed_cycles": 44,
+        "floor": {
+          "precedence": 32,
+          "valu": 32,
+          "alu": 33,
+          "load": 32,
+          "flow": 34,
+          "store": 32
+        },
+        "boundary_edges": {
+          "in_RAW": 2306,
+          "in_WAW": 380,
+          "in_WAR": 6651,
+          "out_RAW": 120,
+          "out_WAW": 58,
+          "out_WAR": 757,
+          "in_memory": 1915,
+          "out_memory": 1
+        },
+        "tight_path": {
+          "issues": [
+            "s845_valu_2",
+            "s846_valu_2",
+            "s847_valu_1",
+            "s848_valu_2",
+            "s849_valu_1",
+            "s849_valu_3",
+            "s850_valu_4",
+            "s850_flow_0",
+            "s851_valu_1",
+            "s851_valu_0",
+            "s852_valu_0",
+            "s852_valu_2",
+            "s852_valu_5",
+            "s853_alu_3",
+            "d856_valu_0",
+            "d857_valu_0",
+            "d858_valu_0",
+            "dwide_859_alu_4",
+            "dwide_860_alu_1",
+            "dwide_861_alu_2",
+            "dwide_864_flow_0",
+            "family_0",
+            "family_1",
+            "family_2",
+            "family_3",
+            "s856_valu_5",
+            "s857_alu_11",
+            "s858_alu_11",
+            "s860_alu_11",
+            "s861_store_0",
+            "s861_valu_4",
+            "s861_valu_2",
+            "s862_valu_2",
+            "s862_valu_3",
+            "s863_valu_5",
+            "s863_valu_3",
+            "s863_valu_1",
+            "s864_valu_0",
+            "s864_valu_1",
+            "s864_valu_2",
+            "s865_valu_3",
+            "s865_valu_2",
+            "s865_valu_1",
+            "s866_valu_0",
+            "s866_valu_1",
+            "s867_valu_1",
+            "s867_valu_3",
+            "s868_valu_2",
+            "s868_alu_7",
+            "s868_valu_3",
+            "s868_valu_4",
+            "s868_valu_5",
+            "s868_valu_0",
+            "s869_valu_0",
+            "s869_valu_1",
+            "s870_alu_8",
+            "s870_flow_0",
+            "s870_valu_0",
+            "s870_valu_1",
+            "s870_alu_9",
+            "s871_valu_0",
+            "s871_valu_1",
+            "s872_valu_3",
+            "s873_valu_4",
+            "s873_valu_0"
+          ],
+          "lags": [
+            1,
+            1,
+            1,
+            1,
+            0,
+            1,
+            0,
+            1,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            0,
+            0,
+            0,
+            1,
+            1,
+            0,
+            0,
+            1,
+            0,
+            1,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            0,
+            1,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            1,
+            1,
+            0
+          ],
+          "release": 0,
+          "tail": 1,
+          "width": 32
+        },
+        "single_tick_overloads": [
+          {
+            "engine": "alu",
+            "tick": 862,
+            "capacity": 12,
+            "demand": 22,
+            "jobs": {
+              "family_3": 6,
+              "s856_alu_10": 1,
+              "s856_alu_11": 1,
+              "s857_alu_6": 1,
+              "s857_alu_7": 1,
+              "s857_alu_8": 1,
+              "s857_alu_9": 1,
+              "s857_alu_10": 1,
+              "s857_alu_11": 1,
+              "s858_alu_4": 1,
+              "s858_alu_5": 1,
+              "s858_alu_6": 1,
+              "s858_alu_7": 1,
+              "s858_alu_8": 1,
+              "s858_alu_9": 1,
+              "s858_alu_10": 1,
+              "s858_alu_11": 1
+            }
+          }
+        ]
+      },
+      "width4": {
+        "arm_sha256": "393338af74cedbaafe3a54ca55bdddf5700b1cac94bc336f27b4226768e5a0b9",
+        "seed_cycles": 43,
+        "floor": {
+          "precedence": 31,
+          "valu": 31,
+          "alu": 33,
+          "load": 31,
+          "flow": 32,
+          "store": 31
+        },
+        "boundary_edges": {
+          "in_RAW": 2258,
+          "in_WAW": 380,
+          "in_WAR": 6651,
+          "out_RAW": 120,
+          "out_WAW": 58,
+          "out_WAR": 757,
+          "in_memory": 1915,
+          "out_memory": 1
+        },
+        "tight_path": {
+          "issues": [
+            "s845_valu_2",
+            "s846_valu_2",
+            "s847_valu_1",
+            "s848_valu_2",
+            "s849_valu_1",
+            "s849_valu_3",
+            "s850_valu_4",
+            "s850_flow_0",
+            "s851_valu_1",
+            "s851_valu_0",
+            "s852_valu_0",
+            "s852_valu_2",
+            "s852_valu_5",
+            "s853_alu_3",
+            "d856_valu_0",
+            "d857_valu_0",
+            "d858_valu_0",
+            "dwide_859_alu_5",
+            "dwide_861_alu_1",
+            "dwide_862_alu_2",
+            "dwide_863_alu_0",
+            "dwide_865_flow_0",
+            "family_0",
+            "family_1",
+            "s856_valu_5",
+            "s857_alu_11",
+            "s858_alu_11",
+            "s860_alu_11",
+            "s861_store_0",
+            "s861_valu_4",
+            "s861_valu_2",
+            "s862_valu_2",
+            "s862_valu_3",
+            "s863_valu_5",
+            "s863_valu_3",
+            "s863_valu_1",
+            "s864_valu_0",
+            "s864_valu_1",
+            "s864_valu_2",
+            "s865_valu_3",
+            "s865_valu_2",
+            "s865_valu_1",
+            "s866_valu_0",
+            "s866_valu_1",
+            "s867_valu_1",
+            "s867_valu_3",
+            "s868_valu_2",
+            "s868_alu_7",
+            "s868_valu_3",
+            "s868_valu_4",
+            "s868_valu_5",
+            "s868_valu_0",
+            "s869_valu_0",
+            "s869_valu_1",
+            "s870_alu_8",
+            "s870_flow_0",
+            "s870_valu_0",
+            "s870_valu_1",
+            "s870_alu_9",
+            "s871_valu_0",
+            "s871_valu_1",
+            "s872_valu_3",
+            "s873_valu_4",
+            "s873_valu_0"
+          ],
+          "lags": [
+            1,
+            1,
+            1,
+            1,
+            0,
+            1,
+            0,
+            1,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            0,
+            0,
+            0,
+            1,
+            1,
+            0,
+            0,
+            1,
+            0,
+            1,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            0,
+            1,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            1,
+            1,
+            0
+          ],
+          "release": 0,
+          "tail": 1,
+          "width": 31
+        },
+        "single_tick_overloads": [
+          {
+            "engine": "alu",
+            "tick": 861,
+            "capacity": 12,
+            "demand": 28,
+            "jobs": {
+              "family_1": 12,
+              "s856_alu_10": 1,
+              "s856_alu_11": 1,
+              "s857_alu_6": 1,
+              "s857_alu_7": 1,
+              "s857_alu_8": 1,
+              "s857_alu_9": 1,
+              "s857_alu_10": 1,
+              "s857_alu_11": 1,
+              "s858_alu_4": 1,
+              "s858_alu_5": 1,
+              "s858_alu_6": 1,
+              "s858_alu_7": 1,
+              "s858_alu_8": 1,
+              "s858_alu_9": 1,
+              "s858_alu_10": 1,
+              "s858_alu_11": 1
+            }
+          }
+        ]
+      }
+    },
+    "results": [
+      {
+        "arm": "original",
+        "status": "OPTIMAL",
+        "bound": 29.0,
+        "cycles": 29,
+        "selected": "original",
+        "deterministic_time": 0.5696457669919214,
+        "branches": 0,
+        "conflicts": 0,
+        "static_bounds": {
+          "original": {
+            "precedence": 29,
+            "valu": 29,
+            "alu": 29,
+            "load": 29,
+            "flow": 29,
+            "store": 29
+          },
+          "retained": {
+            "precedence": 35,
+            "valu": 35,
+            "alu": 36,
+            "load": 35,
+            "flow": 35,
+            "store": 35
+          },
+          "width2": {
+            "precedence": 32,
+            "valu": 32,
+            "alu": 33,
+            "load": 32,
+            "flow": 34,
+            "store": 32
+          },
+          "width4": {
+            "precedence": 31,
+            "valu": 31,
+            "alu": 33,
+            "load": 31,
+            "flow": 32,
+            "store": 31
+          }
+        },
+        "model_variables": 679,
+        "model_constraints": 17032,
+        "binary_propagations": 0,
+        "integer_propagations": 0,
+        "lp_iterations": 0,
+        "first_incumbent": {
+          "objective": 29.0,
+          "bound": 29.0,
+          "deterministic_time": 0.5696457669919214
+        },
+        "total_cycles": 883,
+        "tape_sha256": "17a1209841e0120f6c3b944a7927b726bb9a8c34907cb2c500ecc9ca2e1e881b",
+        "replays": [
+          {
+            "arm": "selected",
+            "abi": "problem",
+            "seed": 0,
+            "cycles": 883,
+            "issues": {
+              "load": 1655,
+              "flow": 861,
+              "valu": 5273,
+              "alu": 10471,
+              "store": 95
+            },
+            "path": []
+          },
+          {
+            "arm": "selected",
+            "abi": "problem",
+            "seed": 1,
+            "cycles": 883,
+            "issues": {
+              "load": 1655,
+              "flow": 861,
+              "valu": 5273,
+              "alu": 10471,
+              "store": 95
+            },
+            "path": []
+          },
+          {
+            "arm": "selected",
+            "abi": "problem",
+            "seed": 67,
+            "cycles": 883,
+            "issues": {
+              "load": 1655,
+              "flow": 861,
+              "valu": 5273,
+              "alu": 10471,
+              "store": 95
+            },
+            "path": []
+          },
+          {
+            "arm": "selected",
+            "abi": "problem",
+            "seed": 123,
+            "cycles": 883,
+            "issues": {
+              "load": 1655,
+              "flow": 861,
+              "valu": 5273,
+              "alu": 10471,
+              "store": 95
+            },
+            "path": []
+          },
+          {
+            "arm": "selected",
+            "abi": "problem",
+            "seed": 9241,
+            "cycles": 883,
+            "issues": {
+              "load": 1655,
+              "flow": 861,
+              "valu": 5273,
+              "alu": 10471,
+              "store": 95
+            },
+            "path": []
+          },
+          {
+            "arm": "selected",
+            "abi": "upstream.tests.frozen_problem",
+            "seed": 0,
+            "cycles": 883,
+            "issues": {
+              "load": 1655,
+              "flow": 861,
+              "valu": 5273,
+              "alu": 10471,
+              "store": 95
+            },
+            "path": []
+          },
+          {
+            "arm": "selected",
+            "abi": "upstream.tests.frozen_problem",
+            "seed": 1,
+            "cycles": 883,
+            "issues": {
+              "load": 1655,
+              "flow": 861,
+              "valu": 5273,
+              "alu": 10471,
+              "store": 95
+            },
+            "path": []
+          },
+          {
+            "arm": "selected",
+            "abi": "upstream.tests.frozen_problem",
+            "seed": 67,
+            "cycles": 883,
+            "issues": {
+              "load": 1655,
+              "flow": 861,
+              "valu": 5273,
+              "alu": 10471,
+              "store": 95
+            },
+            "path": []
+          },
+          {
+            "arm": "selected",
+            "abi": "upstream.tests.frozen_problem",
+            "seed": 123,
+            "cycles": 883,
+            "issues": {
+              "load": 1655,
+              "flow": 861,
+              "valu": 5273,
+              "alu": 10471,
+              "store": 95
+            },
+            "path": []
+          },
+          {
+            "arm": "selected",
+            "abi": "upstream.tests.frozen_problem",
+            "seed": 9241,
+            "cycles": 883,
+            "issues": {
+              "load": 1655,
+              "flow": 861,
+              "valu": 5273,
+              "alu": 10471,
+              "store": 95
+            },
+            "path": []
+          }
+        ],
+        "eligible_case_clocks": {}
+      },
+      {
+        "arm": "retained",
+        "status": "OPTIMAL",
+        "bound": 36.0,
+        "cycles": 36,
+        "selected": "retained",
+        "deterministic_time": 0.3434557128785807,
+        "branches": 5595,
+        "conflicts": 147,
+        "static_bounds": {
+          "original": {
+            "precedence": 29,
+            "valu": 29,
+            "alu": 29,
+            "load": 29,
+            "flow": 29,
+            "store": 29
+          },
+          "retained": {
+            "precedence": 35,
+            "valu": 35,
+            "alu": 36,
+            "load": 35,
+            "flow": 35,
+            "store": 35
+          },
+          "width2": {
+            "precedence": 32,
+            "valu": 32,
+            "alu": 33,
+            "load": 32,
+            "flow": 34,
+            "store": 32
+          },
+          "width4": {
+            "precedence": 31,
+            "valu": 31,
+            "alu": 33,
+            "load": 31,
+            "flow": 32,
+            "store": 31
+          }
+        },
+        "model_variables": 679,
+        "model_constraints": 17032,
+        "binary_propagations": 226433,
+        "integer_propagations": 906140,
+        "lp_iterations": 0,
+        "first_incumbent": {
+          "objective": 45.0,
+          "bound": 36.0,
+          "deterministic_time": 0.20154967199781904
+        },
+        "total_cycles": 890,
+        "tape_sha256": "e8d1cbaf7805cf84087b267db23b9f3007853548c6a26935cf34a88f53df9bb5",
+        "replays": [
+          {
+            "arm": "selected",
+            "abi": "problem",
+            "seed": 0,
+            "cycles": 890,
+            "issues": {
+              "load": 1654,
+              "flow": 862,
+              "valu": 5275,
+              "alu": 10523,
+              "store": 95
+            },
+            "path": [
+              [
+                862,
+                48
+              ],
+              [
+                926,
+                51
+              ],
+              [
+                990,
+                47
+              ],
+              [
+                1054,
+                12
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "problem",
+            "seed": 1,
+            "cycles": 890,
+            "issues": {
+              "load": 1654,
+              "flow": 862,
+              "valu": 5275,
+              "alu": 10523,
+              "store": 95
+            },
+            "path": [
+              [
+                862,
+                4
+              ],
+              [
+                926,
+                17
+              ],
+              [
+                990,
+                43
+              ],
+              [
+                1054,
+                17
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "problem",
+            "seed": 67,
+            "cycles": 890,
+            "issues": {
+              "load": 1654,
+              "flow": 862,
+              "valu": 5275,
+              "alu": 10523,
+              "store": 95
+            },
+            "path": [
+              [
+                862,
+                63
+              ],
+              [
+                926,
+                40
+              ],
+              [
+                990,
+                34
+              ],
+              [
+                1054,
+                49
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "problem",
+            "seed": 123,
+            "cycles": 890,
+            "issues": {
+              "load": 1654,
+              "flow": 862,
+              "valu": 5275,
+              "alu": 10523,
+              "store": 95
+            },
+            "path": [
+              [
+                862,
+                38
+              ],
+              [
+                926,
+                36
+              ],
+              [
+                990,
+                17
+              ],
+              [
+                1054,
+                40
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "problem",
+            "seed": 9241,
+            "cycles": 890,
+            "issues": {
+              "load": 1654,
+              "flow": 862,
+              "valu": 5275,
+              "alu": 10523,
+              "store": 95
+            },
+            "path": [
+              [
+                862,
+                57
+              ],
+              [
+                926,
+                12
+              ],
+              [
+                990,
+                51
+              ],
+              [
+                1054,
+                22
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "upstream.tests.frozen_problem",
+            "seed": 0,
+            "cycles": 890,
+            "issues": {
+              "load": 1654,
+              "flow": 862,
+              "valu": 5275,
+              "alu": 10523,
+              "store": 95
+            },
+            "path": [
+              [
+                862,
+                48
+              ],
+              [
+                926,
+                51
+              ],
+              [
+                990,
+                47
+              ],
+              [
+                1054,
+                12
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "upstream.tests.frozen_problem",
+            "seed": 1,
+            "cycles": 890,
+            "issues": {
+              "load": 1654,
+              "flow": 862,
+              "valu": 5275,
+              "alu": 10523,
+              "store": 95
+            },
+            "path": [
+              [
+                862,
+                4
+              ],
+              [
+                926,
+                17
+              ],
+              [
+                990,
+                43
+              ],
+              [
+                1054,
+                17
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "upstream.tests.frozen_problem",
+            "seed": 67,
+            "cycles": 890,
+            "issues": {
+              "load": 1654,
+              "flow": 862,
+              "valu": 5275,
+              "alu": 10523,
+              "store": 95
+            },
+            "path": [
+              [
+                862,
+                63
+              ],
+              [
+                926,
+                40
+              ],
+              [
+                990,
+                34
+              ],
+              [
+                1054,
+                49
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "upstream.tests.frozen_problem",
+            "seed": 123,
+            "cycles": 890,
+            "issues": {
+              "load": 1654,
+              "flow": 862,
+              "valu": 5275,
+              "alu": 10523,
+              "store": 95
+            },
+            "path": [
+              [
+                862,
+                38
+              ],
+              [
+                926,
+                36
+              ],
+              [
+                990,
+                17
+              ],
+              [
+                1054,
+                40
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "upstream.tests.frozen_problem",
+            "seed": 9241,
+            "cycles": 890,
+            "issues": {
+              "load": 1654,
+              "flow": 862,
+              "valu": 5275,
+              "alu": 10523,
+              "store": 95
+            },
+            "path": [
+              [
+                862,
+                57
+              ],
+              [
+                926,
+                12
+              ],
+              [
+                990,
+                51
+              ],
+              [
+                1054,
+                22
+              ]
+            ]
+          }
+        ],
+        "eligible_case_clocks": {
+          "d854_load_0": 857,
+          "d855_load_0": 854,
+          "d855_load_1": 851,
+          "d856_valu_0": 852,
+          "d857_valu_0": 853,
+          "d858_valu_0": 854,
+          "d859_alu_0": 855,
+          "d859_alu_1": 855,
+          "d859_alu_2": 855,
+          "d859_alu_3": 855,
+          "d859_alu_4": 855,
+          "d859_alu_5": 855,
+          "d859_alu_6": 855,
+          "d859_alu_7": 856,
+          "d859_load_0": 859,
+          "d859_load_1": 856,
+          "d860_alu_0": 856,
+          "d860_alu_1": 857,
+          "d860_alu_2": 858,
+          "d860_alu_3": 857,
+          "d860_load_0": 858,
+          "d860_load_1": 858,
+          "d861_alu_0": 857,
+          "d861_alu_1": 858,
+          "d861_alu_2": 859,
+          "d861_alu_3": 858,
+          "d862_alu_0": 858,
+          "d862_alu_1": 859,
+          "d862_alu_2": 860,
+          "d862_alu_3": 859,
+          "d863_alu_0": 859,
+          "d863_alu_1": 860,
+          "d863_alu_2": 861,
+          "d863_alu_3": 860,
+          "d864_alu_0": 860,
+          "d864_alu_1": 861,
+          "d864_alu_2": 862,
+          "d864_alu_3": 861,
+          "d865_flow_0": 861,
+          "family_0": 862,
+          "family_1": 863,
+          "family_2": 864,
+          "family_3": 865
+        }
+      },
+      {
+        "arm": "width2",
+        "status": "OPTIMAL",
+        "bound": 34.0,
+        "cycles": 34,
+        "selected": "width2",
+        "deterministic_time": 0.49891021800091195,
+        "branches": 12516,
+        "conflicts": 3320,
+        "static_bounds": {
+          "original": {
+            "precedence": 29,
+            "valu": 29,
+            "alu": 29,
+            "load": 29,
+            "flow": 29,
+            "store": 29
+          },
+          "retained": {
+            "precedence": 35,
+            "valu": 35,
+            "alu": 36,
+            "load": 35,
+            "flow": 35,
+            "store": 35
+          },
+          "width2": {
+            "precedence": 32,
+            "valu": 32,
+            "alu": 33,
+            "load": 32,
+            "flow": 34,
+            "store": 32
+          },
+          "width4": {
+            "precedence": 31,
+            "valu": 31,
+            "alu": 33,
+            "load": 31,
+            "flow": 32,
+            "store": 31
+          }
+        },
+        "model_variables": 679,
+        "model_constraints": 17032,
+        "binary_propagations": 317022,
+        "integer_propagations": 1145472,
+        "lp_iterations": 0,
+        "first_incumbent": {
+          "objective": 44.0,
+          "bound": 34.0,
+          "deterministic_time": 0.2741488869963525
+        },
+        "total_cycles": 888,
+        "tape_sha256": "9f4c20671c1e36e025c1410ade9625b6f301b1505a44c0e322dc1ad8a40553cd",
+        "replays": [
+          {
+            "arm": "selected",
+            "abi": "problem",
+            "seed": 0,
+            "cycles": 888,
+            "issues": {
+              "load": 1655,
+              "flow": 862,
+              "valu": 5275,
+              "alu": 10515,
+              "store": 95
+            },
+            "path": [
+              [
+                859,
+                48
+              ],
+              [
+                923,
+                51
+              ],
+              [
+                987,
+                47
+              ],
+              [
+                1051,
+                12
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "problem",
+            "seed": 1,
+            "cycles": 888,
+            "issues": {
+              "load": 1655,
+              "flow": 862,
+              "valu": 5275,
+              "alu": 10515,
+              "store": 95
+            },
+            "path": [
+              [
+                859,
+                4
+              ],
+              [
+                923,
+                17
+              ],
+              [
+                987,
+                43
+              ],
+              [
+                1051,
+                17
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "problem",
+            "seed": 67,
+            "cycles": 888,
+            "issues": {
+              "load": 1655,
+              "flow": 862,
+              "valu": 5275,
+              "alu": 10515,
+              "store": 95
+            },
+            "path": [
+              [
+                859,
+                63
+              ],
+              [
+                923,
+                40
+              ],
+              [
+                987,
+                34
+              ],
+              [
+                1051,
+                49
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "problem",
+            "seed": 123,
+            "cycles": 888,
+            "issues": {
+              "load": 1655,
+              "flow": 862,
+              "valu": 5275,
+              "alu": 10515,
+              "store": 95
+            },
+            "path": [
+              [
+                859,
+                38
+              ],
+              [
+                923,
+                36
+              ],
+              [
+                987,
+                17
+              ],
+              [
+                1051,
+                40
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "problem",
+            "seed": 9241,
+            "cycles": 888,
+            "issues": {
+              "load": 1655,
+              "flow": 862,
+              "valu": 5275,
+              "alu": 10515,
+              "store": 95
+            },
+            "path": [
+              [
+                859,
+                57
+              ],
+              [
+                923,
+                12
+              ],
+              [
+                987,
+                51
+              ],
+              [
+                1051,
+                22
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "upstream.tests.frozen_problem",
+            "seed": 0,
+            "cycles": 888,
+            "issues": {
+              "load": 1655,
+              "flow": 862,
+              "valu": 5275,
+              "alu": 10515,
+              "store": 95
+            },
+            "path": [
+              [
+                859,
+                48
+              ],
+              [
+                923,
+                51
+              ],
+              [
+                987,
+                47
+              ],
+              [
+                1051,
+                12
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "upstream.tests.frozen_problem",
+            "seed": 1,
+            "cycles": 888,
+            "issues": {
+              "load": 1655,
+              "flow": 862,
+              "valu": 5275,
+              "alu": 10515,
+              "store": 95
+            },
+            "path": [
+              [
+                859,
+                4
+              ],
+              [
+                923,
+                17
+              ],
+              [
+                987,
+                43
+              ],
+              [
+                1051,
+                17
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "upstream.tests.frozen_problem",
+            "seed": 67,
+            "cycles": 888,
+            "issues": {
+              "load": 1655,
+              "flow": 862,
+              "valu": 5275,
+              "alu": 10515,
+              "store": 95
+            },
+            "path": [
+              [
+                859,
+                63
+              ],
+              [
+                923,
+                40
+              ],
+              [
+                987,
+                34
+              ],
+              [
+                1051,
+                49
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "upstream.tests.frozen_problem",
+            "seed": 123,
+            "cycles": 888,
+            "issues": {
+              "load": 1655,
+              "flow": 862,
+              "valu": 5275,
+              "alu": 10515,
+              "store": 95
+            },
+            "path": [
+              [
+                859,
+                38
+              ],
+              [
+                923,
+                36
+              ],
+              [
+                987,
+                17
+              ],
+              [
+                1051,
+                40
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "upstream.tests.frozen_problem",
+            "seed": 9241,
+            "cycles": 888,
+            "issues": {
+              "load": 1655,
+              "flow": 862,
+              "valu": 5275,
+              "alu": 10515,
+              "store": 95
+            },
+            "path": [
+              [
+                859,
+                57
+              ],
+              [
+                923,
+                12
+              ],
+              [
+                987,
+                51
+              ],
+              [
+                1051,
+                22
+              ]
+            ]
+          }
+        ],
+        "eligible_case_clocks": {
+          "d854_load_0": 858,
+          "d855_load_0": 854,
+          "d855_load_1": 850,
+          "d856_valu_0": 852,
+          "d857_valu_0": 853,
+          "d858_valu_0": 854,
+          "dwide_859_alu_0": 855,
+          "dwide_859_alu_1": 856,
+          "dwide_859_alu_2": 855,
+          "dwide_859_alu_3": 856,
+          "dwide_859_alu_4": 855,
+          "dwide_859_alu_5": 855,
+          "dwide_859_alu_6": 857,
+          "dwide_859_alu_7": 857,
+          "dwide_859_load_0": 854,
+          "dwide_859_load_1": 851,
+          "dwide_860_load_0": 851,
+          "dwide_860_load_1": 856,
+          "dwide_860_alu_0": 856,
+          "dwide_860_alu_1": 856,
+          "dwide_860_alu_2": 857,
+          "dwide_860_alu_3": 857,
+          "dwide_860_alu_4": 857,
+          "dwide_861_load_0": 855,
+          "dwide_861_alu_0": 857,
+          "dwide_861_alu_1": 858,
+          "dwide_861_alu_2": 857,
+          "dwide_862_alu_0": 858,
+          "dwide_862_alu_1": 858,
+          "dwide_862_alu_2": 859,
+          "dwide_863_alu_0": 859,
+          "dwide_864_flow_0": 858,
+          "family_0": 859,
+          "family_1": 860,
+          "family_2": 861,
+          "family_3": 862
+        }
+      },
+      {
+        "arm": "width4",
+        "status": "FEASIBLE",
+        "bound": 33.0,
+        "cycles": 34,
+        "selected": "width4",
+        "deterministic_time": 2.0000157293435783,
+        "branches": 100223,
+        "conflicts": 82389,
+        "static_bounds": {
+          "original": {
+            "precedence": 29,
+            "valu": 29,
+            "alu": 29,
+            "load": 29,
+            "flow": 29,
+            "store": 29
+          },
+          "retained": {
+            "precedence": 35,
+            "valu": 35,
+            "alu": 36,
+            "load": 35,
+            "flow": 35,
+            "store": 35
+          },
+          "width2": {
+            "precedence": 32,
+            "valu": 32,
+            "alu": 33,
+            "load": 32,
+            "flow": 34,
+            "store": 32
+          },
+          "width4": {
+            "precedence": 31,
+            "valu": 31,
+            "alu": 33,
+            "load": 31,
+            "flow": 32,
+            "store": 31
+          }
+        },
+        "model_variables": 679,
+        "model_constraints": 17032,
+        "binary_propagations": 1125286,
+        "integer_propagations": 2614993,
+        "lp_iterations": 0,
+        "first_incumbent": {
+          "objective": 43.0,
+          "bound": 33.0,
+          "deterministic_time": 0.2826091279963372
+        },
+        "total_cycles": 888,
+        "tape_sha256": "d8cd7a74c4c3d386e3c38f9923025c7b5c0c605e0eeb0f7c9961104de37ac5e5",
+        "replays": [
+          {
+            "arm": "selected",
+            "abi": "problem",
+            "seed": 0,
+            "cycles": 888,
+            "issues": {
+              "load": 1655,
+              "flow": 860,
+              "valu": 5275,
+              "alu": 10517,
+              "store": 95
+            },
+            "path": [
+              [
+                861,
+                3123
+              ],
+              [
+                4957,
+                3020
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "problem",
+            "seed": 1,
+            "cycles": 888,
+            "issues": {
+              "load": 1655,
+              "flow": 860,
+              "valu": 5275,
+              "alu": 10517,
+              "store": 95
+            },
+            "path": [
+              [
+                861,
+                273
+              ],
+              [
+                4957,
+                2769
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "problem",
+            "seed": 67,
+            "cycles": 888,
+            "issues": {
+              "load": 1655,
+              "flow": 860,
+              "valu": 5275,
+              "alu": 10517,
+              "store": 95
+            },
+            "path": [
+              [
+                861,
+                4072
+              ],
+              [
+                4957,
+                2225
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "problem",
+            "seed": 123,
+            "cycles": 888,
+            "issues": {
+              "load": 1655,
+              "flow": 860,
+              "valu": 5275,
+              "alu": 10517,
+              "store": 95
+            },
+            "path": [
+              [
+                861,
+                2468
+              ],
+              [
+                4957,
+                1128
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "problem",
+            "seed": 9241,
+            "cycles": 888,
+            "issues": {
+              "load": 1655,
+              "flow": 860,
+              "valu": 5275,
+              "alu": 10517,
+              "store": 95
+            },
+            "path": [
+              [
+                861,
+                3660
+              ],
+              [
+                4957,
+                3286
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "upstream.tests.frozen_problem",
+            "seed": 0,
+            "cycles": 888,
+            "issues": {
+              "load": 1655,
+              "flow": 860,
+              "valu": 5275,
+              "alu": 10517,
+              "store": 95
+            },
+            "path": [
+              [
+                861,
+                3123
+              ],
+              [
+                4957,
+                3020
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "upstream.tests.frozen_problem",
+            "seed": 1,
+            "cycles": 888,
+            "issues": {
+              "load": 1655,
+              "flow": 860,
+              "valu": 5275,
+              "alu": 10517,
+              "store": 95
+            },
+            "path": [
+              [
+                861,
+                273
+              ],
+              [
+                4957,
+                2769
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "upstream.tests.frozen_problem",
+            "seed": 67,
+            "cycles": 888,
+            "issues": {
+              "load": 1655,
+              "flow": 860,
+              "valu": 5275,
+              "alu": 10517,
+              "store": 95
+            },
+            "path": [
+              [
+                861,
+                4072
+              ],
+              [
+                4957,
+                2225
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "upstream.tests.frozen_problem",
+            "seed": 123,
+            "cycles": 888,
+            "issues": {
+              "load": 1655,
+              "flow": 860,
+              "valu": 5275,
+              "alu": 10517,
+              "store": 95
+            },
+            "path": [
+              [
+                861,
+                2468
+              ],
+              [
+                4957,
+                1128
+              ]
+            ]
+          },
+          {
+            "arm": "selected",
+            "abi": "upstream.tests.frozen_problem",
+            "seed": 9241,
+            "cycles": 888,
+            "issues": {
+              "load": 1655,
+              "flow": 860,
+              "valu": 5275,
+              "alu": 10517,
+              "store": 95
+            },
+            "path": [
+              [
+                861,
+                3660
+              ],
+              [
+                4957,
+                3286
+              ]
+            ]
+          }
+        ],
+        "eligible_case_clocks": {
+          "d854_load_0": 857,
+          "d855_load_0": 850,
+          "d855_load_1": 850,
+          "d856_valu_0": 853,
+          "d857_valu_0": 854,
+          "d858_valu_0": 855,
+          "dwide_859_alu_0": 856,
+          "dwide_859_alu_1": 856,
+          "dwide_859_alu_2": 856,
+          "dwide_859_alu_3": 857,
+          "dwide_859_alu_4": 856,
+          "dwide_859_alu_5": 856,
+          "dwide_859_alu_6": 856,
+          "dwide_859_alu_7": 856,
+          "dwide_859_load_0": 854,
+          "dwide_859_load_1": 853,
+          "dwide_860_load_0": 851,
+          "dwide_860_load_1": 851,
+          "dwide_860_alu_0": 857,
+          "dwide_860_alu_1": 857,
+          "dwide_860_alu_2": 857,
+          "dwide_860_alu_3": 858,
+          "dwide_861_load_0": 854,
+          "dwide_861_alu_0": 857,
+          "dwide_861_alu_1": 857,
+          "dwide_861_alu_2": 857,
+          "dwide_862_alu_0": 857,
+          "dwide_862_alu_1": 858,
+          "dwide_862_alu_2": 858,
+          "dwide_862_alu_3": 858,
+          "dwide_863_alu_0": 859,
+          "dwide_863_alu_1": 859,
+          "dwide_864_alu_0": 860,
+          "dwide_865_flow_0": 860,
+          "family_0": 861,
+          "family_1": 862
+        }
+      },
+      {
+        "arm": "open",
+        "status": "OPTIMAL",
+        "bound": 29.0,
+        "cycles": 29,
+        "selected": "original",
+        "deterministic_time": 0.01557514599999434,
+        "branches": 320,
+        "conflicts": 0,
+        "static_bounds": {
+          "original": {
+            "precedence": 29,
+            "valu": 29,
+            "alu": 29,
+            "load": 29,
+            "flow": 29,
+            "store": 29
+          },
+          "retained": {
+            "precedence": 35,
+            "valu": 35,
+            "alu": 36,
+            "load": 35,
+            "flow": 35,
+            "store": 35
+          },
+          "width2": {
+            "precedence": 32,
+            "valu": 32,
+            "alu": 33,
+            "load": 32,
+            "flow": 34,
+            "store": 32
+          },
+          "width4": {
+            "precedence": 31,
+            "valu": 31,
+            "alu": 33,
+            "load": 31,
+            "flow": 32,
+            "store": 31
+          }
+        },
+        "model_variables": 679,
+        "model_constraints": 17031,
+        "binary_propagations": 37,
+        "integer_propagations": 28378,
+        "lp_iterations": 0,
+        "first_incumbent": {
+          "objective": 29.0,
+          "bound": 29.0,
+          "deterministic_time": 0.010488325999997716
+        },
+        "total_cycles": 883,
+        "tape_sha256": "17a1209841e0120f6c3b944a7927b726bb9a8c34907cb2c500ecc9ca2e1e881b",
+        "replays": [
+          {
+            "arm": "selected",
+            "abi": "problem",
+            "seed": 0,
+            "cycles": 883,
+            "issues": {
+              "load": 1655,
+              "flow": 861,
+              "valu": 5273,
+              "alu": 10471,
+              "store": 95
+            },
+            "path": []
+          },
+          {
+            "arm": "selected",
+            "abi": "problem",
+            "seed": 1,
+            "cycles": 883,
+            "issues": {
+              "load": 1655,
+              "flow": 861,
+              "valu": 5273,
+              "alu": 10471,
+              "store": 95
+            },
+            "path": []
+          },
+          {
+            "arm": "selected",
+            "abi": "problem",
+            "seed": 67,
+            "cycles": 883,
+            "issues": {
+              "load": 1655,
+              "flow": 861,
+              "valu": 5273,
+              "alu": 10471,
+              "store": 95
+            },
+            "path": []
+          },
+          {
+            "arm": "selected",
+            "abi": "problem",
+            "seed": 123,
+            "cycles": 883,
+            "issues": {
+              "load": 1655,
+              "flow": 861,
+              "valu": 5273,
+              "alu": 10471,
+              "store": 95
+            },
+            "path": []
+          },
+          {
+            "arm": "selected",
+            "abi": "problem",
+            "seed": 9241,
+            "cycles": 883,
+            "issues": {
+              "load": 1655,
+              "flow": 861,
+              "valu": 5273,
+              "alu": 10471,
+              "store": 95
+            },
+            "path": []
+          },
+          {
+            "arm": "selected",
+            "abi": "upstream.tests.frozen_problem",
+            "seed": 0,
+            "cycles": 883,
+            "issues": {
+              "load": 1655,
+              "flow": 861,
+              "valu": 5273,
+              "alu": 10471,
+              "store": 95
+            },
+            "path": []
+          },
+          {
+            "arm": "selected",
+            "abi": "upstream.tests.frozen_problem",
+            "seed": 1,
+            "cycles": 883,
+            "issues": {
+              "load": 1655,
+              "flow": 861,
+              "valu": 5273,
+              "alu": 10471,
+              "store": 95
+            },
+            "path": []
+          },
+          {
+            "arm": "selected",
+            "abi": "upstream.tests.frozen_problem",
+            "seed": 67,
+            "cycles": 883,
+            "issues": {
+              "load": 1655,
+              "flow": 861,
+              "valu": 5273,
+              "alu": 10471,
+              "store": 95
+            },
+            "path": []
+          },
+          {
+            "arm": "selected",
+            "abi": "upstream.tests.frozen_problem",
+            "seed": 123,
+            "cycles": 883,
+            "issues": {
+              "load": 1655,
+              "flow": 861,
+              "valu": 5273,
+              "alu": 10471,
+              "store": 95
+            },
+            "path": []
+          },
+          {
+            "arm": "selected",
+            "abi": "upstream.tests.frozen_problem",
+            "seed": 9241,
+            "cycles": 883,
+            "issues": {
+              "load": 1655,
+              "flow": 861,
+              "valu": 5273,
+              "alu": 10471,
+              "store": 95
+            },
+            "path": []
+          }
+        ],
+        "eligible_case_clocks": {}
+      }
+    ],
+    "width4_cutoff": {
+      "horizon": 33,
+      "entry_windows": [
+        {
+          "entry": 14,
+          "overload": null
+        },
+        {
+          "entry": 15,
+          "overload": {
+            "engine": "alu",
+            "begin": 16,
+            "end_inclusive": 32,
+            "excess": 6,
+            "capacity": 12,
+            "demand": 210,
+            "forced": [
+              [
+                12,
+                "family_0"
+              ],
+              [
+                12,
+                "family_1"
+              ],
+              [
+                1,
+                "edit_s856_alu_2"
+              ],
+              [
+                1,
+                "edit_s856_alu_3"
+              ],
+              [
+                1,
+                "s856_alu_10"
+              ],
+              [
+                1,
+                "s856_alu_11"
+              ],
+              [
+                1,
+                "s857_alu_6"
+              ],
+              [
+                1,
+                "s857_alu_7"
+              ],
+              [
+                1,
+                "s857_alu_8"
+              ],
+              [
+                1,
+                "s857_alu_9"
+              ],
+              [
+                1,
+                "s857_alu_10"
+              ],
+              [
+                1,
+                "s857_alu_11"
+              ],
+              [
+                1,
+                "edit_s858_alu_0"
+              ],
+              [
+                1,
+                "edit_s858_alu_1"
+              ],
+              [
+                1,
+                "s858_alu_4"
+              ],
+              [
+                1,
+                "s858_alu_5"
+              ],
+              [
+                1,
+                "s858_alu_6"
+              ],
+              [
+                1,
+                "s858_alu_7"
+              ],
+              [
+                1,
+                "s858_alu_8"
+              ],
+              [
+                1,
+                "s858_alu_9"
+              ],
+              [
+                1,
+                "s858_alu_10"
+              ],
+              [
+                1,
+                "s858_alu_11"
+              ],
+              [
+                1,
+                "edit_s859_alu_2"
+              ],
+              [
+                1,
+                "edit_s859_alu_3"
+              ],
+              [
+                1,
+                "edit_s860_alu_0"
+              ],
+              [
+                1,
+                "edit_s860_alu_1"
+              ],
+              [
+                1,
+                "s860_alu_2"
+              ],
+              [
+                1,
+                "s860_alu_3"
+              ],
+              [
+                1,
+                "s860_alu_4"
+              ],
+              [
+                1,
+                "s860_alu_5"
+              ],
+              [
+                1,
+                "s860_alu_6"
+              ],
+              [
+                1,
+                "s860_alu_7"
+              ],
+              [
+                1,
+                "s860_alu_8"
+              ],
+              [
+                1,
+                "s860_alu_9"
+              ],
+              [
+                1,
+                "s860_alu_10"
+              ],
+              [
+                1,
+                "s860_alu_11"
+              ],
+              [
+                1,
+                "s861_alu_0"
+              ],
+              [
+                1,
+                "s861_alu_1"
+              ],
+              [
+                1,
+                "s861_alu_2"
+              ],
+              [
+                1,
+                "s861_alu_3"
+              ],
+              [
+                1,
+                "s861_alu_4"
+              ],
+              [
+                1,
+                "s861_alu_5"
+              ],
+              [
+                1,
+                "s861_alu_10"
+              ],
+              [
+                1,
+                "s861_alu_11"
+              ],
+              [
+                1,
+                "s862_alu_0"
+              ],
+              [
+                1,
+                "s862_alu_1"
+              ],
+              [
+                1,
+                "s862_alu_2"
+              ],
+              [
+                1,
+                "s862_alu_3"
+              ],
+              [
+                1,
+                "s862_alu_4"
+              ],
+              [
+                1,
+                "s862_alu_5"
+              ],
+              [
+                1,
+                "s862_alu_6"
+              ],
+              [
+                1,
+                "s862_alu_7"
+              ],
+              [
+                1,
+                "s862_alu_8"
+              ],
+              [
+                1,
+                "s862_alu_9"
+              ],
+              [
+                1,
+                "s862_alu_10"
+              ],
+              [
+                1,
+                "s862_alu_11"
+              ],
+              [
+                1,
+                "s863_alu_0"
+              ],
+              [
+                1,
+                "s863_alu_1"
+              ],
+              [
+                1,
+                "s863_alu_2"
+              ],
+              [
+                1,
+                "s863_alu_3"
+              ],
+              [
+                1,
+                "s863_alu_4"
+              ],
+              [
+                1,
+                "s863_alu_5"
+              ],
+              [
+                1,
+                "s863_alu_6"
+              ],
+              [
+                1,
+                "s863_alu_7"
+              ],
+              [
+                1,
+                "s863_alu_8"
+              ],
+              [
+                1,
+                "s863_alu_9"
+              ],
+              [
+                1,
+                "s863_alu_10"
+              ],
+              [
+                1,
+                "s863_alu_11"
+              ],
+              [
+                1,
+                "s864_alu_0"
+              ],
+              [
+                1,
+                "s864_alu_1"
+              ],
+              [
+                1,
+                "s864_alu_2"
+              ],
+              [
+                1,
+                "s864_alu_3"
+              ],
+              [
+                1,
+                "s864_alu_4"
+              ],
+              [
+                1,
+                "s864_alu_5"
+              ],
+              [
+                1,
+                "s864_alu_6"
+              ],
+              [
+                1,
+                "s864_alu_7"
+              ],
+              [
+                1,
+                "s864_alu_8"
+              ],
+              [
+                1,
+                "s864_alu_9"
+              ],
+              [
+                1,
+                "s864_alu_10"
+              ],
+              [
+                1,
+                "s864_alu_11"
+              ],
+              [
+                1,
+                "s865_alu_0"
+              ],
+              [
+                1,
+                "s865_alu_1"
+              ],
+              [
+                1,
+                "s865_alu_2"
+              ],
+              [
+                1,
+                "s865_alu_3"
+              ],
+              [
+                1,
+                "s865_alu_4"
+              ],
+              [
+                1,
+                "s865_alu_5"
+              ],
+              [
+                1,
+                "s865_alu_6"
+              ],
+              [
+                1,
+                "s865_alu_7"
+              ],
+              [
+                1,
+                "s865_alu_8"
+              ],
+              [
+                1,
+                "s865_alu_9"
+              ],
+              [
+                1,
+                "s865_alu_10"
+              ],
+              [
+                1,
+                "s865_alu_11"
+              ],
+              [
+                1,
+                "s866_alu_0"
+              ],
+              [
+                1,
+                "s866_alu_1"
+              ],
+              [
+                1,
+                "s866_alu_2"
+              ],
+              [
+                1,
+                "s866_alu_3"
+              ],
+              [
+                1,
+                "s866_alu_4"
+              ],
+              [
+                1,
+                "s866_alu_5"
+              ],
+              [
+                1,
+                "s866_alu_6"
+              ],
+              [
+                1,
+                "s866_alu_7"
+              ],
+              [
+                1,
+                "s866_alu_8"
+              ],
+              [
+                1,
+                "s866_alu_9"
+              ],
+              [
+                1,
+                "s866_alu_10"
+              ],
+              [
+                1,
+                "s866_alu_11"
+              ],
+              [
+                1,
+                "s867_alu_0"
+              ],
+              [
+                1,
+                "s867_alu_1"
+              ],
+              [
+                1,
+                "s867_alu_2"
+              ],
+              [
+                1,
+                "s867_alu_3"
+              ],
+              [
+                1,
+                "s867_alu_4"
+              ],
+              [
+                1,
+                "s867_alu_5"
+              ],
+              [
+                1,
+                "s867_alu_6"
+              ],
+              [
+                1,
+                "s867_alu_7"
+              ],
+              [
+                1,
+                "s867_alu_8"
+              ],
+              [
+                1,
+                "s867_alu_9"
+              ],
+              [
+                1,
+                "s867_alu_10"
+              ],
+              [
+                1,
+                "s867_alu_11"
+              ],
+              [
+                1,
+                "s868_alu_0"
+              ],
+              [
+                1,
+                "s868_alu_1"
+              ],
+              [
+                1,
+                "s868_alu_2"
+              ],
+              [
+                1,
+                "s868_alu_3"
+              ],
+              [
+                1,
+                "s868_alu_4"
+              ],
+              [
+                1,
+                "s868_alu_5"
+              ],
+              [
+                1,
+                "s868_alu_6"
+              ],
+              [
+                1,
+                "s868_alu_7"
+              ],
+              [
+                1,
+                "s868_alu_8"
+              ],
+              [
+                1,
+                "s868_alu_9"
+              ],
+              [
+                1,
+                "s868_alu_10"
+              ],
+              [
+                1,
+                "s868_alu_11"
+              ],
+              [
+                1,
+                "s869_alu_0"
+              ],
+              [
+                1,
+                "s869_alu_1"
+              ],
+              [
+                1,
+                "s869_alu_2"
+              ],
+              [
+                1,
+                "s869_alu_3"
+              ],
+              [
+                1,
+                "s869_alu_4"
+              ],
+              [
+                1,
+                "s869_alu_5"
+              ],
+              [
+                1,
+                "s869_alu_6"
+              ],
+              [
+                1,
+                "s869_alu_7"
+              ],
+              [
+                1,
+                "s869_alu_8"
+              ],
+              [
+                1,
+                "s869_alu_9"
+              ],
+              [
+                1,
+                "s869_alu_10"
+              ],
+              [
+                1,
+                "s869_alu_11"
+              ],
+              [
+                1,
+                "s870_alu_0"
+              ],
+              [
+                1,
+                "s870_alu_1"
+              ],
+              [
+                1,
+                "s870_alu_2"
+              ],
+              [
+                1,
+                "s870_alu_3"
+              ],
+              [
+                1,
+                "s870_alu_4"
+              ],
+              [
+                1,
+                "s870_alu_5"
+              ],
+              [
+                1,
+                "s870_alu_6"
+              ],
+              [
+                1,
+                "s870_alu_7"
+              ],
+              [
+                1,
+                "s870_alu_8"
+              ],
+              [
+                1,
+                "s870_alu_9"
+              ],
+              [
+                1,
+                "s870_alu_10"
+              ],
+              [
+                1,
+                "s870_alu_11"
+              ],
+              [
+                1,
+                "s871_alu_0"
+              ],
+              [
+                1,
+                "s871_alu_1"
+              ],
+              [
+                1,
+                "s871_alu_2"
+              ],
+              [
+                1,
+                "s871_alu_3"
+              ],
+              [
+                1,
+                "s871_alu_4"
+              ],
+              [
+                1,
+                "s871_alu_5"
+              ],
+              [
+                1,
+                "s871_alu_6"
+              ],
+              [
+                1,
+                "s871_alu_7"
+              ],
+              [
+                1,
+                "s871_alu_8"
+              ],
+              [
+                1,
+                "s871_alu_9"
+              ],
+              [
+                1,
+                "s871_alu_10"
+              ],
+              [
+                1,
+                "s871_alu_11"
+              ],
+              [
+                1,
+                "s872_alu_0"
+              ],
+              [
+                1,
+                "s872_alu_1"
+              ],
+              [
+                1,
+                "s872_alu_2"
+              ],
+              [
+                1,
+                "s872_alu_3"
+              ],
+              [
+                1,
+                "edit_s872_alu_4"
+              ],
+              [
+                1,
+                "edit_s872_alu_5"
+              ],
+              [
+                1,
+                "s872_alu_6"
+              ],
+              [
+                1,
+                "s872_alu_7"
+              ],
+              [
+                1,
+                "s872_alu_8"
+              ],
+              [
+                1,
+                "s872_alu_9"
+              ],
+              [
+                1,
+                "s872_alu_10"
+              ],
+              [
+                1,
+                "s872_alu_11"
+              ],
+              [
+                1,
+                "edit_s873_alu_0"
+              ],
+              [
+                1,
+                "edit_s873_alu_1"
+              ],
+              [
+                1,
+                "edit_s873_alu_2"
+              ],
+              [
+                1,
+                "edit_s873_alu_3"
+              ],
+              [
+                1,
+                "edit_s873_alu_4"
+              ],
+              [
+                1,
+                "edit_s873_alu_5"
+              ],
+              [
+                1,
+                "s873_alu_6"
+              ],
+              [
+                1,
+                "s873_alu_7"
+              ],
+              [
+                1,
+                "s873_alu_8"
+              ],
+              [
+                1,
+                "s873_alu_9"
+              ],
+              [
+                1,
+                "s873_alu_10"
+              ],
+              [
+                1,
+                "s873_alu_11"
+              ]
+            ]
+          }
+        },
+        {
+          "entry": 16,
+          "overload": {
+            "engine": "alu",
+            "begin": 17,
+            "end_inclusive": 32,
+            "excess": 18,
+            "capacity": 12,
+            "demand": 210,
+            "forced": [
+              [
+                12,
+                "family_0"
+              ],
+              [
+                12,
+                "family_1"
+              ],
+              [
+                1,
+                "edit_s856_alu_2"
+              ],
+              [
+                1,
+                "edit_s856_alu_3"
+              ],
+              [
+                1,
+                "s856_alu_10"
+              ],
+              [
+                1,
+                "s856_alu_11"
+              ],
+              [
+                1,
+                "s857_alu_6"
+              ],
+              [
+                1,
+                "s857_alu_7"
+              ],
+              [
+                1,
+                "s857_alu_8"
+              ],
+              [
+                1,
+                "s857_alu_9"
+              ],
+              [
+                1,
+                "s857_alu_10"
+              ],
+              [
+                1,
+                "s857_alu_11"
+              ],
+              [
+                1,
+                "edit_s858_alu_0"
+              ],
+              [
+                1,
+                "edit_s858_alu_1"
+              ],
+              [
+                1,
+                "s858_alu_4"
+              ],
+              [
+                1,
+                "s858_alu_5"
+              ],
+              [
+                1,
+                "s858_alu_6"
+              ],
+              [
+                1,
+                "s858_alu_7"
+              ],
+              [
+                1,
+                "s858_alu_8"
+              ],
+              [
+                1,
+                "s858_alu_9"
+              ],
+              [
+                1,
+                "s858_alu_10"
+              ],
+              [
+                1,
+                "s858_alu_11"
+              ],
+              [
+                1,
+                "edit_s859_alu_2"
+              ],
+              [
+                1,
+                "edit_s859_alu_3"
+              ],
+              [
+                1,
+                "edit_s860_alu_0"
+              ],
+              [
+                1,
+                "edit_s860_alu_1"
+              ],
+              [
+                1,
+                "s860_alu_2"
+              ],
+              [
+                1,
+                "s860_alu_3"
+              ],
+              [
+                1,
+                "s860_alu_4"
+              ],
+              [
+                1,
+                "s860_alu_5"
+              ],
+              [
+                1,
+                "s860_alu_6"
+              ],
+              [
+                1,
+                "s860_alu_7"
+              ],
+              [
+                1,
+                "s860_alu_8"
+              ],
+              [
+                1,
+                "s860_alu_9"
+              ],
+              [
+                1,
+                "s860_alu_10"
+              ],
+              [
+                1,
+                "s860_alu_11"
+              ],
+              [
+                1,
+                "s861_alu_0"
+              ],
+              [
+                1,
+                "s861_alu_1"
+              ],
+              [
+                1,
+                "s861_alu_2"
+              ],
+              [
+                1,
+                "s861_alu_3"
+              ],
+              [
+                1,
+                "s861_alu_4"
+              ],
+              [
+                1,
+                "s861_alu_5"
+              ],
+              [
+                1,
+                "s861_alu_10"
+              ],
+              [
+                1,
+                "s861_alu_11"
+              ],
+              [
+                1,
+                "s862_alu_0"
+              ],
+              [
+                1,
+                "s862_alu_1"
+              ],
+              [
+                1,
+                "s862_alu_2"
+              ],
+              [
+                1,
+                "s862_alu_3"
+              ],
+              [
+                1,
+                "s862_alu_4"
+              ],
+              [
+                1,
+                "s862_alu_5"
+              ],
+              [
+                1,
+                "s862_alu_6"
+              ],
+              [
+                1,
+                "s862_alu_7"
+              ],
+              [
+                1,
+                "s862_alu_8"
+              ],
+              [
+                1,
+                "s862_alu_9"
+              ],
+              [
+                1,
+                "s862_alu_10"
+              ],
+              [
+                1,
+                "s862_alu_11"
+              ],
+              [
+                1,
+                "s863_alu_0"
+              ],
+              [
+                1,
+                "s863_alu_1"
+              ],
+              [
+                1,
+                "s863_alu_2"
+              ],
+              [
+                1,
+                "s863_alu_3"
+              ],
+              [
+                1,
+                "s863_alu_4"
+              ],
+              [
+                1,
+                "s863_alu_5"
+              ],
+              [
+                1,
+                "s863_alu_6"
+              ],
+              [
+                1,
+                "s863_alu_7"
+              ],
+              [
+                1,
+                "s863_alu_8"
+              ],
+              [
+                1,
+                "s863_alu_9"
+              ],
+              [
+                1,
+                "s863_alu_10"
+              ],
+              [
+                1,
+                "s863_alu_11"
+              ],
+              [
+                1,
+                "s864_alu_0"
+              ],
+              [
+                1,
+                "s864_alu_1"
+              ],
+              [
+                1,
+                "s864_alu_2"
+              ],
+              [
+                1,
+                "s864_alu_3"
+              ],
+              [
+                1,
+                "s864_alu_4"
+              ],
+              [
+                1,
+                "s864_alu_5"
+              ],
+              [
+                1,
+                "s864_alu_6"
+              ],
+              [
+                1,
+                "s864_alu_7"
+              ],
+              [
+                1,
+                "s864_alu_8"
+              ],
+              [
+                1,
+                "s864_alu_9"
+              ],
+              [
+                1,
+                "s864_alu_10"
+              ],
+              [
+                1,
+                "s864_alu_11"
+              ],
+              [
+                1,
+                "s865_alu_0"
+              ],
+              [
+                1,
+                "s865_alu_1"
+              ],
+              [
+                1,
+                "s865_alu_2"
+              ],
+              [
+                1,
+                "s865_alu_3"
+              ],
+              [
+                1,
+                "s865_alu_4"
+              ],
+              [
+                1,
+                "s865_alu_5"
+              ],
+              [
+                1,
+                "s865_alu_6"
+              ],
+              [
+                1,
+                "s865_alu_7"
+              ],
+              [
+                1,
+                "s865_alu_8"
+              ],
+              [
+                1,
+                "s865_alu_9"
+              ],
+              [
+                1,
+                "s865_alu_10"
+              ],
+              [
+                1,
+                "s865_alu_11"
+              ],
+              [
+                1,
+                "s866_alu_0"
+              ],
+              [
+                1,
+                "s866_alu_1"
+              ],
+              [
+                1,
+                "s866_alu_2"
+              ],
+              [
+                1,
+                "s866_alu_3"
+              ],
+              [
+                1,
+                "s866_alu_4"
+              ],
+              [
+                1,
+                "s866_alu_5"
+              ],
+              [
+                1,
+                "s866_alu_6"
+              ],
+              [
+                1,
+                "s866_alu_7"
+              ],
+              [
+                1,
+                "s866_alu_8"
+              ],
+              [
+                1,
+                "s866_alu_9"
+              ],
+              [
+                1,
+                "s866_alu_10"
+              ],
+              [
+                1,
+                "s866_alu_11"
+              ],
+              [
+                1,
+                "s867_alu_0"
+              ],
+              [
+                1,
+                "s867_alu_1"
+              ],
+              [
+                1,
+                "s867_alu_2"
+              ],
+              [
+                1,
+                "s867_alu_3"
+              ],
+              [
+                1,
+                "s867_alu_4"
+              ],
+              [
+                1,
+                "s867_alu_5"
+              ],
+              [
+                1,
+                "s867_alu_6"
+              ],
+              [
+                1,
+                "s867_alu_7"
+              ],
+              [
+                1,
+                "s867_alu_8"
+              ],
+              [
+                1,
+                "s867_alu_9"
+              ],
+              [
+                1,
+                "s867_alu_10"
+              ],
+              [
+                1,
+                "s867_alu_11"
+              ],
+              [
+                1,
+                "s868_alu_0"
+              ],
+              [
+                1,
+                "s868_alu_1"
+              ],
+              [
+                1,
+                "s868_alu_2"
+              ],
+              [
+                1,
+                "s868_alu_3"
+              ],
+              [
+                1,
+                "s868_alu_4"
+              ],
+              [
+                1,
+                "s868_alu_5"
+              ],
+              [
+                1,
+                "s868_alu_6"
+              ],
+              [
+                1,
+                "s868_alu_7"
+              ],
+              [
+                1,
+                "s868_alu_8"
+              ],
+              [
+                1,
+                "s868_alu_9"
+              ],
+              [
+                1,
+                "s868_alu_10"
+              ],
+              [
+                1,
+                "s868_alu_11"
+              ],
+              [
+                1,
+                "s869_alu_0"
+              ],
+              [
+                1,
+                "s869_alu_1"
+              ],
+              [
+                1,
+                "s869_alu_2"
+              ],
+              [
+                1,
+                "s869_alu_3"
+              ],
+              [
+                1,
+                "s869_alu_4"
+              ],
+              [
+                1,
+                "s869_alu_5"
+              ],
+              [
+                1,
+                "s869_alu_6"
+              ],
+              [
+                1,
+                "s869_alu_7"
+              ],
+              [
+                1,
+                "s869_alu_8"
+              ],
+              [
+                1,
+                "s869_alu_9"
+              ],
+              [
+                1,
+                "s869_alu_10"
+              ],
+              [
+                1,
+                "s869_alu_11"
+              ],
+              [
+                1,
+                "s870_alu_0"
+              ],
+              [
+                1,
+                "s870_alu_1"
+              ],
+              [
+                1,
+                "s870_alu_2"
+              ],
+              [
+                1,
+                "s870_alu_3"
+              ],
+              [
+                1,
+                "s870_alu_4"
+              ],
+              [
+                1,
+                "s870_alu_5"
+              ],
+              [
+                1,
+                "s870_alu_6"
+              ],
+              [
+                1,
+                "s870_alu_7"
+              ],
+              [
+                1,
+                "s870_alu_8"
+              ],
+              [
+                1,
+                "s870_alu_9"
+              ],
+              [
+                1,
+                "s870_alu_10"
+              ],
+              [
+                1,
+                "s870_alu_11"
+              ],
+              [
+                1,
+                "s871_alu_0"
+              ],
+              [
+                1,
+                "s871_alu_1"
+              ],
+              [
+                1,
+                "s871_alu_2"
+              ],
+              [
+                1,
+                "s871_alu_3"
+              ],
+              [
+                1,
+                "s871_alu_4"
+              ],
+              [
+                1,
+                "s871_alu_5"
+              ],
+              [
+                1,
+                "s871_alu_6"
+              ],
+              [
+                1,
+                "s871_alu_7"
+              ],
+              [
+                1,
+                "s871_alu_8"
+              ],
+              [
+                1,
+                "s871_alu_9"
+              ],
+              [
+                1,
+                "s871_alu_10"
+              ],
+              [
+                1,
+                "s871_alu_11"
+              ],
+              [
+                1,
+                "s872_alu_0"
+              ],
+              [
+                1,
+                "s872_alu_1"
+              ],
+              [
+                1,
+                "s872_alu_2"
+              ],
+              [
+                1,
+                "s872_alu_3"
+              ],
+              [
+                1,
+                "edit_s872_alu_4"
+              ],
+              [
+                1,
+                "edit_s872_alu_5"
+              ],
+              [
+                1,
+                "s872_alu_6"
+              ],
+              [
+                1,
+                "s872_alu_7"
+              ],
+              [
+                1,
+                "s872_alu_8"
+              ],
+              [
+                1,
+                "s872_alu_9"
+              ],
+              [
+                1,
+                "s872_alu_10"
+              ],
+              [
+                1,
+                "s872_alu_11"
+              ],
+              [
+                1,
+                "edit_s873_alu_0"
+              ],
+              [
+                1,
+                "edit_s873_alu_1"
+              ],
+              [
+                1,
+                "edit_s873_alu_2"
+              ],
+              [
+                1,
+                "edit_s873_alu_3"
+              ],
+              [
+                1,
+                "edit_s873_alu_4"
+              ],
+              [
+                1,
+                "edit_s873_alu_5"
+              ],
+              [
+                1,
+                "s873_alu_6"
+              ],
+              [
+                1,
+                "s873_alu_7"
+              ],
+              [
+                1,
+                "s873_alu_8"
+              ],
+              [
+                1,
+                "s873_alu_9"
+              ],
+              [
+                1,
+                "s873_alu_10"
+              ],
+              [
+                1,
+                "s873_alu_11"
+              ]
+            ]
+          }
+        }
+      ],
+      "solved": [
+        {
+          "status": "INFEASIBLE",
+          "bound": 0.0,
+          "cycles": null,
+          "selected": null,
+          "deterministic_time": 0.0005249319999999939,
+          "branches": 0,
+          "conflicts": 0,
+          "static_bounds": {
+            "width4": {
+              "precedence": 31,
+              "valu": 31,
+              "alu": 33,
+              "load": 31,
+              "flow": 32,
+              "store": 31
+            }
+          },
+          "model_variables": 609,
+          "model_constraints": 4277,
+          "binary_propagations": 0,
+          "integer_propagations": 0,
+          "lp_iterations": 0,
+          "first_incumbent": null,
+          "budget": 2
+        }
+      ],
+      "slot_decisions": [
+        {
+          "status": "INFEASIBLE",
+          "horizon": 33,
+          "deterministic": 0.16172201294313168,
+          "branches": 8157,
+          "booleans": 5150,
+          "rows": 9243
+        },
+        {
+          "status": "OPTIMAL",
+          "horizon": 34,
+          "deterministic": 0.988046194898301,
+          "branches": 22063,
+          "booleans": 6364,
+          "rows": 12044,
+          "tape_sha256": "8ae5facc1703c5e8b2c47dfb5b24d6b3b807500f458c877d39be7b8fc06ad139",
+          "replays": [
+            {
+              "arm": "selected",
+              "abi": "problem",
+              "seed": 0,
+              "cycles": 888,
+              "issues": {
+                "load": 1655,
+                "flow": 860,
+                "valu": 5275,
+                "alu": 10517,
+                "store": 95
+              },
+              "path": [
+                [
+                  860,
+                  3123
+                ],
+                [
+                  4956,
+                  3020
+                ]
+              ]
+            },
+            {
+              "arm": "selected",
+              "abi": "problem",
+              "seed": 1,
+              "cycles": 888,
+              "issues": {
+                "load": 1655,
+                "flow": 860,
+                "valu": 5275,
+                "alu": 10517,
+                "store": 95
+              },
+              "path": [
+                [
+                  860,
+                  273
+                ],
+                [
+                  4956,
+                  2769
+                ]
+              ]
+            },
+            {
+              "arm": "selected",
+              "abi": "problem",
+              "seed": 67,
+              "cycles": 888,
+              "issues": {
+                "load": 1655,
+                "flow": 860,
+                "valu": 5275,
+                "alu": 10517,
+                "store": 95
+              },
+              "path": [
+                [
+                  860,
+                  4072
+                ],
+                [
+                  4956,
+                  2225
+                ]
+              ]
+            },
+            {
+              "arm": "selected",
+              "abi": "problem",
+              "seed": 123,
+              "cycles": 888,
+              "issues": {
+                "load": 1655,
+                "flow": 860,
+                "valu": 5275,
+                "alu": 10517,
+                "store": 95
+              },
+              "path": [
+                [
+                  860,
+                  2468
+                ],
+                [
+                  4956,
+                  1128
+                ]
+              ]
+            },
+            {
+              "arm": "selected",
+              "abi": "problem",
+              "seed": 9241,
+              "cycles": 888,
+              "issues": {
+                "load": 1655,
+                "flow": 860,
+                "valu": 5275,
+                "alu": 10517,
+                "store": 95
+              },
+              "path": [
+                [
+                  860,
+                  3660
+                ],
+                [
+                  4956,
+                  3286
+                ]
+              ]
+            },
+            {
+              "arm": "selected",
+              "abi": "upstream.tests.frozen_problem",
+              "seed": 0,
+              "cycles": 888,
+              "issues": {
+                "load": 1655,
+                "flow": 860,
+                "valu": 5275,
+                "alu": 10517,
+                "store": 95
+              },
+              "path": [
+                [
+                  860,
+                  3123
+                ],
+                [
+                  4956,
+                  3020
+                ]
+              ]
+            },
+            {
+              "arm": "selected",
+              "abi": "upstream.tests.frozen_problem",
+              "seed": 1,
+              "cycles": 888,
+              "issues": {
+                "load": 1655,
+                "flow": 860,
+                "valu": 5275,
+                "alu": 10517,
+                "store": 95
+              },
+              "path": [
+                [
+                  860,
+                  273
+                ],
+                [
+                  4956,
+                  2769
+                ]
+              ]
+            },
+            {
+              "arm": "selected",
+              "abi": "upstream.tests.frozen_problem",
+              "seed": 67,
+              "cycles": 888,
+              "issues": {
+                "load": 1655,
+                "flow": 860,
+                "valu": 5275,
+                "alu": 10517,
+                "store": 95
+              },
+              "path": [
+                [
+                  860,
+                  4072
+                ],
+                [
+                  4956,
+                  2225
+                ]
+              ]
+            },
+            {
+              "arm": "selected",
+              "abi": "upstream.tests.frozen_problem",
+              "seed": 123,
+              "cycles": 888,
+              "issues": {
+                "load": 1655,
+                "flow": 860,
+                "valu": 5275,
+                "alu": 10517,
+                "store": 95
+              },
+              "path": [
+                [
+                  860,
+                  2468
+                ],
+                [
+                  4956,
+                  1128
+                ]
+              ]
+            },
+            {
+              "arm": "selected",
+              "abi": "upstream.tests.frozen_problem",
+              "seed": 9241,
+              "cycles": 888,
+              "issues": {
+                "load": 1655,
+                "flow": 860,
+                "valu": 5275,
+                "alu": 10517,
+                "store": 95
+              },
+              "path": [
+                [
+                  860,
+                  3660
+                ],
+                [
+                  4956,
+                  3286
+                ]
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

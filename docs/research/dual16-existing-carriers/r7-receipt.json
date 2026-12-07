@@ -1,0 +1,115 @@
+{
+  "tape_digest": "8ba50f954b5e9a384568285de24574fad4601a3256cc09bc87e82b3fabd2aac4",
+  "seeds": [
+    123,
+    9241,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46
+  ],
+  "cycles": 887,
+  "issues": {
+    "load": 1715,
+    "flow": 860,
+    "valu": 5203,
+    "alu": 10496,
+    "store": 541
+  },
+  "arithmetic": 52120,
+  "low_bit_lanes_exclusive_to_pointer": 256,
+  "checks": [
+    {
+      "layout": "upstream.tests.frozen_problem",
+      "raw_hash_control": {
+        "targets": [
+          76,
+          77,
+          78
+        ],
+        "verified_low_pointer_sites": 256
+      },
+      "group_sources": {
+        "multiply_add": 16,
+        "vselect": 16
+      },
+      "prior_word_versions_tested_over_all_lanes": 8865280,
+      "lanes_with_candidates": {
+        "multiply_add/exact_pointer": 0,
+        "multiply_add/independent_high": 0,
+        "multiply_add/two_bit_displacement_affine": 0,
+        "vselect/exact_pointer": 0,
+        "vselect/independent_high": 0,
+        "vselect/two_bit_displacement_affine": 0
+      },
+      "example_candidate_counts": {}
+    },
+    {
+      "layout": "problem",
+      "raw_hash_control": {
+        "targets": [
+          76,
+          77,
+          78
+        ],
+        "verified_low_pointer_sites": 256
+      },
+      "group_sources": {
+        "multiply_add": 16,
+        "vselect": 16
+      },
+      "prior_word_versions_tested_over_all_lanes": 8865280,
+      "lanes_with_candidates": {
+        "multiply_add/exact_pointer": 0,
+        "multiply_add/independent_high": 0,
+        "multiply_add/two_bit_displacement_affine": 0,
+        "vselect/exact_pointer": 0,
+        "vselect/independent_high": 0,
+        "vselect/two_bit_displacement_affine": 0
+      },
+      "example_candidate_counts": {}
+    }
+  ]
+}
