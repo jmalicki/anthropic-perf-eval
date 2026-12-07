@@ -49,7 +49,7 @@ original physical calendar. The touched memory locations and all 504 final
 written words match for each header. The retiming checker separately checks
 148,174 scratch-word readers and 8,241 chronological memory edges.
 
-The fractional trade of one FLOW for one VALU per site uses much less FLOW
+The trade of one FLOW for one VALU per site uses much less FLOW
 than form B, which exchanges two VALU for three FLOW. The net whole-tape
 mixed result retires 248 arithmetic lanes and pays 31 FLOW and one LOAD.
 The stage-2 typed layout still differs in readout choices and admits 12 R6
@@ -77,5 +77,13 @@ sh "$study/build.sh" "$OUT/mixed" --address-forms "$OUT/mixed.json"
 
 Use the pinned physical retiming implementation at commit
 `04870b46c4076713f0af763228df6fd7df4d0207`. Its replay result hashes are
-recorded in the receipt. The generated semantic source and physical tapes
-can be regenerated locally without pulling unrelated donor tapes.
+recorded in the receipt. Execute the retimer in its own checkout, then
+replay the result here against this newly built SSA.
+
+```sh
+python "$study/replay.py" "$OUT/mixed/ssa.json" "$OUT/mixed/kernel.json" \
+  "$OUT/mixed-retimed.json"
+```
+
+The discovered SSA destination keys reproduced the exact form-C tape that
+was first measured through the existing explicit native form interface.
