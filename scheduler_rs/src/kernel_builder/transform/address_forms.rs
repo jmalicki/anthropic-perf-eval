@@ -527,23 +527,37 @@ pub(crate) fn apply_automatic_mixed(
         return Ok(unchanged(program, "needs the logical memory shape".into()));
     };
     if let Err(reason) = TemporaryMemory::check_totality(
-        &program.ops, &program.vector_group_lanes, program.zero_vreg, nodes as usize, layout.batch_size as usize,
+        &program.ops,
+        &program.vector_group_lanes,
+        program.zero_vreg,
+        nodes as usize,
+        layout.batch_size as usize,
     ) {
         return Ok(unchanged(program, reason.0));
     }
     let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
     let values = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
     let live = graph.live();
-    let choices: BTreeMap<_, _> = discover(&program, &layout).into_iter().filter_map(|site| {
-        if graph.ops[site.address].keep_live.is_some() {
-            return None;
-        }
-        let bias = existing_offset(&program, &graph, &values, site.base_scalar, site.stride_value.wrapping_mul(4), site.address)?;
-        if !live[graph.def_index(bias)?] {
-            return None;
-        }
-        Some((AddressFormKey::Vreg(graph.ops[site.address].dest?.id), 'c'))
-    }).collect();
+    let choices: BTreeMap<_, _> = discover(&program, &layout)
+        .into_iter()
+        .filter_map(|site| {
+            if graph.ops[site.address].keep_live.is_some() {
+                return None;
+            }
+            let bias = existing_offset(
+                &program,
+                &graph,
+                &values,
+                site.base_scalar,
+                site.stride_value.wrapping_mul(4),
+                site.address,
+            )?;
+            if !live[graph.def_index(bias)?] {
+                return None;
+            }
+            Some((AddressFormKey::Vreg(graph.ops[site.address].dest?.id), 'c'))
+        })
+        .collect();
     if choices.is_empty() {
         return Ok(unchanged(program, "no exclusive path with a live high-bit bias".into()));
     }
