@@ -559,3 +559,18 @@ def test_signed_stride_packet_carry_preserves_full_frame(reverse_rows, unit_carr
     addresses = [op for op in schedule["ssa_ops"] if op["id"] in address_producers]
     chosen = "-" if reverse_rows and unit_carry else "+" if unit_carry else "multiply_add"
     assert len([op for op in addresses if op["opcode"] == chosen]) == groups
+
+
+def test_leased_packet_scratch_routing_keeps_bank_routes_exclusive(tmp_path):
+    options = _options(3, 32)
+    record = {"depth": 3, "offset": 16, "fields": [2, 0, 1], "lease_values": True}
+    for transform in ("route-lanes-bank-one", "route-lanes-bank-sites"):
+        kwargs = args_to_build_kwargs(**options, packet_records=[record], transform=[transform])
+        with pytest.raises(ValueError, match="exclusive native memory effects"):
+            build_tick_tock_kernel_ssa(**kwargs)
+    kwargs = args_to_build_kwargs(
+        **options, packet_records=[record], transform=["route-lanes-scratch-one"], route_lane_sites=[]
+    )
+    kwargs["output_json"] = str(tmp_path / "schedule.json")
+    instructions, _ = build_tick_tock_kernel_ssa(**kwargs)
+    _replay(instructions, options)
