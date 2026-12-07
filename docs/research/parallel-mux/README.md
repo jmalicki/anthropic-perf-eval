@@ -64,3 +64,9 @@ CPSAT_REPLAY_DIR="$OUT/matched" \
 ```
 
 The native compiler checks the source bytes and every assignment value, runs the scratch allocator and lowers the schedule. The driver's replay checks the emitted tape against SSA and both reference machines.
+
+### Conditional producer service in the open model
+
+With `--shallow --mux delta --export --matched`, each of the 32 outer muxes has two physical implementations. Selecting an FMA retires its exclusive upper VSELECT. The two three-operation upper palettes and their two binary literal suppliers retire only when all their readers retire. The FMA groups share two delta setup operations, which are charged whenever any FMA needs them. Memory operations, externally observed values, named constant dependencies and independently shared producers retain their service. Binary literal suppliers use a conditional LOAD or FLOW interval.
+
+The repaired open export has 73,618 variables and 405,126 constraints (SHA-256 `594b55d8bd3cb9adb2849d4d911965242eebfed7e203a4c76765b334fbca9fcb`). Fixing the common coordinates to the forced 887-cycle assignment admitted a completion with all 32 FMAs and all 40 exclusive original operations absent. Native replay checked the complete memory on both header ABIs and produced the same physical tape as the forced assignment (52,861 arithmetic lanes and 842 FLOW operations). A cold run returned a lower bound of 879 without an incumbent. With the completed assignment as its hint, the same model retained 887/879. Each run consumed 2.083958 deterministic time against a requested budget of two.

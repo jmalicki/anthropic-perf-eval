@@ -39,7 +39,7 @@ The original eight-site forced tape has a matching 885-cycle floor at its emitte
 
 ## Reproduce
 
-Build the native extension at parent revision `93e3d709b23a7aa7f423f392d7a322cd56096d5a` for the original matcher and from this branch for the extended matcher. Use the same project environment for the controls and retain each arm in a fresh directory.
+Build the native extension at `93e3d709b23a7aa7f423f392d7a322cd56096d5a` for the original matcher and at `11bf99a6bf3d2422c492b8eca10b341ed69b8f47` for the archived extended-matcher receipts. Use the same project environment for the controls and retain each arm in a fresh directory.
 
 ```sh
 study=docs/research/ordinary-parallel-mux
