@@ -63,7 +63,8 @@ layout. It compares two executable schedules for the same layout and
 keeps the original on a tie or a failed scratch allocation. The native
 rule authenticates the stored memory contract and checks for a live bias.
 It discovers sites by expression and producer relationships before
-computing dependencies. A ten-round independent control has no qualifying
+computing dependencies, after checking existing memory bounds and
+constant materializations. A ten-round independent control has no qualifying
 live bias, so the rule retains the exact 673-cycle tape.
 
 ## Reproduction
@@ -71,12 +72,12 @@ live bias, so the rule retains the exact 673-cycle tape.
 Run the ordinary layout command from the parent study with
 `--auto-packet-band`. The native cover trials and selected option appear
 under `run_options.auto_packet_address_cover` in the emitted SSA JSON.
-With [the physical scratch retiming change](https://github.com/jmalicki/anthropic-perf-eval/pull/912)
-at `1743e7ad613b3f9c11c642a6ccdc772d1eb4a91a`, add
-`--physical-scratch-retime`. A fresh run of that public entry selects 936
-over the other packet layouts, selects the mixed witness at 932 over the
-original cover, then issues the same 929-cycle instruction tape reported
-here.
+With the physical scratch retiming change at
+`1743e7ad613b3f9c11c642a6ccdc772d1eb4a91a`, add
+`--physical-scratch-retime`. The public entry selects the 936-cycle packet
+layout, selects the mixed witness at 932 over the original cover, then
+emits the 929-cycle instruction tape reported here.
+[Physical scratch retiming #912](https://github.com/jmalicki/anthropic-perf-eval/pull/912)
 
 For a direct original-versus-mixed comparison, the build driver fixes the layout selected by the original automatic band
 portfolio, so the alternatives compare the same storage. The discovery
@@ -111,6 +112,9 @@ The independent refusal is reproducible with the same build driver and a
 shorter canonical traversal.
 
 ```sh
-sh "$study/build.sh" "$OUT/short" --rounds 10 --shallow-packet-groups 32 \
-  --packet-address-reuse-prefix 0 0 0 0 0 32 0 0 32 0 --transform packet-address-mixed
+set -- --rounds 10 --shallow-packet-groups 32 \
+  --packet-address-reuse-prefix 0 0 0 0 0 32 0 0 32 0
+sh "$study/build.sh" "$OUT/short-original" "$@"
+sh "$study/build.sh" "$OUT/short-mixed" "$@" --transform packet-address-mixed
+cmp "$OUT/short-original/kernel.json" "$OUT/short-mixed/kernel.json"
 ```
