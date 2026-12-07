@@ -1,4 +1,4 @@
-"""Exercise stripped provenance and protected padding against the real split arm."""
+"""Exercise forged provenance and protected padding against the real split arm."""
 
 import argparse
 from collections import defaultdict
@@ -13,7 +13,7 @@ from upstream.tests import frozen_problem
 
 from consumer import WIDTH
 from pure_replay import MUTABLE_TREE_WORDS
-from stage_check import verify_stage
+from stage_check import checked_source_audit, verify_stage
 
 
 def must_refuse(source, tape, proof, links, reason):
@@ -74,9 +74,26 @@ def protected_padding(tape, proof):
     return corrupt, proof
 
 
-def check(source, links, tape, proof):
+def forged_role_audit(audit):
+    forged = deepcopy(audit)
+    d3 = next(link for link in forged[1] if link[2] == "d3")
+    d5 = next(link for link in forged[1] if link[2] == "d5")
+    d3[2], d5[2] = d5[2], d3[2]
+    return forged
+
+
+def check(source, audit, tape, proof):
     if instruction_digest(source) != proof["source_sha256"] or instruction_digest(tape) != proof["tape_sha256"]:
         raise ValueError("negative controls need their genuine split source and stage tape")
+    links, audit_sha256 = checked_source_audit(source, audit)
+    try:
+        checked_source_audit(source, forged_role_audit(audit))
+    except ValueError as error:
+        if str(error) != "tagged source audit differs from the pinned provenance":
+            raise
+    else:
+        raise ValueError("stage verifier accepted swapped D3/D5 roles on the genuine source")
+
     stripped = {**proof, "stage_captures": None, "stages": []}
     must_refuse(source, tape, stripped, links, "stage provenance is missing")
     partial = deepcopy(proof)
@@ -100,7 +117,12 @@ def check(source, links, tape, proof):
         if memory[word] == machine.mem[word]:
             raise ValueError(f"negative does not change the protected word on {abi.__name__}")
         changes.append({"abi": abi.__name__, "word": word, "before": memory[word], "after": machine.mem[word]})
-    return {"stage_manifest_negatives": 3, "protected_padding": changes}
+    return {
+        "audit_sha256": audit_sha256,
+        "swapped_d3_d5_roles": "tagged source audit differs from the pinned provenance",
+        "stage_manifest_negatives": 3,
+        "protected_padding": changes,
+    }
 
 
 def main():
@@ -115,7 +137,7 @@ def main():
     source, audit, tape, proof = (
         json.loads(path.read_bytes()) for path in (args.source, args.audit, args.tape, args.proof)
     )
-    print(json.dumps(check(source, audit[1], tape, proof)))
+    print(json.dumps(check(source, audit, tape, proof)))
 
 
 if __name__ == "__main__":

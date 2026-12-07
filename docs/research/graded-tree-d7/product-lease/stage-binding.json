@@ -1,5 +1,6 @@
 {
   "source_sha256": "52d69679aa1f8a8880f5a3314e2653810ba214aa5b16ecfc29ad46617d9cd732",
+  "audit_sha256": "58c1393ff35b96c0cd379e363dee607685972a6faee5998bd791cde5cf655870",
   "arms": {
     "copy": {
       "tape_sha256": "89a5e01fc9da8df1eaf2affdb603052d5c59e2b3de1a793b3fef2b4326070796",
@@ -388,5 +389,19 @@
         }
       }
     }
+  },
+  "audit_binding": {
+    "fresh_tagged_source_and_audit_match_archived_bytes": true,
+    "fresh_bundle_count": 1180,
+    "source_and_retimed_tapes_match_on_fresh_inputs": [
+      "copy",
+      "coalesce",
+      "split",
+      "zero"
+    ],
+    "reformatted_audit_replays_legacy_817_proof": true,
+    "swapped_d3_d5_roles_with_matching_forged_manifest": "tagged source audit differs from the pinned provenance",
+    "genuine_audit_wrong_manifest_digest": "tagged source audit differs from the recorded provenance",
+    "negative_cli_proof_files_written": 0
   }
 }

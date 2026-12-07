@@ -3,6 +3,7 @@
 from collections import Counter, defaultdict
 
 import problem
+from scripts.research.constant_issue_repair import instruction_digest
 from scripts.research.frame_provenance import bundle_effect, commit, constant
 from scripts.research.product_record_layout import Layout, measure
 from study import initial_memory
@@ -10,6 +11,21 @@ from versions import VersionProgram
 
 from consumer import WIDTH, old_row, p7_offset, payload_sources
 from pure_replay import MUTABLE_TREE_WORDS
+
+
+TAGGED_SOURCE_SHA256 = "52d69679aa1f8a8880f5a3314e2653810ba214aa5b16ecfc29ad46617d9cd732"
+TAGGED_AUDIT_SHA256 = "58c1393ff35b96c0cd379e363dee607685972a6faee5998bd791cde5cf655870"
+
+
+def checked_source_audit(source, audit):
+    # The audited roles and the stock tape are part of the producer's fixed study input.
+    # Hash parsed JSON to allow whitespace changes while preserving physical slot order.
+    if instruction_digest(source) != TAGGED_SOURCE_SHA256:
+        raise ValueError("tagged source tape differs from the pinned provenance")
+    audit_sha256 = instruction_digest(audit)
+    if audit_sha256 != TAGGED_AUDIT_SHA256:
+        raise ValueError("tagged source audit differs from the pinned provenance")
+    return audit[1], audit_sha256
 
 
 def snapshots(source, requested, header):

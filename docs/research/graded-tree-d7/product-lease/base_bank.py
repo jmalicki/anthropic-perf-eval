@@ -13,7 +13,7 @@ from scripts.research.product_record_layout import measure, search
 
 from consumer import WIDTH, Consumer, compact, field, old_row, p7_offset, payload_sources, replay
 from stage_calendar import assign_ordered, split_plans
-from stage_check import verify_stage
+from stage_check import checked_source_audit, verify_stage
 from study import assign, initial_memory, profile
 from versions import VersionProgram
 
@@ -373,12 +373,16 @@ def main():
     parser.add_argument("--stage-binding", choices=("copy", "coalesce", "split", "zero"), default="copy")
     args = parser.parse_args()
     source = json.loads(args.source.read_bytes())
-    _, links = json.loads(args.audit.read_bytes())
+    links, audit_sha256 = checked_source_audit(source, json.loads(args.audit.read_bytes()))
     if args.check_slot_map:
         tape = json.loads(args.output.read_bytes())
         proof = json.loads(args.provenance.read_bytes())
         if instruction_digest(source) != proof["source_sha256"]:
             raise ValueError("source tape differs from the recorded provenance")
+        # Legacy manifests predate the field, but the input audit was independently checked above.
+        if proof.get("audit_sha256", audit_sha256) != audit_sha256:
+            raise ValueError("tagged source audit differs from the recorded provenance")
+        proof["audit_sha256"] = audit_sha256
         if args.bank_source is None:
             parser.error("--check-slot-map requires --bank-source")
         original = json.loads(args.bank_source.read_bytes())
@@ -417,6 +421,7 @@ def main():
     positions = {key: remap[ref] for key, ref in positions.items()}
     proof = {
         "source_sha256": instruction_digest(source),
+        "audit_sha256": audit_sha256,
         "tape_sha256": instruction_digest(tape),
         "layout": asdict(layout),
         "stage_ready": len(packs),

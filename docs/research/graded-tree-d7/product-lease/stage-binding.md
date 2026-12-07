@@ -15,7 +15,7 @@ Splitting that conflicting pack removes the relative scratch ties between its tw
 
 All four source allocations peak at 1,035 live scratch words. Retiming uses the same deterministic first-use list scheduler and physical scratch reallocator for all arms. The split removes 128 scalar copies at the same measured makespan. The alternate layout takes three more retimed cycles and five more STORE issues than the 20-store coalesced arm. The stage-binding search evaluates enumerated layouts and the supported store-calendar policies and capture budgets.
 
-All four arms verify the complete record manifest against the source layout, source payload versions and audited D3/D5 readers. The checker verifies 152 supplied data and pointer words and 45,056 possible demanded field reads on each ABI. It tracks the reaching STORE and lane for each addressed word and traces demand backwards through RAM and scratch. This includes physical overreads that a later VSTORE forwards into unused D7 padding. It treats header, protected Tree tail and Values stores as observers and checks the final header and protected Tree frame symbolically on both ABIs. A retimed proof is regenerated after the original stage tape and full slot map are authenticated. The copy-count metadata does not control verification. The three coalesced tapes pass both ABI replays for four seeds each before and after retiming. Their retimed tapes pass all nine vendored tests. [Issue and proof receipts](stage-binding.json)
+All four arms verify the complete record manifest against the source layout, source payload versions and audited D3/D5 readers. The checker verifies 152 supplied data and pointer words and 45,056 possible demanded field reads on each ABI. It tracks the reaching STORE and lane for each addressed word and traces demand backwards through RAM and scratch. This includes physical overreads that a later VSTORE forwards into unused D7 padding. It treats header, protected Tree tail and Values stores as observers and checks the final header and protected Tree frame symbolically on both ABIs. The checker pins both the tagged source tape and its producer audit, including the reader roles. It hashes parsed JSON in producer order so whitespace can vary. New proofs record both digests. Retimed replay of a legacy proof still requires the pinned audit, the original stage tape, and a full slot map. The copy-count metadata does not control verification. The three coalesced tapes pass both ABI replays for four seeds each before and after retiming. Their retimed tapes pass all nine vendored tests. [Issue and proof receipts](stage-binding.json)
 
 ## Compose with literal port selection
 
@@ -23,7 +23,7 @@ A separate pass can emit a LOAD for an immediate addition whose result is the sa
 
 ## Reproduce
 
-Use the unstripped tagged source and its audit specified in the [two-bank study](base-bank.md). Run the builder, retimer, literal conversion and checks from this checkout with the project Python on PATH. Use an absolute output directory and fresh filenames.
+Generate the 1,180-bundle tagged source and its audit with the [tagged producer](../signed-parent.md). Keep its `--strip-unused` flag, which removes dead pure issues while retaining the bundle positions used by the audit. Run the builder, retimer, literal conversion and checks from this checkout with the project Python on PATH. Use an absolute output directory and fresh filenames.
 
 ```sh
 study="$PWD/docs/research/graded-tree-d7"
@@ -40,7 +40,7 @@ for arm in copy coalesce split zero; do
 done
 ```
 
-Run the negative control on the verified split source. It strips or corrupts stage records and forwards one D3 padding lane to the protected Tree boundary. The stage verifier rejects these changes. Both simulators independently confirm the protected-word change.
+Run the negative control on the verified split source. It swaps two real D3/D5 reader labels while keeping the source tape, slot references and role counts unchanged. It also strips or corrupts stage records and forwards one D3 padding lane to the protected Tree boundary. The verifier rejects each change. Both simulators independently confirm the protected-word change.
 
 ```sh
 PYTHONPATH=. python "$study/product-lease/stage_negative.py" "$out/source.json" "$out/audit.json" \
