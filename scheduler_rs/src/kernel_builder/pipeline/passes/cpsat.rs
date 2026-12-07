@@ -87,6 +87,10 @@ impl Pass for CpSatSchedulePass {
 
         let enable_cse = cpsat_pipeline_config.enable_cse_groups;
         let mut cse_groups = if enable_cse { build_cse_groups(&ctx.ops) } else { vec![] };
+        if ctx.subprogram.is_none() && ctx.ops.iter().any(|op| op.parallel_mux_choice) {
+            let reserved = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+            crate::kernel_builder::transform::collected_field_select::offer_groups(ctx, reserved);
+        }
         if ctx.subprogram.is_none() && cse_groups.is_empty() {
             crate::kernel_builder::transform::rematerialize::offer(
                 &ctx.ops,
@@ -101,6 +105,24 @@ impl Pass for CpSatSchedulePass {
             let count = crate::kernel_builder::transform::loaded_address_field::offer_loaded_address_field(ctx)?;
             ctx.transform_sites.push(("loaded-address-field-choice".into(), count));
         }
+        if let Some(ordinal) = cpsat_config.tuning.packed_xor_choice {
+            if ctx.subprogram.is_none() {
+                crate::kernel_builder::transform::packed_xor_choice::offer(
+                    ctx,
+                    ordinal,
+                    &mut cse_groups,
+                    cpsat_config.select_choice_mode,
+                )?;
+                ctx.transform_sites.push(("packed-xor-choice".into(), 1));
+            }
+        }
+        if let Some(ordinal) = cpsat_config.tuning.packet_payload_choice {
+            if ctx.subprogram.is_none() {
+                let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+                crate::kernel_builder::transform::packet_payload_choice::offer(ctx, ordinal, first_vreg)?;
+                ctx.transform_sites.push(("packet-payload-choice".into(), 1));
+            }
+        }
         if cpsat_config.tuning.unit_fma_choice && ctx.subprogram.is_none() {
             let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
             let count = crate::kernel_builder::transform::unit_fma::offer_unit_fma(ctx, first_vreg)?;
@@ -113,6 +135,18 @@ impl Pass for CpSatSchedulePass {
         if cpsat_config.tuning.supplied_affine_select && ctx.subprogram.is_none() {
             let count = crate::kernel_builder::transform::supplied_affine_select::offer(ctx, &cse_groups, shift_hints)?;
             ctx.transform_sites.push(("supplied-affine-select".into(), count));
+        }
+        if cpsat_config.tuning.cursor_mask_choice && ctx.subprogram.is_none() {
+            let count = crate::kernel_builder::transform::supplied_affine_select::offer_cursor_masks(
+                ctx,
+                &cse_groups,
+                shift_hints,
+            )?;
+            ctx.transform_sites.push(("cursor-mask-choice".into(), count));
+        }
+        if cpsat_config.tuning.compact_child_staging && ctx.subprogram.is_none() && cse_groups.is_empty() {
+            let count = crate::kernel_builder::transform::child_staging::offer(ctx);
+            ctx.transform_sites.push(("compact-child-staging-choice".into(), count));
         }
         if cpsat_config.tuning.resident_scalar_const
             && ctx.subprogram.is_none()
@@ -207,18 +241,16 @@ impl Pass for CpSatSchedulePass {
                 op.cycle = cpsat_result.cycle_assignments[idx];
             }
         }
-        // Alternative groups: splice in the chosen implementations.
-        crate::cpsat_scheduler::alt_groups::apply_resolution(
+        // Resolve the choice families against the same expanded operation list.
+        crate::cpsat_scheduler::vector_const_choice::apply_solver_result(
             &mut ctx.ops,
             &mut ctx.vreg_def,
             &ctx.alt_groups,
-            Some(&ctx.vector_group_lanes),
-            &cpsat_result.cycle_assignments,
-            cpsat_result.alt_resolution.as_ref(),
-            &mut cpsat_result.schedule_constraints,
+            &ctx.vector_group_lanes,
+            ctx.zero_vreg,
             &mut cse_groups,
+            &mut cpsat_result,
         )?;
-
         // The offers describe pre-resolution operation IDs. A later pass
         // must discover its alternatives against the resolved SSA.
         if cpsat_result.alt_resolution.is_some() {
@@ -250,12 +282,13 @@ impl Pass for CpSatSchedulePass {
         };
 
         // Capture CP-SAT-specific extra results
-        // Indexed like `ctx.ops` (the resolved program when groups were offered)
-        let ssa_cycle_assignments: Vec<i32> = if cpsat_result.alt_resolution.is_some() {
-            ctx.ops.iter().map(|op| op.cycle).collect()
-        } else {
-            cpsat_result.cycle_assignments.clone()
-        };
+        // Reindex cycles when a choice changed the program's operation list.
+        let ssa_cycle_assignments: Vec<i32> =
+            if cpsat_result.alt_resolution.is_some() || !cpsat_result.vector_const_resolution.absent_roots.is_empty() {
+                ctx.ops.iter().map(|op| op.cycle).collect()
+            } else {
+                cpsat_result.cycle_assignments.clone()
+            };
         let ssa_ops_bulk_move: Vec<(usize, Vec<usize>)> = ctx
             .ops
             .iter()

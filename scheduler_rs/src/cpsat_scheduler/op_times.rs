@@ -204,6 +204,9 @@ pub(crate) struct OpKinds<'a> {
     /// (vbroadcast index, scalar producer index, shiftable consumers)
     pub(crate) eliminable_vbs: &'a [(usize, usize, Vec<usize>)],
     pub(crate) const_choice_ops: &'a [usize],
+    /// ConstChoices that get one literal per encoding even with only Load and AddImm: the
+    /// roots that may be absent (their literals then sum to a presence literal)
+    pub(crate) const_choice_n_way: &'a std::collections::BTreeMap<usize, Vec<usize>>,
     pub(crate) const_choice_mode: ConstChoiceMode,
     pub(crate) select_choice_ops: &'a [usize],
     pub(crate) select_choice_mode: SelectChoiceMode,
@@ -277,10 +280,10 @@ pub(crate) fn create_op_variables(
         for &idx in kinds.const_choice_ops {
             let alternatives = ops[idx].const_alternatives.as_deref();
             let has_alu_options = alternatives.map(|a| a.len() > 2).unwrap_or(false);
-            let vars = if !has_alu_options {
+            let vars = if !has_alu_options && !kinds.const_choice_n_way.contains_key(&idx) {
                 ConstChoiceVars::AddImm(model.new_bool_var_with_name(format!("const_choice_{}", idx)))
             } else {
-                let n = alternatives.unwrap().len();
+                let n = alternatives.map_or(2, |a| a.len().max(2));
                 ConstChoiceVars::Encoding(
                     (0..n)
                         .map(|i| model.new_bool_var_with_name(format!("const_choice_enc_{}_{}", idx, i)))

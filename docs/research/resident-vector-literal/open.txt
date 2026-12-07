@@ -1,0 +1,7 @@
+resident open fixture=cold arm=original choice=0 cycles=6 bound=6 LOAD=5 scratch=21 deterministic=0.000004831600000000001
+resident open fixture=cold arm=resident choice=1 cycles=7 bound=7 LOAD=4 scratch=20 deterministic=0.000004282800000000002
+resident open fixture=cold arm=open choice=0 cycles=6 bound=6 LOAD=5 scratch=21 deterministic=0.00006336359999999994
+resident open fixture=in-place-gather arm=original choice=0 cycles=11 bound=11 LOAD=17 scratch=21 deterministic=0.0017069307493724603
+resident open fixture=in-place-gather arm=resident choice=1 cycles=10 bound=10 LOAD=16 scratch=21 deterministic=0.000029339399999999914
+resident open fixture=in-place-gather arm=open choice=1 cycles=10 bound=10 LOAD=16 scratch=23 deterministic=0.4430479823819036
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1114 filtered out

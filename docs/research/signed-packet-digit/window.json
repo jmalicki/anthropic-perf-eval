@@ -1,0 +1,63 @@
+{
+  "source_sha256": "45445506a729bff93b1daff87ef60bf8486b81ed746c6610fb730a06d9b7d365",
+  "witness": {
+    "bound": 889,
+    "target": 888,
+    "engine": "load",
+    "first_tick": 0,
+    "last_tick": 1,
+    "capacity": 2,
+    "available_slots": 4,
+    "required_issues": 6,
+    "operations": [
+      {
+        "index": 0,
+        "head": 0,
+        "tail": 888
+      },
+      {
+        "index": 1,
+        "head": 0,
+        "tail": 887
+      },
+      {
+        "index": 7,
+        "head": 0,
+        "tail": 887
+      },
+      {
+        "index": 14,
+        "head": 0,
+        "tail": 888
+      },
+      {
+        "index": 16,
+        "head": 0,
+        "tail": 887
+      },
+      {
+        "index": 17,
+        "head": 1,
+        "tail": 887
+      }
+    ],
+    "propagation": [
+      [
+        {
+          "engine": "valu",
+          "first_tick": 56,
+          "last_tick": 770,
+          "cutoffs": [
+            {
+              "operations": [
+                1153
+              ],
+              "tick": 55,
+              "at_or_before": true
+            }
+          ]
+        }
+      ]
+    ]
+  }
+}

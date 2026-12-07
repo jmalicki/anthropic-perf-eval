@@ -251,3 +251,127 @@ def test_retirement_cli_preserves_unsupported_subprogram(tmp_path, capsys, monke
     main()
     assert json.loads(out.read_text()) == tape
     assert "subprogram scratch boundaries" in json.loads(capsys.readouterr().out)["skipped"]
+
+
+def sparse_splat(*, full_alu=False):
+    from problem import SLOT_LIMITS
+
+    broadcast = {"valu": [["vbroadcast", 16, 7]]}
+    if full_alu:
+        broadcast["alu"] = [["|", 100 + i, 7, 7] for i in range(SLOT_LIMITS["alu"])]
+    return {
+        "forest_height": 3,
+        "batch_size": 8,
+        "rounds": 1,
+        "values_only": False,
+        "instrs": [
+            {"load": [["const", 1, 6], ["const", 7, 19]]},
+            {"load": [["load", 2, 1], ["const", 64, 1]]},
+            broadcast,
+            {"store": [["store", 2, 16]]},
+        ],
+    }
+
+
+def test_partial_splat_copies_only_the_live_lane():
+    from scripts.research.partial_splat import lower as lower_splats
+
+    tape = sparse_splat()
+    result, report = lower_splats(tape)
+    assert report["copied"] == 1
+    assert result["instrs"][2] == {"alu": [["|", 16, 7, 7]]}
+    assert all(not layout["changed"] for layout in report["proof"])
+
+
+def test_partial_splat_preserves_full_demand_and_respects_alu_capacity():
+    from scripts.research.partial_splat import lower as lower_splats
+
+    tape = sparse_splat()
+    tape["instrs"][-1] = {"store": [["vstore", 2, 16]]}
+    assert lower_splats(tape)[0] == tape
+    tape = sparse_splat(full_alu=True)
+    assert lower_splats(tape)[0] == tape
+
+
+def test_single_lane_select_reuses_source_even_when_alu_is_full():
+    from scripts.research.partial_splat import lower as lower_splats
+
+    tape = sparse_splat(full_alu=True)
+    tape["instrs"].insert(3, {"flow": [["vselect", 32, 64, 16, 80]], "load": [["const", 7, 37]]})
+    tape["instrs"][-1]["store"][0][-1] = 32
+    result, report = lower_splats(tape)
+    # Both selects read scratch at the start of their bundle, before the load.
+    assert report["retired"] == report["scalar_selects"] == 1
+    assert report["copied"] == 0
+    assert result["instrs"][2] == {"alu": tape["instrs"][2]["alu"]}
+    assert result["instrs"][3]["flow"] == [["select", 32, 64, 7, 80]]
+
+
+def test_scalar_select_cannot_reuse_a_source_overwritten_in_an_earlier_bundle():
+    from scripts.research.partial_splat import lower as lower_splats
+
+    tape = sparse_splat(full_alu=True)
+    tape["instrs"][3:3] = [{"load": [["const", 7, 37]]}, {"flow": [["vselect", 32, 64, 16, 80]]}]
+    tape["instrs"][-1]["store"][0][-1] = 32
+    assert lower_splats(tape)[0] == tape
+
+
+def test_generator_records_partial_splat_proof():
+    from types import SimpleNamespace
+
+    from generate_ssa_kernel import lower_partial_splats, physical_instruction_sha256
+
+    tape = sparse_splat()
+    args = SimpleNamespace(forest_height=3, batch_size=8, rounds=1)
+    result, receipt = lower_partial_splats(tape["instrs"], args)
+    assert receipt["copied"] == 1
+    assert receipt["parent_instruction_sha256"] == physical_instruction_sha256(tape["instrs"])
+    assert receipt["result_instruction_sha256"] == physical_instruction_sha256(result)
+
+
+def test_partial_splat_does_not_assume_scratch_live_out_is_dead(tmp_path, capsys, monkeypatch):
+    import json
+    import sys
+
+    from scripts.research.partial_splat import lower as lower_splats, main
+
+    tape = sparse_splat() | {"subprogram": {"live_outs": {"v17_s": 17}}}
+    with pytest.raises(ValueError, match="subprogram scratch boundaries"):
+        lower_splats(tape)
+    source = tmp_path / "input.json"
+    out = tmp_path / "output.json"
+    source.write_text(json.dumps(tape))
+    monkeypatch.setattr(sys, "argv", ["partial_splat", str(source), str(out), "--allow-unsupported"])
+    main()
+    assert json.loads(out.read_text()) == tape
+    assert "subprogram scratch boundaries" in json.loads(capsys.readouterr().out)["skipped"]
+
+
+def test_partial_splat_checks_declared_header_before_proving_lane_demand():
+    from scripts.research.partial_splat import lower as lower_splats
+    from solver.memory_contract.benchmark import perfect_tree_shape
+    from upstream.tests import frozen_problem
+
+    tape = sparse_splat()
+    tape["instrs"] = [
+        {"load": [["const", 1, 14], ["const", 2, 15]]},
+        {"load": [["const", 7, 19], ["const", 9, 1]]},
+        {"valu": [["vbroadcast", 16, 7]], "load": [["load", 3, 9]]},
+        {"store": [["store", 1, 16], ["store", 2, 17]]},
+        {"store": [["store", 3, 24]]},
+    ]
+    expected = perfect_tree_shape(3, 8, 1)
+    compatible = {"preconditions": {"header-matches-shape": expected}}
+    assumed, _ = lower_splats(tape | {"run_options": expected | {"memory_contract": compatible}})
+    assert assumed["instrs"][2]["alu"] == [["|", 16, 7, 7]]
+    actual_shape = perfect_tree_shape(4, 8, 1)
+    tree = frozen_problem.Tree(4, [0] * 31)
+    inp = frozen_problem.Input([0] * 8, [0] * 8, 1)
+    memory = frozen_problem.build_mem_image(tree, inp)
+    for code, expected in [(tape["instrs"], 19), (assumed["instrs"], 0)]:
+        machine = frozen_problem.Machine(memory.copy(), code, frozen_problem.DebugInfo({}))
+        machine.run()
+        assert machine.mem[15] == expected
+    contract = {"preconditions": {"header-matches-shape": actual_shape}}
+    with pytest.raises(ValueError, match="conflicts with benchmark header"):
+        lower_splats(tape | {"run_options": {"memory_contract": contract}})
