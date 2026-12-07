@@ -1,0 +1,60 @@
+{
+  "model_sha256": "1510c4d7bf45d7d92a5febff5c8986cf3e16bc546c55e6083847b52386300a6b",
+  "budget": 2.0,
+  "rows": [
+    {
+      "mux": 0,
+      "bank": 0,
+      "status": "FEASIBLE",
+      "bound": 37.0,
+      "deterministic_time": 2.000393797966639,
+      "cycles": 45.0,
+      "checked_coordinates": 799
+    },
+    {
+      "mux": 0,
+      "bank": 1,
+      "status": "OPTIMAL",
+      "bound": 47.0,
+      "deterministic_time": 0.5181890442011416,
+      "cycles": 47.0,
+      "checked_coordinates": 799
+    },
+    {
+      "mux": 0,
+      "bank": 2,
+      "status": "OPTIMAL",
+      "bound": 36.0,
+      "deterministic_time": 0.5883750504542822,
+      "cycles": 36.0,
+      "checked_coordinates": 799
+    },
+    {
+      "mux": 1,
+      "bank": 0,
+      "status": "FEASIBLE",
+      "bound": 37.0,
+      "deterministic_time": 2.000074541528802,
+      "cycles": 45.0,
+      "checked_coordinates": 799
+    },
+    {
+      "mux": 1,
+      "bank": 1,
+      "status": "OPTIMAL",
+      "bound": 47.0,
+      "deterministic_time": 0.6242731406909765,
+      "cycles": 47.0,
+      "checked_coordinates": 799
+    },
+    {
+      "mux": 1,
+      "bank": 2,
+      "status": "OPTIMAL",
+      "bound": 36.0,
+      "deterministic_time": 0.49519872211738875,
+      "cycles": 36.0,
+      "checked_coordinates": 799
+    }
+  ]
+}

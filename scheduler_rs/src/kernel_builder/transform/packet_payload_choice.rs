@@ -8,7 +8,7 @@ use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
 use crate::kernel_builder::memory_deps::surviving_bank_edges;
 use crate::kernel_builder::pipeline::PipelineContext;
 use crate::types::{Engine, MemLocation, MemOffset, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 fn check_routing(
     graph: &SsaGraph,
@@ -193,10 +193,81 @@ fn check_totality(ctx: &PipelineContext, discard: usize) -> Result<(), String> {
     memory.check_restored_banks(&analysis, reload, backing, &checked_routes).map_err(|rejection| rejection.0)
 }
 
-pub(crate) fn offer(ctx: &mut PipelineContext, ordinal: usize, reserved: u32) -> Result<(), String> {
-    if !ctx.alt_groups.is_empty() {
-        return Err("packet payload choices require independent whole-kernel operations".into());
+// These two providers have already proved the equivalence of each arm
+// separately. Compose them only if changing either group cannot change the
+// other's input or ordering cone. Common mandatory producers are allowed.
+fn check_independent_muxes(ctx: &PipelineContext, bank: &[usize]) -> Result<(), String> {
+    if ctx.alt_groups.is_empty() {
+        return Ok(());
     }
+    let conflict = "packet payload choices require disjoint parallel mux alternatives";
+    let by_id: HashMap<_, _> = ctx.ops.iter().enumerate().map(|(i, op)| (op.id, i)).collect();
+    let graph = SsaGraph::new(&ctx.ops, &ctx.vector_group_lanes);
+    let closure = |roots: Vec<usize>| {
+        let mut pending: VecDeque<_> = roots.into_iter().map(|id| (id, None)).collect();
+        let mut visited = HashMap::new();
+        while let Some((id, consumer)) = pending.pop_front() {
+            if visited.contains_key(&id) {
+                continue;
+            }
+            visited.insert(id, consumer);
+            let i = *by_id.get(&id).ok_or(conflict)?;
+            let op = &ctx.ops[i];
+            pending.extend(
+                graph
+                    .producers(i)
+                    .into_iter()
+                    .map(|src| ctx.ops[src].id)
+                    .chain(op.dep_ids.iter().copied())
+                    .chain(op.fma_only_deps.iter().copied())
+                    .chain(op.vselect_only_deps.iter().copied())
+                    .chain(op.mem_deps.iter().map(|&(src, _)| src))
+                    .map(|src| (src, Some(id))),
+            );
+        }
+        Ok::<_, &str>(visited)
+    };
+    let bank_cone = closure(bank.to_vec())?;
+    let bank_ids: HashSet<_> = bank.iter().copied().collect();
+    for group in &ctx.alt_groups {
+        let [inline] = group.inline_ops.as_slice() else { return Err(conflict.into()) };
+        let [keep, replace] = group.implementations.as_slice() else { return Err(conflict.into()) };
+        let [fma] = replace.ops.as_slice() else { return Err(conflict.into()) };
+        let op = &ctx.ops[*by_id.get(inline).ok_or(conflict)?];
+        if !op.parallel_mux_choice
+            || (op.engine, op.opcode) != (Engine::Flow, Opcode::Vselect)
+            || op.produces_constant.is_some()
+            || fma.produces_constant.is_some()
+            || group.outputs.as_slice() != op.dest.as_slice()
+            || keep.outputs != group.outputs
+            || !keep.ops.is_empty()
+            || !group.address_bindings.is_empty()
+            || fma.engine != Engine::Valu
+            || fma.opcode != Opcode::MultiplyAdd
+            || replace.outputs.as_slice() != fma.dest.as_slice()
+        {
+            return Err(conflict.into());
+        }
+        if bank_cone.contains_key(inline) {
+            let mut path = vec![format!("{inline}/{}", op.opcode.as_str())];
+            let mut next = bank_cone[inline];
+            while let Some(id) = next {
+                path.push(format!("{id}/{}", ctx.ops[by_id[&id]].opcode.as_str()));
+                next = bank_cone[&id];
+            }
+            return Err(format!("{conflict}: packet bank depends on mux {inline} ({})", path.join(" -> ")));
+        }
+        let mut mux_inputs = vec![*inline];
+        mux_inputs.extend(&fma.dep_ids);
+        mux_inputs.extend(fma.mem_deps.iter().map(|&(src, _)| src));
+        if closure(mux_inputs)?.keys().any(|id| bank_ids.contains(id)) {
+            return Err(format!("{conflict}: mux {inline} depends on packet bank"));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn offer(ctx: &mut PipelineContext, ordinal: usize, reserved: u32) -> Result<(), String> {
     let index = ctx
         .ops
         .iter()
@@ -226,8 +297,9 @@ pub(crate) fn offer(ctx: &mut PipelineContext, ordinal: usize, reserved: u32) ->
     }
     let zero = ctx.zero_vreg.ok_or("missing packet copy zero")?;
     let fields = bank_fields(stores)?;
-    check_totality(ctx, index)?;
     let inline_ops: Vec<_> = stores.iter().map(|op| op.id).chain([load.id]).collect();
+    check_independent_muxes(ctx, &inline_ops)?;
+    check_totality(ctx, index)?;
     let mut next = ctx.vreg_count.max(reserved);
     let mut fresh = |vector: bool| {
         let id = next;
@@ -251,7 +323,14 @@ pub(crate) fn offer(ctx: &mut PipelineContext, ordinal: usize, reserved: u32) ->
         ctx.vector_group_lanes.insert(p, lanes.clone());
         lanes
     };
-    let mut operation = ctx.ops.iter().map(|op| op.id).max().unwrap() + 1;
+    let mut operation = ctx
+        .ops
+        .iter()
+        .chain(ctx.alt_groups.iter().flat_map(|group| group.implementations.iter().flat_map(|arm| &arm.ops)))
+        .map(|op| op.id)
+        .max()
+        .unwrap()
+        + 1;
     let mut implementations = vec![AltImpl { name: "scalar bank".into(), ops: vec![], outputs: vec![output] }];
     let defs: HashMap<_, _> = ctx.ops.iter().filter_map(|op| Some((op.dest?, op.id))).collect();
     for copy in [false, true] {

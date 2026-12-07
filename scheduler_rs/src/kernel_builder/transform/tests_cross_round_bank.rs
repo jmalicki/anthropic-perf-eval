@@ -80,6 +80,11 @@ fn fixture() -> PipelineContext {
 }
 
 fn fixture_with_spread(rows: usize) -> PipelineContext {
+    fixture_with_mux(rows, None)
+}
+
+fn fixture_with_mux(rows: usize, mux_reads_bank: Option<bool>) -> PipelineContext {
+    assert!(rows == 0 || mux_reads_bank.is_none());
     let mut e = SsaEmitContext::new();
     e.reserve_zero_vreg();
     let tree = header(&mut e, 4);
@@ -102,6 +107,7 @@ fn fixture_with_spread(rows: usize) -> PipelineContext {
     let lanes = (0..VLEN).map(|lane| e.emit_add_imm(tree, 228 - 4 * lane as i64)).collect();
     let descriptor = vector(&mut e, lanes);
     let out = e.emit_add_imm(values, 8);
+    let mux_out = mux_reads_bank.map(|_| e.emit_add_imm(values, 16));
     let record_addresses: Vec<_> = (0..VLEN)
         .map(|lane| {
             let offset = 32 + 8 * lane as i64;
@@ -117,6 +123,8 @@ fn fixture_with_spread(rows: usize) -> PipelineContext {
             e.decompose_vector(vec)
         })
         .collect();
+    let early_vector = early;
+    let late_vector = late;
     let early = e.decompose_vector(early);
     let late = e.decompose_vector(late);
     let selected = (0..VLEN)
@@ -159,6 +167,19 @@ fn fixture_with_spread(rows: usize) -> PipelineContext {
         e.set_next_mem_loc(MemLocation::block(MemRegion::Values, offset, VLEN as u32));
         e.emit_vstore(addr, data);
     }
+    if let Some((reads_bank, address)) = mux_reads_bank.zip(mux_out) {
+        let p = if reads_bank { suffix } else { early_vector };
+        let q = late_vector;
+        let [a, b, c, d] = [31, 29, 27, 25].map(|word| {
+            let scalar = e.emit_const_choice(word);
+            e.emit_vbroadcast(scalar)
+        });
+        let low = e.emit_vselect(q, b, a);
+        let high = e.emit_vselect(q, d, c);
+        let chosen = e.emit_vselect(p, high, low);
+        e.set_next_mem_loc(MemLocation::block(MemRegion::Values, 16, VLEN as u32));
+        e.emit_vstore(address, chosen);
+    }
     let mut ctx = context(e);
     ctx.config.compiler.transform_n_nodes = Some(448);
     ctx.config.compiler.transform_batch_size = Some(32 + rows * VLEN);
@@ -185,6 +206,10 @@ fn replay(ctx: &PipelineContext) {
 }
 
 fn replay_spread(ctx: &PipelineContext, rows: usize) {
+    replay_with_mux(ctx, rows, None);
+}
+
+fn replay_with_mux(ctx: &PipelineContext, rows: usize, mux_reads_bank: Option<bool>) {
     let lowered = ctx.lowered_ops.as_ref().unwrap();
     for tree in [7, 8] {
         let indices = tree + 448;
@@ -213,6 +238,12 @@ fn replay_spread(ctx: &PipelineContext, rows: usize) {
                 let node = memory[addr];
                 expected[values + item] = node;
                 expected[values + 8 + item] = memory[2 * tree + 528 + (node & 1) as usize - addr];
+                if let Some(reads_bank) = mux_reads_bank {
+                    let seed = memory[values + item];
+                    let p = (if reads_bank { node } else { seed }) & 1;
+                    let q = memory[tree + item] & 1;
+                    expected[values + 16 + item] = 31 - 4 * p - 2 * q;
+                }
             }
             for row in 0..rows {
                 for lane in 0..VLEN {
@@ -638,4 +669,102 @@ fn packet_payload_offer_preserves_independently_observed_reload() {
     let reason = super::packet_payload_choice::offer(&mut ctx, 0, 0).unwrap_err();
     assert!(reason.contains("independent observation"), "{reason}");
     assert!(ctx.alt_groups.is_empty());
+}
+
+#[cfg(feature = "cpsat")]
+#[test]
+fn packet_payload_and_parallel_mux_require_disjoint_dependencies() {
+    use crate::kernel_builder::config::TransformKind;
+
+    for overlap in [None, Some("mux reads bank"), Some("bank ordered after mux")] {
+        let mut ctx = fixture_with_mux(0, Some(overlap == Some("mux reads bank")));
+        ctx.config.compiler.transforms = vec![TransformKind::PacketGrandchildBank, TransformKind::ParallelMuxDelta];
+        ctx.run_unplaced_pipeline(true).unwrap();
+        super::collected_field_select::offer_groups(&mut ctx, 0);
+        assert_eq!(ctx.alt_groups.len(), 1);
+        if overlap == Some("bank ordered after mux") {
+            let reload = ctx.ops.iter().position(|op| op.packet_bank_predicates.is_some()).unwrap();
+            ctx.ops[reload - 4 * VLEN].dep_ids.insert(ctx.alt_groups[0].inline_ops[0]);
+        }
+        let result = super::packet_payload_choice::offer(&mut ctx, 0, 0);
+        if let Some(overlap) = overlap {
+            let reason = if overlap == "mux reads bank" { "depends on packet bank" } else { "bank depends on mux" };
+            assert!(result.unwrap_err().contains(reason));
+            assert_eq!(ctx.alt_groups.len(), 1);
+        } else {
+            result.unwrap();
+            assert_eq!(ctx.alt_groups.iter().map(|group| group.implementations.len()).collect::<Vec<_>>(), [2, 3]);
+            use crate::cpsat_scheduler::alt_groups::{Expansion, Optional};
+            let expansion = Expansion::build(
+                &ctx.ops,
+                &ctx.alt_groups,
+                &|op| op.engine == Engine::Store || op.trace_id.is_some(),
+                Some(&ctx.vector_group_lanes),
+            )
+            .unwrap();
+            let mux_id = ctx.alt_groups[0].inline_ops[0];
+            let mux = ctx.ops.iter().find(|op| op.id == mux_id).unwrap();
+            let upper = mux.srcs[1].as_vreg();
+            let upper_index = expansion.ops.iter().position(|op| op.dest == upper).unwrap();
+            assert!(matches!(expansion.optional[upper_index], Some(Optional::Producer { .. })));
+            let mut ids = std::collections::HashSet::new();
+            for op in ctx
+                .ops
+                .iter()
+                .chain(ctx.alt_groups.iter().flat_map(|group| group.implementations.iter().flat_map(|arm| &arm.ops)))
+            {
+                assert!(ids.insert(op.id), "duplicate alternative op ID {}", op.id);
+            }
+        }
+    }
+}
+
+#[cfg(feature = "cpsat")]
+#[test]
+#[ignore = "matched deterministic compiler comparison"]
+fn matched_disjoint_payload_and_mux() {
+    use crate::cpsat_scheduler::{ConstChoiceMode, CpsatObjective, MakespanRows};
+    use crate::kernel_builder::config::TransformKind;
+    use crate::kernel_builder::pipeline::CpSatPipelineConfig;
+
+    // Export all three native models in a normal run. Assignment replays
+    // target the last one, the common open model with both choice groups.
+    let replay_open = std::env::var_os("CPSAT_REPLAY_DIR").is_some();
+    for arm in ["original", "forced", "open"].into_iter().filter(|&arm| !replay_open || arm == "open") {
+        let mut ctx = fixture_with_mux(0, Some(false));
+        ctx.config.compiler.transforms = vec![TransformKind::PacketGrandchildBank];
+        match arm {
+            "forced" => {
+                ctx.config.compiler.transforms.push(TransformKind::ParallelMuxFma);
+                ctx.config.compiler.packet_bank_register_select_groups = vec![0];
+            }
+            "open" => ctx.config.compiler.transforms.push(TransformKind::ParallelMuxDelta),
+            _ => (),
+        }
+        let mut config = CpSatPipelineConfig {
+            deterministic_time_limit: Some(2.0),
+            force_zero_gap: true,
+            const_choice_mode: ConstChoiceMode::ForceLoad,
+            ..Default::default()
+        };
+        config.tuning.packet_payload_choice = (arm == "open").then_some(0);
+        config.tuning.workers = 1;
+        config.tuning.random_seed = Some(0);
+        config.tuning.objective = CpsatObjective::Makespan;
+        config.tuning.makespan_rows = MakespanRows::Floor;
+        config.tuning.greedy_alap_slack = None;
+        ctx.config.cpsat = Some(config);
+        ctx.run_cpsat_pipeline(true).unwrap();
+        replay_with_mux(&ctx, 0, Some(false));
+        let extra = ctx.cpsat_extra.as_ref().unwrap();
+        let (stats, status) = extra.solve.as_ref().unwrap();
+        let fma = ctx.ops.iter().filter(|op| op.opcode == Opcode::MultiplyAdd).count();
+        let bank = ctx.ops.iter().any(|op| op.packet_bank_predicates.is_some());
+        eprintln!(
+            "{arm}: {} bound={:?} {status:?} dtime={} scalar_bank={bank} fma={fma}",
+            metrics(&ctx),
+            extra.lb_cycles,
+            stats.deterministic_time
+        );
+    }
 }

@@ -388,19 +388,26 @@ impl Expansion {
             uses.sort_unstable();
             uses.dedup();
         }
-        let conditional_bank =
-            groups.iter().any(|g| g.inline_ops.iter().any(|id| out[idx_of[id]].packet_bank_predicates.is_some()));
-        // Track the demand cones of the marked mux implementations without changing
-        // producer eligibility in independent alternative families.
+        // Apply each family's producer guards to its own demand. In a
+        // bank-only model keep the original conservative rules for all groups.
+        let bank_groups: Vec<_> = groups
+            .iter()
+            .map(|group| group.inline_ops.iter().any(|id| out[idx_of[id]].packet_bank_predicates.is_some()))
+            .collect();
+        let conditional_bank = bank_groups.contains(&true);
         let mux_groups: Vec<_> = groups
             .iter()
             .map(|group| group.inline_ops.iter().any(|id| ops[id_to_idx[id]].parallel_mux_choice))
             .collect();
+        let has_mux = mux_groups.contains(&true);
+        let only_banks_and_muxes = bank_groups.iter().zip(&mux_groups).all(|(&bank, &mux)| bank || mux);
         let mut mux_demand: Vec<_> =
             optional.iter().map(|owner| matches!(owner, Some(Optional::Impl{g,..}) if mux_groups[*g])).collect();
+        let mut bank_demand: Vec<_> =
+            optional.iter().map(|owner| matches!(owner, Some(Optional::Impl{g,..}) if bank_groups[*g])).collect();
         let mut named_tags = BTreeSet::new();
         let mut memory_order = BTreeSet::new();
-        if conditional_bank || mux_groups.contains(&true) {
+        if conditional_bank || has_mux {
             // ALU encodings name suppliers by tag outside ordinary SSA operand reads.
             named_tags.extend(
                 out.iter()
@@ -408,7 +415,7 @@ impl Expansion {
                     .flat_map(|encoding| encoding.dependencies()),
             );
         }
-        if mux_groups.contains(&true) {
+        if has_mux {
             memory_order
                 .extend(out.iter().flat_map(|op| op.mem_deps.iter().flat_map(move |(source, _)| [*source, op.id])));
         }
@@ -425,6 +432,8 @@ impl Expansion {
                     continue;
                 }
                 let feeds_mux = readers[i].iter().any(|&r| mux_demand[r]);
+                let feeds_bank = readers[i].iter().any(|&r| bank_demand[r]);
+                let guard_bank = conditional_bank && (!has_mux || !only_banks_and_muxes || feeds_bank);
                 let literal = op.engine == Engine::Load
                     && matches!(op.srcs.as_slice(), [Operand::Imm(_)])
                     && op.dest.is_some_and(|v| v.is_scalar())
@@ -448,9 +457,9 @@ impl Expansion {
                     continue;
                 }
                 if op.opcode == Opcode::SelectChoice
-                    || (op.opcode == Opcode::ConstChoice && (conditional_bank || !(feeds_mux && binary)))
-                    || ((!address_bindings.is_empty() || conditional_bank) && (op.live_out || !pure))
-                    || (conditional_bank
+                    || (op.opcode == Opcode::ConstChoice && (guard_bank || !(feeds_mux && binary)))
+                    || ((!address_bindings.is_empty() || guard_bank) && (op.live_out || !pure))
+                    || (guard_bank
                         && (op.earliest_issue.is_some()
                             || op.produces_constant.is_some_and(|tag| named_tags.contains(&tag))))
                 {
@@ -468,6 +477,7 @@ impl Expansion {
                 }
                 optional[i] = Some(Optional::Producer { readers: readers[i].clone() });
                 mux_demand[i] = feeds_mux;
+                bank_demand[i] = feeds_bank;
                 changed = true;
             }
             if !changed {
