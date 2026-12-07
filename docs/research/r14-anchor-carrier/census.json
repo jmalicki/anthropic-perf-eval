@@ -1,0 +1,113 @@
+{
+  "carrier": {
+    "dual": {
+      "configured_scratch_words": 1536,
+      "group_members": [
+        1,
+        4,
+        6,
+        8,
+        10,
+        12,
+        14,
+        16,
+        18,
+        20,
+        22
+      ],
+      "groups": 11,
+      "header_cases": [
+        7,
+        8
+      ],
+      "issues": {
+        "alu": 10464,
+        "flow": 855,
+        "load": 1710,
+        "store": 501,
+        "valu": 5212
+      },
+      "physical_sha256": "a5f39ffd878d23aa4d0dab2a9947445ccc7445b7407c7eb36b6f152b1604254d",
+      "pooled_arithmetic": 52160,
+      "whole_machine_samples": 8
+    },
+    "dual16": {
+      "configured_scratch_words": 1536,
+      "group_members": [
+        1,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17
+      ],
+      "groups": 16,
+      "header_cases": [
+        7,
+        8
+      ],
+      "issues": {
+        "alu": 10464,
+        "flow": 860,
+        "load": 1715,
+        "store": 541,
+        "valu": 5207
+      },
+      "physical_sha256": "864cb9aef6c4bd13bb65d361e16e1a6c823bba0a44b027686fc81b2add8c3c0f",
+      "pooled_arithmetic": 52120,
+      "whole_machine_samples": 8
+    }
+  },
+  "carrier_archive_sha256": "b7dbbba93d0157f618070eacf72c64d2315aec10e310af02c6a502c92c2cd20c",
+  "kernel": {
+    "bundles": 883,
+    "issues": {
+      "alu": 10471,
+      "flow": 861,
+      "load": 1655,
+      "store": 95,
+      "valu": 5273
+    },
+    "pooled_arithmetic": 52655,
+    "ssa_peak_live_words": 1224
+  },
+  "kernel_sha256": "d282b6b6b705427dfad2ebf1f29a06e04421fc46de2663552d84b884ebb41213",
+  "ssa": {
+    "anchor_offsets_from_header": [
+      3,
+      9,
+      15,
+      21
+    ],
+    "common_multiplier": "v32165_v",
+    "common_multiplier_u32": 4294967293,
+    "header_lane": 5,
+    "multiplier_readers_by_round": {
+      "14": 32,
+      "3": 32,
+      "5": 24,
+      "7": 32
+    },
+    "op_count": 12027,
+    "r14_gather_fmas": 32,
+    "r7_distinct_prior_fma_bases": 32,
+    "r7_final_fmas": 32,
+    "shared_anchor_vectors": [
+      "v32029_v",
+      "v32026_v",
+      "v32023_v",
+      "v2973_v"
+    ]
+  },
+  "ssa_sha256": "84b67184f2f5983588e585be863c43c7d9969cec7283f91088943a5c341cf43b"
+}

@@ -1,0 +1,70 @@
+[
+  {
+    "explicit_flag_reads": 445,
+    "flagged_vselect_outputs_with_later_reads": 384,
+    "flags_in_late_indirect_dispatch_cone": 17,
+    "flags_in_winning_pointer_cone": 132,
+    "flags_remaining_after_all_r7_route_choices_are_free": 0,
+    "flags_remaining_after_existing_dispatch_is_free": 256,
+    "flags_remaining_after_ptr_outputs_only_are_free": {
+      "all_original_memory_effects": 256,
+      "header_and_tree": 0,
+      "indices": 5,
+      "jump_targets": 0,
+      "values": 0
+    },
+    "mask_producer": [
+      0,
+      [
+        "==",
+        865,
+        924,
+        924
+      ]
+    ],
+    "mask_words_still_live_after_free_r7_route": 8,
+    "parity_alu_issues": 256,
+    "per_flag_condition_reads": {
+      "1": 67,
+      "2": 189
+    },
+    "physical_vselect_lanes": 512,
+    "predicate_vselect_issues": 64,
+    "seed": 123,
+    "useful_parity_lanes": 256
+  },
+  {
+    "explicit_flag_reads": 445,
+    "flagged_vselect_outputs_with_later_reads": 384,
+    "flags_in_late_indirect_dispatch_cone": 16,
+    "flags_in_winning_pointer_cone": 119,
+    "flags_remaining_after_all_r7_route_choices_are_free": 0,
+    "flags_remaining_after_existing_dispatch_is_free": 256,
+    "flags_remaining_after_ptr_outputs_only_are_free": {
+      "all_original_memory_effects": 256,
+      "header_and_tree": 0,
+      "indices": 4,
+      "jump_targets": 0,
+      "values": 0
+    },
+    "mask_producer": [
+      0,
+      [
+        "==",
+        865,
+        924,
+        924
+      ]
+    ],
+    "mask_words_still_live_after_free_r7_route": 8,
+    "parity_alu_issues": 256,
+    "per_flag_condition_reads": {
+      "1": 67,
+      "2": 189
+    },
+    "physical_vselect_lanes": 512,
+    "predicate_vselect_issues": 64,
+    "seed": 9241,
+    "useful_parity_lanes": 256
+  }
+]

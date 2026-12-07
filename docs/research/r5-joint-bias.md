@@ -14,3 +14,24 @@ The following paired run used the native graded 883 plan with the same reserve o
 Both returned `FEASIBLE`, exhausted their deterministic budget and emitted the same tape: 1,655 LOAD, 861 FLOW, 5,273 VALU, 10,471 ALU and 95 STORE issues. The original 883-cycle complete hint was accepted by the joint model. Its lower bound is a bound on the expanded model; it is not an attainable schedule. This single seed found no benefit from enabling the new choices. The emitted joint tape passed strict upstream correctness and both-layout memory-frame checks.
 
 For a matched native run, build the extension and use `docs/studies/stage1-graded-883-plan.json`, the same reserve override and CP-SAT controls documented by #512, adding `cpsat_packet_full_bias_choices=True` to the joint arm. Keep `packet_address_full_bias_sites` at the plan's original eight R5 groups, and do not force the remaining sites. Use a solver slot, preserve the 883 greedy hint and report actual consumed deterministic work; a wall-clock backstop is an incomplete run.
+
+## Reconciliation checkpoint
+
+The current generic SSA prototype reuses the authenticated affine join
+matcher from #686. Its late-first tree can run both low-bit selects before the
+high-bit choice. The original input and the early-first tree remain available
+under their original modes. Missing shifted vectors are separately charged
+optional setup and shared by identical operand pairs.
+
+In a reduced native fixture with two groups and absent palettes, all four
+literal-fixed schedules passed native allocation and complete memory replay.
+The incumbent and bound agree at 8, 10, 10 and 12 cycles for choices 00, 01, 10
+and 11. The two added vector operations appear exactly once when any site
+uses the late-first variant. They are absent when neither site uses it.
+
+On the archived full source, the current shallow-only control reproduced
+883/880 and the original tape. The expanded compilation currently declines
+before model export when its generic matcher attempts to make tagged R9
+broadcast op 7170 optional. The original scalar −1 and its vector broadcast
+are distinct definitions. This checkpoint has no current expanded bound or
+literal-fixed slice result.

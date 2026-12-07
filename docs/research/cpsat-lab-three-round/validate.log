@@ -1,0 +1,12 @@
+build_slot: A acquired by native-54-validate after 0s wait (expect 2m: validate native 54 tape) pid 64713
+Loading kernel from /private/tmp/ape-reduced-endpoint-data-20261204/replay/kernel.json...
+  Loaded 56 instructions; params from file: forest_height=4, batch_size=32, rounds=3, seed=123
+
+Validating against reference kernel...
+  PASSED (values only) - output values match the reference
+
+Memory contract frame-preserving (preserved: header, tree; compared: values):
+  regions: [frozen7+local8; 2 seeds] header 0 changed/0 written; tree 0 changed/0 written; indices 0 changed/0 written; values 32 changed/32 written; extra_room 0 changed/0 written
+  satisfies: frame-preserving, graded
+  PASSED - memory contract frame-preserving holds on 4 samples (2 layouts x 2 seeds; sampled, not all inputs)
+build_slot: A released by native-54-validate after 0s, exit 0

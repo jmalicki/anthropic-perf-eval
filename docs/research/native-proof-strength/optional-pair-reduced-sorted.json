@@ -1,0 +1,84 @@
+{
+  "case": "sorted",
+  "audit": {
+    "source_sha256": "9abff32046208256baa6e3c4394142bc2e0e5746b2ee6a7ed84c0495b31457a5",
+    "windows": 53,
+    "surviving_windows": 28,
+    "baseline_one_path": 14,
+    "baseline_one_domain_only": 0,
+    "baseline_one_unproved": 14,
+    "baseline_two_plain_path_or_domain": 14,
+    "baseline_one_complementary_guard": 14,
+    "complementary_guard_lags": [
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2
+    ],
+    "source_arcs": 2426,
+    "source_negative_arcs": 5,
+    "candidate_rows": {
+      "affine": 28,
+      "guarded": 0
+    },
+    "candidate_sha256": "8c73b8b0fea8c0dbf6c7ba22d9fac590c6c3d38f54ef0a97b9633669f03a0d7e",
+    "row_keys_sha256": "496a6bc0c1952b38e3ca7535e31359b8df0579acb17c9b45576e0f4a325e92e6",
+    "hint_verified": true,
+    "source_variables": 1488,
+    "source_constraints": 5805
+  },
+  "comparison": {
+    "schema_version": 1,
+    "ortools_version": "9.15.6755",
+    "objective_sense": "minimize",
+    "deterministic_budget_per_arm": 8.0,
+    "parameters": {
+      "num_workers": 1,
+      "random_seed": 0,
+      "max_deterministic_time": 8.0,
+      "absolute_gap_limit": 0,
+      "relative_gap_limit": 0,
+      "mip_compute_true_objective_bound": true
+    },
+    "baseline": {
+      "sha256": "9abff32046208256baa6e3c4394142bc2e0e5746b2ee6a7ed84c0495b31457a5",
+      "status": "OPTIMAL",
+      "objective_kind": "integer",
+      "objective_scaling_exact": null,
+      "incumbent": 53.0,
+      "best_objective_bound": 53.0,
+      "deterministic_time": 0.019475868564571164,
+      "branches": 2640,
+      "conflicts": 45,
+      "binary_propagations": 6395,
+      "integer_propagations": 84213,
+      "lp_iterations": 56,
+      "restarts": 0
+    },
+    "candidate": {
+      "sha256": "8c73b8b0fea8c0dbf6c7ba22d9fac590c6c3d38f54ef0a97b9633669f03a0d7e",
+      "status": "OPTIMAL",
+      "objective_kind": "integer",
+      "objective_scaling_exact": null,
+      "incumbent": 53.0,
+      "best_objective_bound": 53.0,
+      "deterministic_time": 0.019887743764578393,
+      "branches": 2640,
+      "conflicts": 45,
+      "binary_propagations": 6395,
+      "integer_propagations": 86604,
+      "lp_iterations": 56,
+      "restarts": 0
+    }
+  }
+}

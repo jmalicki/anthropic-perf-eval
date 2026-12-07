@@ -1,0 +1,66 @@
+{
+  "source_sha256": "b63f313af10ce98c4b2912483f0a7adb0e43d52c5179cfbfb0784616e5b59e07",
+  "native_ops": [
+    863,
+    872,
+    1567,
+    873,
+    877,
+    881,
+    885,
+    889,
+    893,
+    897,
+    901,
+    1568,
+    1572,
+    1576,
+    1580,
+    1584,
+    1588,
+    1592,
+    1596
+  ],
+  "samples": [
+    {
+      "abi": "upstream.tests.frozen_problem",
+      "seed": 123,
+      "charged": 10,
+      "observed_vectors": 16,
+      "tree_reads": 6,
+      "index_reads": 10
+    },
+    {
+      "abi": "upstream.tests.frozen_problem",
+      "seed": 9241,
+      "charged": 10,
+      "observed_vectors": 16,
+      "tree_reads": 4,
+      "index_reads": 12
+    },
+    {
+      "abi": "problem",
+      "seed": 123,
+      "charged": 10,
+      "observed_vectors": 16,
+      "tree_reads": 6,
+      "index_reads": 10
+    },
+    {
+      "abi": "problem",
+      "seed": 9241,
+      "charged": 10,
+      "observed_vectors": 16,
+      "tree_reads": 4,
+      "index_reads": 12
+    }
+  ],
+  "stats": {
+    "lb_cycles": 10,
+    "lb_scope": "emission",
+    "cpsat_status": "Optimal",
+    "cpsat_stop": "proved",
+    "cpsat_deterministic_time": 0.006744383044847791,
+    "peak_live": 128
+  }
+}

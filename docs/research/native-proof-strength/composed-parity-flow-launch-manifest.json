@@ -1,0 +1,28 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "control_sha256": "71ecfa5991d51212cf945bdba54201a2e29c2299ff124a748e9aa086dc4128b6",
+  "control_receipt_sha256": "1fb64430927c2ed302e9e255c77a6963bc3a771581213ff56f663d6db77aaaad",
+  "candidate_sha256": "e79867d5763cb679290e463c065ef67571279066de2100f6bba57230a956446c",
+  "ortools_version": "9.15.6755",
+  "parameters": "random_seed: 0\nmax_deterministic_time: 64\nlinearization_level: 2\nabsolute_gap_limit: 0\nrelative_gap_limit: 0\nmip_compute_true_objective_bound: true\nnum_workers: 1",
+  "parity_code_sha256": "c87161c4f6cdce62ccc2a60fffd179cbe3491acc0a3ee34db940922bf986189c",
+  "flow_code_sha256": "0ee84b0030d77f310fe7c708cc309414eca75e2bd44c71dbbe19d9b09b8bff81",
+  "flow_receipt_sha256": "6b82eed0f430a588bae94bbbc23c14827c8483712ce02a6a1adb523ed862d885",
+  "anchors_sha256": "7d7a2dbae8bd35cee3fcf3d0c982edb036c26409076ae15a7e3b5829c60fab5d",
+  "flow_paths_sha256": "5ddc030bb43328e51912dde4b95c2a295591b92bfc50703df87fb1b24e3870b8",
+  "flow_path_count": 693,
+  "launch_receipt_sha256": "0de430d5c876316e9d3d1b4894ffdeb0194c6caa782431d2afdf4eff9b610114",
+  "source_variables": 71133,
+  "parity_variables": 71139,
+  "offset_index": 71139,
+  "other_shifts_index": 71140,
+  "goal_index": 71124,
+  "k_index": 71133,
+  "shift_indices": [
+    12027,
+    12037,
+    12047
+  ],
+  "hint_makespan": 883,
+  "hint_verified": true
+}

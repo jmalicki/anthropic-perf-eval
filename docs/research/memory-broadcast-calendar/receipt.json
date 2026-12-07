@@ -1,0 +1,370 @@
+{
+  "source_sha256": "ff4f57c1c88cbadee419d838be1406b5d1322ed1a4e75625c4da38294c7971ae",
+  "source_counts": {
+    "alu": 10518,
+    "valu": 5192,
+    "load": 1720,
+    "store": 621,
+    "flow": 860
+  },
+  "fixed_calendar": {
+    "889": {
+      "broadcasts": 37,
+      "first_spare_load_tick": 777,
+      "latest_safe_reload_tick": 184,
+      "widest_existing_address_match": 8,
+      "frame_safe_candidates": 5
+    },
+    "887": {
+      "broadcasts": 37,
+      "first_spare_load_tick": 781,
+      "latest_safe_reload_tick": 184,
+      "widest_existing_address_match": 1,
+      "frame_safe_candidates": 0
+    }
+  },
+  "existing_address_windows": [
+    {
+      "ref": [
+        129,
+        "valu",
+        0
+      ],
+      "first_reader": 134,
+      "reload_ticks": [
+        130,
+        131,
+        132
+      ],
+      "fixed_store_cut_overlap": [],
+      "whole_frame_cut_overlap": []
+    },
+    {
+      "ref": [
+        129,
+        "valu",
+        1
+      ],
+      "first_reader": 134,
+      "reload_ticks": [
+        130,
+        131,
+        132
+      ],
+      "fixed_store_cut_overlap": [],
+      "whole_frame_cut_overlap": []
+    },
+    {
+      "ref": [
+        129,
+        "valu",
+        2
+      ],
+      "first_reader": 140,
+      "reload_ticks": [
+        130,
+        131,
+        132
+      ],
+      "fixed_store_cut_overlap": [],
+      "whole_frame_cut_overlap": []
+    },
+    {
+      "ref": [
+        131,
+        "valu",
+        0
+      ],
+      "first_reader": 135,
+      "reload_ticks": [
+        131,
+        132
+      ],
+      "fixed_store_cut_overlap": [],
+      "whole_frame_cut_overlap": []
+    },
+    {
+      "ref": [
+        132,
+        "valu",
+        0
+      ],
+      "first_reader": 135,
+      "reload_ticks": [
+        132
+      ],
+      "fixed_store_cut_overlap": [],
+      "whole_frame_cut_overlap": []
+    }
+  ],
+  "tick126": {
+    "freed_load_tick": 126,
+    "original_bank_overwrites": [
+      118,
+      119,
+      120,
+      121,
+      122,
+      123,
+      124,
+      125
+    ],
+    "retained_address_lanes": {
+      "7": 1,
+      "71": 1
+    }
+  },
+  "native": {
+    "site": [
+      129,
+      "valu",
+      0
+    ],
+    "earliest_reader": 134,
+    "reload_before": 130,
+    "bank": 7,
+    "stores": [
+      [
+        0,
+        129,
+        8
+      ],
+      [
+        1,
+        129,
+        306
+      ],
+      [
+        2,
+        128,
+        307
+      ],
+      [
+        3,
+        128,
+        308
+      ],
+      [
+        4,
+        127,
+        309
+      ],
+      [
+        5,
+        127,
+        310
+      ],
+      [
+        6,
+        126,
+        311
+      ],
+      [
+        7,
+        126,
+        312
+      ]
+    ],
+    "source_producer": [
+      5,
+      "load",
+      0
+    ],
+    "counts": {
+      "alu": 10518,
+      "valu": 5191,
+      "load": 1721,
+      "store": 629,
+      "flow": 860
+    },
+    "cycles": 890,
+    "frame_words": [
+      2054,
+      2055
+    ],
+    "replays": [
+      [
+        "problem",
+        1,
+        890
+      ],
+      [
+        "problem",
+        67,
+        890
+      ],
+      [
+        "problem",
+        123,
+        890
+      ],
+      [
+        "problem",
+        9241,
+        890
+      ],
+      [
+        "upstream.tests.frozen_problem",
+        1,
+        890
+      ],
+      [
+        "upstream.tests.frozen_problem",
+        67,
+        890
+      ],
+      [
+        "upstream.tests.frozen_problem",
+        123,
+        890
+      ],
+      [
+        "upstream.tests.frozen_problem",
+        9241,
+        890
+      ]
+    ],
+    "sha256": "d654e8c4d084f55442d5bb8c798038fd8d1eb8d65a4c3c18b347e2cd0ef59428"
+  },
+  "conditional": {
+    "mode": "32 supplied exact R7 vectors",
+    "sites": [
+      [
+        [
+          131,
+          "valu",
+          0
+        ],
+        104,
+        [
+          96,
+          96,
+          97,
+          97,
+          100,
+          100,
+          102,
+          102
+        ]
+      ],
+      [
+        [
+          129,
+          "valu",
+          1
+        ],
+        126,
+        [
+          110,
+          110,
+          111,
+          111,
+          112,
+          112,
+          113,
+          113
+        ]
+      ]
+    ],
+    "restore": [
+      870,
+      "store",
+      0
+    ],
+    "offset_clocks": [
+      80,
+      81,
+      82,
+      83,
+      84,
+      87,
+      88
+    ],
+    "offset_registers": [
+      8,
+      306,
+      307,
+      308,
+      309,
+      310,
+      311,
+      312
+    ],
+    "base_counts": {
+      "alu": 10508,
+      "flow": 812,
+      "load": 1658,
+      "store": 148,
+      "valu": 5148
+    },
+    "counts": {
+      "alu": 10508,
+      "valu": 5146,
+      "load": 1660,
+      "store": 165,
+      "flow": 819
+    },
+    "frames": [
+      {
+        "header": 7,
+        "input_values": {
+          "433": 4294965759,
+          "698": 4294965758
+        },
+        "protected_words": 2054
+      },
+      {
+        "header": 8,
+        "input_values": {
+          "433": 4294965759,
+          "698": 4294965758
+        },
+        "protected_words": 2055
+      }
+    ],
+    "replays": [
+      [
+        "problem",
+        1,
+        889
+      ],
+      [
+        "problem",
+        67,
+        889
+      ],
+      [
+        "problem",
+        123,
+        889
+      ],
+      [
+        "problem",
+        9241,
+        889
+      ],
+      [
+        "upstream.tests.frozen_problem",
+        1,
+        889
+      ],
+      [
+        "upstream.tests.frozen_problem",
+        67,
+        889
+      ],
+      [
+        "upstream.tests.frozen_problem",
+        123,
+        889
+      ],
+      [
+        "upstream.tests.frozen_problem",
+        9241,
+        889
+      ]
+    ],
+    "cycles": 889,
+    "sha256": "a31e19393f8c28b4c9785638a23a292eaa7ab0ac172a19f8c74061a372138543"
+  }
+}

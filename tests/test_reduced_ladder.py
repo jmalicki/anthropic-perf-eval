@@ -67,7 +67,10 @@ def test_only_compiler_built_natives_are_marked_compiler():
         if name.startswith("packet-machine/"):
             assert rung.native_kind == "hand-emitter", name
         if rung.native_kind == "compiler":
-            assert name.startswith(("cold/", "public-bank/", "prefix/")) or "/generic-vs-" in name, name
+            assert (
+                name.startswith(("cold/", "public-bank/", "prefix/", "slice/h10-b32-r16/stage1-vs-"))
+                or "/generic-vs-" in name
+            ), name
         if rung.family == "external":
             assert rung.native_kind == "none", name
         # nwa/*/today-*: compiler ops sliced from the 895 tape and re-timed by a Python CP-SAT solve
@@ -208,7 +211,24 @@ def test_unpinned_895_tape_is_refused(tmp_path, monkeypatch):
 def test_unproved_solve_gives_no_verdict():
     outcome = Outcome(native=_program(4, status="FEASIBLE"), reference=_program(5, status="OPTIMAL"))
     assert verdict(outcome, _rung()) == "NOT PROVED (native CP-SAT FEASIBLE)"
-    outcome = Outcome(native=_program(4, status="OPTIMAL"), reference=_program(5, status="OPTIMAL"))
+    native = Program.from_bundles([{}] * 4, FULL_CTX, "test", solver_status="OPTIMAL", lb_scope="emission")
+    outcome = Outcome(native=native, reference=_program(5, status="OPTIMAL"))
+    assert verdict(outcome, _rung()) == "BEAT by 1"
+
+
+def test_archived_compiler_optimum_requires_its_versioned_scope():
+    outcome = ladder.asdict(Outcome(native=_program(12, status="OPTIMAL"), reference=_program(13, status="OPTIMAL")))
+    native = outcome["native"]
+    del native["lb_scope_version"], native["lb_scope"]
+    assert verdict(outcome, _rung()).startswith("NOT PROVED")
+    assert verdict(outcome, _rung("research-synth")).startswith("RESEARCH-SYNTH BEAT")
+    native["lb_scope"] = "emission"
+    assert verdict(outcome, _rung()).startswith("NOT PROVED")
+    native["lb_scope_version"] = 1
+    assert verdict(outcome, _rung()) == "BEAT by 1"
+    native["lb_scope"] = "local_window"
+    assert verdict(outcome, _rung()).startswith("NOT PROVED")
+    native["solver_status"] = ""
     assert verdict(outcome, _rung()) == "BEAT by 1"
 
 
@@ -489,6 +509,135 @@ def test_native_cpsat_flags_and_overrides_agree_with_the_generator(monkeypatch):
 
 def test_native_cpsat_status_needs_the_bound_to_meet_the_makespan():
     ctx = Context(out=ROOT, native_cpsat=ladder.NativeCpsat(dtime=1.0))
-    assert ladder.native_cpsat_result(ctx, 40, 40)[0] == "OPTIMAL"
+    assert ladder.native_cpsat_result(ctx, 40, 40, lb_scope="emission")[0] == "OPTIMAL"
+    assert ladder.native_cpsat_result(ctx, 40, 40)[0].startswith("PROOF UNVERIFIED")
     assert ladder.native_cpsat_result(ctx, 41, 38)[0].startswith("FEASIBLE")
     assert ladder.native_cpsat_result(Context(out=ROOT), 41, 38) == ("", [], "")
+    _, bounds, _ = ladder.native_cpsat_result(ctx, 48, 48, lb_scope="greedy_alap_restricted")
+    assert bounds[0].applies_to == "native op graph with hint-relative deadlines"
+
+
+def test_archived_solver_bound_does_not_reenter_markdown_or_gap(monkeypatch):
+    rung = _rung()
+    rung.run = lambda ctx: Outcome()
+    monkeypatch.setitem(RUNGS, rung.name, rung)
+    outcome = Outcome(
+        native=_program(12, status="OPTIMAL"),
+        reference=_program(13, status="OPTIMAL"),
+        bounds=[
+            Bound(12, "native op graph (this emission; CP-SAT model)", "CP-SAT OPTIMAL"),
+            Bound(10, "native op multiset", "capacity floor"),
+            Bound(9, "interface", "dependency path"),
+            Bound(13, "reference fixed DAG", "CP-SAT OPTIMAL"),
+        ],
+    )
+    entry = _entry(outcome, "abc")
+    native = entry["outcome"]["native"]
+    del native["lb_scope"], native["lb_scope_version"]
+    results = {"rungs": {rung.name: entry}}
+    row = ladder.markdown_table(results, [rung.name]).splitlines()[-1]
+    assert "| 12 | 13 | NOT PROVED (native CP-SAT proof scope unverified) | 2 |" in row
+    assert "≥12" not in row
+    assert "≥10 (native op multiset; capacity floor)" in row
+    assert "≥9 (interface; dependency path)" in row
+    assert "≥13 (reference fixed DAG; CP-SAT OPTIMAL)" in row
+    assert ladder.native_minus_bound(native, entry["outcome"]["bounds"]) == "2"
+    native.update(lb_scope="emission", lb_scope_version=1)
+    current = ladder.markdown_table(results, [rung.name]).splitlines()[-1]
+    assert "| BEAT by 1 | 0 | ≥12 (native op graph" in current
+
+
+def test_reduced_refine_cache_validates_shape_before_replay(tmp_path, monkeypatch):
+    from solver.count_bounds import replay
+
+    monkeypatch.setattr(ladder, "git_revision", lambda: "test-head")
+    calls = []
+    samples = []
+    shape = {"forest_height": 10, "batch_size": 32, "rounds": 16}
+    kernel = {"instrs": [{"load": [["const", 0, 1]]}], "values_only": True, **shape}
+    plan = shape | {"execution_contract": "graded", "values_only": True}
+
+    def build(cmd, *, cwd, capture_output, text):
+        calls.append(cmd)
+        assert cmd[1:4] == ["-m", "scripts.emission_structure", "refine"]
+        assert cmd[cmd.index("--batch-size") + 1] == "32"
+        assert cmd[cmd.index("--budget") + 1] == "4"
+        Path(cmd[cmd.index("--out") + 1]).write_text(json.dumps({"build_options": plan}))
+        Path(cmd[cmd.index("--save-kernel") + 1]).write_text(json.dumps(kernel))
+        return subprocess.CompletedProcess(cmd, 0, stdout="Validated test", stderr="")
+
+    def verify(record, *, seeds):
+        samples.append(seeds)
+        assert record == kernel
+        return {"cycles": 17}
+
+    monkeypatch.setattr(ladder.subprocess, "run", build)
+    monkeypatch.setattr(replay, "simulate_samples", verify)
+    expected = {"cycles": 17, "instrs": kernel["instrs"], "budget": 4}
+    assert ladder.native_stage1_row(32, str(tmp_path)) == expected
+    assert ladder.native_stage1_row(32, str(tmp_path)) == expected
+    assert len(calls) == 1 and samples == [(123, 9241), (123, 9241)]
+
+    cache = tmp_path / "stage1" / "test-head" / "b32-budget4" / "verified"
+    (cache / "kernel.json").write_text(json.dumps(kernel | {"batch_size": 256}))
+    with pytest.raises(ValueError, match="requested values-only h10/b32/r16 kernel"):
+        ladder.native_stage1_row(32, str(tmp_path))
+    (cache / "kernel.json").write_text(json.dumps(kernel))
+    (cache / "plan.json").write_text(json.dumps({"build_options": plan | {"rounds": 15}}))
+    with pytest.raises(ValueError, match="requested h10/b32/r16 plan"):
+        ladder.native_stage1_row(32, str(tmp_path))
+    (cache / "plan.json").write_text(json.dumps({"build_options": plan | {"execution_contract": "per-yield"}}))
+    with pytest.raises(ValueError, match="does not describe a graded values-only plan"):
+        ladder.native_stage1_row(32, str(tmp_path))
+    (cache / "plan.json").write_text(json.dumps({"build_options": plan | {"values_only": False}}))
+    with pytest.raises(ValueError, match="does not describe a graded values-only plan"):
+        ladder.native_stage1_row(32, str(tmp_path))
+    assert len(samples) == 2
+
+
+def test_reduced_refine_keeps_generations_separate(tmp_path, monkeypatch):
+    from solver.count_bounds import replay
+
+    revision = "test-head"
+    monkeypatch.setattr(ladder, "git_revision", lambda: revision)
+    shape = {"forest_height": 10, "batch_size": 32, "rounds": 16, "values_only": True}
+    plan = {"build_options": shape | {"execution_contract": "graded"}}
+    requests = []
+
+    def build(cmd, *, cwd, capture_output, text):
+        kernel = Path(cmd[cmd.index("--save-kernel") + 1])
+        output_plan = Path(cmd[cmd.index("--out") + 1])
+        requests.append(kernel.parent)
+        kernel.write_text(json.dumps(shape | {"instrs": [{"load": [["const", 0, len(requests)]]}]}))
+        if len(requests) == 1:
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="interrupted after saving kernel")
+        output_plan.write_text(json.dumps(plan))
+        return subprocess.CompletedProcess(cmd, 0, stdout="Validated test", stderr="")
+
+    monkeypatch.setattr(ladder.subprocess, "run", build)
+    monkeypatch.setattr(
+        replay, "simulate_samples", lambda kernel, **kwargs: {"cycles": kernel["instrs"][0]["load"][0][2]}
+    )
+
+    base = tmp_path / "stage1"
+    legacy = base / revision / "b32-budget4"
+    legacy.mkdir(parents=True)
+    (legacy / "plan.json").write_text("an old partial plan")
+    with pytest.raises(RuntimeError, match="interrupted after saving kernel"):
+        ladder.native_stage1_row(32, str(tmp_path))
+    assert not (legacy / "verified").exists()
+    assert not list(legacy.glob(".refine-*"))
+
+    assert ladder.native_stage1_row(32, str(tmp_path))["cycles"] == 2
+    assert (legacy / "plan.json").read_text() == "an old partial plan"
+    assert (legacy / "verified" / "kernel.json").is_file()
+    assert ladder.native_stage1_row(32, str(tmp_path))["cycles"] == 2
+
+    revision = "test-head+dirty"
+    stale = base / revision / "b32-budget4" / "verified"
+    stale.mkdir(parents=True)
+    (stale / "plan.json").write_text("do not reuse an old dirty plan")
+    assert ladder.native_stage1_row(32, str(tmp_path))["cycles"] == 3
+    assert ladder.native_stage1_row(32, str(tmp_path))["cycles"] == 4
+    assert len(set(requests)) == 4
+    assert (stale / "plan.json").read_text() == "do not reuse an old dirty plan"

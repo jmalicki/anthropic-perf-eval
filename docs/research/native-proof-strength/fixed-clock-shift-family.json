@@ -1,0 +1,423 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "makespan": 883,
+  "original_shift_count": 904,
+  "unselected_shifts": 2912,
+  "rejected_unselected_shifts": {
+    "insufficient_scalar_slots": 2892
+  },
+  "opportunity_groups": [
+    {
+      "tick": 0,
+      "original_alu_issues": 0,
+      "choices": [
+        {
+          "operation": 10,
+          "shift_index": 12027,
+          "valu_clock": 10,
+          "alu_clocks": [
+            12028,
+            12029,
+            12030,
+            12031,
+            12032,
+            12033,
+            12034,
+            12035
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 1,
+      "original_alu_issues": 0,
+      "choices": [
+        {
+          "operation": 11,
+          "shift_index": 12037,
+          "valu_clock": 11,
+          "alu_clocks": [
+            12038,
+            12039,
+            12040,
+            12041,
+            12042,
+            12043,
+            12044,
+            12045
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 2,
+      "original_alu_issues": 0,
+      "choices": [
+        {
+          "operation": 12,
+          "shift_index": 12047,
+          "valu_clock": 12,
+          "alu_clocks": [
+            12048,
+            12049,
+            12050,
+            12051,
+            12052,
+            12053,
+            12054,
+            12055
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 3,
+      "original_alu_issues": 0,
+      "choices": [
+        {
+          "operation": 13,
+          "shift_index": 12057,
+          "valu_clock": 13,
+          "alu_clocks": [
+            12058,
+            12059,
+            12060,
+            12061,
+            12062,
+            12063,
+            12064,
+            12065
+          ]
+        },
+        {
+          "operation": 14,
+          "shift_index": 12067,
+          "valu_clock": 14,
+          "alu_clocks": [
+            12068,
+            12069,
+            12070,
+            12071,
+            12072,
+            12073,
+            12074,
+            12075
+          ]
+        },
+        {
+          "operation": 876,
+          "shift_index": 12097,
+          "valu_clock": 876,
+          "alu_clocks": [
+            12098,
+            12099,
+            12100,
+            12101,
+            12102,
+            12103,
+            12104,
+            12105
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 4,
+      "original_alu_issues": 4,
+      "choices": [
+        {
+          "operation": 15,
+          "shift_index": 12077,
+          "valu_clock": 15,
+          "alu_clocks": [
+            12078,
+            12079,
+            12080,
+            12081,
+            12082,
+            12083,
+            12084,
+            12085
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 8,
+      "original_alu_issues": 1,
+      "choices": [
+        {
+          "operation": 878,
+          "shift_index": 12117,
+          "valu_clock": 878,
+          "alu_clocks": [
+            12118,
+            12119,
+            12120,
+            12121,
+            12122,
+            12123,
+            12124,
+            12125
+          ]
+        },
+        {
+          "operation": 879,
+          "shift_index": 12127,
+          "valu_clock": 879,
+          "alu_clocks": [
+            12128,
+            12129,
+            12130,
+            12131,
+            12132,
+            12133,
+            12134,
+            12135
+          ]
+        },
+        {
+          "operation": 943,
+          "shift_index": 12447,
+          "valu_clock": 943,
+          "alu_clocks": [
+            12448,
+            12449,
+            12450,
+            12451,
+            12452,
+            12453,
+            12454,
+            12455
+          ]
+        },
+        {
+          "operation": 944,
+          "shift_index": 12457,
+          "valu_clock": 944,
+          "alu_clocks": [
+            12458,
+            12459,
+            12460,
+            12461,
+            12462,
+            12463,
+            12464,
+            12465
+          ]
+        },
+        {
+          "operation": 1038,
+          "shift_index": 13377,
+          "valu_clock": 1038,
+          "alu_clocks": [
+            13378,
+            13379,
+            13380,
+            13381,
+            13382,
+            13383,
+            13384,
+            13385
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 880,
+      "original_alu_issues": 0,
+      "choices": [
+        {
+          "operation": 11929,
+          "shift_index": 49527,
+          "valu_clock": 11929,
+          "alu_clocks": [
+            49528,
+            49529,
+            49530,
+            49531,
+            49532,
+            49533,
+            49534,
+            49535
+          ]
+        },
+        {
+          "operation": 11930,
+          "shift_index": 49537,
+          "valu_clock": 11930,
+          "alu_clocks": [
+            49538,
+            49539,
+            49540,
+            49541,
+            49542,
+            49543,
+            49544,
+            49545
+          ]
+        },
+        {
+          "operation": 11988,
+          "shift_index": 50117,
+          "valu_clock": 11988,
+          "alu_clocks": [
+            50118,
+            50119,
+            50120,
+            50121,
+            50122,
+            50123,
+            50124,
+            50125
+          ]
+        },
+        {
+          "operation": 11990,
+          "shift_index": 50137,
+          "valu_clock": 11990,
+          "alu_clocks": [
+            50138,
+            50139,
+            50140,
+            50141,
+            50142,
+            50143,
+            50144,
+            50145
+          ]
+        },
+        {
+          "operation": 11991,
+          "shift_index": 50147,
+          "valu_clock": 11991,
+          "alu_clocks": [
+            50148,
+            50149,
+            50150,
+            50151,
+            50152,
+            50153,
+            50154,
+            50155
+          ]
+        },
+        {
+          "operation": 11993,
+          "shift_index": 50167,
+          "valu_clock": 11993,
+          "alu_clocks": [
+            50168,
+            50169,
+            50170,
+            50171,
+            50172,
+            50173,
+            50174,
+            50175
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 881,
+      "original_alu_issues": 0,
+      "choices": [
+        {
+          "operation": 11992,
+          "shift_index": 50157,
+          "valu_clock": 11992,
+          "alu_clocks": [
+            50158,
+            50159,
+            50160,
+            50161,
+            50162,
+            50163,
+            50164,
+            50165
+          ]
+        },
+        {
+          "operation": 11994,
+          "shift_index": 50177,
+          "valu_clock": 11994,
+          "alu_clocks": [
+            50178,
+            50179,
+            50180,
+            50181,
+            50182,
+            50183,
+            50184,
+            50185
+          ]
+        }
+      ]
+    }
+  ],
+  "family_size": 8064,
+  "maximal_members": 180,
+  "schedule_counts_by_shift_total": {
+    "904": 1,
+    "905": 20,
+    "906": 161,
+    "907": 680,
+    "908": 1655,
+    "909": 2396,
+    "910": 2035,
+    "911": 936,
+    "912": 180
+  },
+  "touched_source_rows_checked": {
+    "linear": 24042,
+    "interval": 180
+  },
+  "active_linear_rows_by_source_prefix": {
+    "": 180,
+    "capacity": 2,
+    "makespan": 15,
+    "scratch": 20,
+    "shift": 23824,
+    "total": 1
+  },
+  "resource_envelopes": {
+    "cumul_valu": {
+      "capacity": 6,
+      "family_peak": 6,
+      "affected_intervals": 20
+    },
+    "cumul_alu": {
+      "capacity": 12,
+      "family_peak": 12,
+      "affected_intervals": 160
+    },
+    "cumul_load": {
+      "capacity": 2,
+      "family_peak": 2,
+      "affected_intervals": 0
+    },
+    "cumul_store": {
+      "capacity": 2,
+      "family_peak": 2,
+      "affected_intervals": 0
+    },
+    "cumul_flow": {
+      "capacity": 1,
+      "family_peak": 1,
+      "affected_intervals": 0
+    },
+    "no_overlap_flow": {
+      "capacity": 1,
+      "family_peak": 1,
+      "affected_intervals": 0
+    },
+    "cumul_scratch": {
+      "capacity": 1535,
+      "family_peak": 1469,
+      "affected_intervals": 0
+    }
+  },
+  "verified_s905_assignment_sha256": "176c2acc802369222a73c66c611b72a63f19e958bee7281c74bb723811093e47",
+  "verified_s912_assignment_sha256": "aad33c6efd935bc14e7e72ee84939117555c974f828b9c3792690ab0befa1679"
+}

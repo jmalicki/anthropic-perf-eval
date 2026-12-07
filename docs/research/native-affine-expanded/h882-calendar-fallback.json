@@ -1,0 +1,23 @@
+{
+  "source_sha256": "befbf7937d193dfe39320970f157440fdcd6308e884c62c48e2da91e6a7574e0",
+  "floor_sha256": "2534e5916335e398bb9a5c4cd462ba976095d0d0e6fe132d2787b21d453b85d8",
+  "static_floor": 882,
+  "ordinary_hint_makespan": 883,
+  "projection_and_completion_dtime": 5.000232953786326,
+  "fallback": {
+    "status": "FEASIBLE",
+    "budget": 2.999767046213674,
+    "consumed": 2.9997698760134637,
+    "variables": 72396,
+    "constraints": 348334,
+    "branches": 10495,
+    "conflicts": 0,
+    "lp_iterations": 7229,
+    "model_sha256": "2534e5916335e398bb9a5c4cd462ba976095d0d0e6fe132d2787b21d453b85d8",
+    "incumbent": 883.0,
+    "bound": 882.0
+  },
+  "fallback_witness_replayed": true,
+  "source_replayed_target_witness": null,
+  "total_staged_dtime": 8.00000282979979
+}

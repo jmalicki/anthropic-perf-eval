@@ -1,0 +1,151 @@
+{
+  "baseline": {
+    "input_sha256": "31bcaec9d6c5e9a5aa1aa1503ed7e790d4160528a0addb99c9af8d5781bb1608",
+    "target": 133,
+    "status": "FEASIBLE",
+    "objective": 110.0,
+    "bound": 79.0,
+    "branches": 19295,
+    "conflicts": 251,
+    "integer_propagations": 2281199,
+    "lp_iterations": 5413,
+    "deterministic_budget": 4,
+    "deterministic_time": 4.000093754625471,
+    "stop": "dtime",
+    "solutions": [
+      [
+        133.0,
+        79.0,
+        1.2142524509499606
+      ],
+      [
+        114.0,
+        79.0,
+        2.8108576046908373
+      ],
+      [
+        113.0,
+        79.0,
+        2.8910626626891323
+      ],
+      [
+        110.0,
+        79.0,
+        2.8914722596891322
+      ]
+    ],
+    "parameters": "random_seed: 0\nmax_time_in_seconds: 300\nmax_deterministic_time: 4\nlinearization_level: 2\nrandomize_search: true\ncp_model_probing_level: 2\ninterleave_search: true\nnum_workers: 1"
+  },
+  "candidate": {
+    "input_sha256": "0eb42c43147fb5fb1dcbac94d7eb4ce78fb685616c2e253fa6bca6a968a9f29a",
+    "target": 133,
+    "status": "FEASIBLE",
+    "objective": 97.0,
+    "bound": 79.0,
+    "branches": 1202,
+    "conflicts": 43,
+    "integer_propagations": 606227,
+    "lp_iterations": 1210,
+    "deterministic_budget": 4,
+    "deterministic_time": 4.0000589027930165,
+    "stop": "dtime",
+    "solutions": [
+      [
+        133.0,
+        79.0,
+        1.206421816896919
+      ],
+      [
+        129.0,
+        79.0,
+        2.8908054048603056
+      ],
+      [
+        123.0,
+        79.0,
+        2.9909076138587203
+      ],
+      [
+        122.0,
+        79.0,
+        2.9962808678587134
+      ],
+      [
+        112.0,
+        79.0,
+        2.9965600948587134
+      ],
+      [
+        111.0,
+        79.0,
+        3.0164311888587076
+      ],
+      [
+        110.0,
+        79.0,
+        3.0164311888587076
+      ],
+      [
+        109.0,
+        79.0,
+        3.0164311888587076
+      ],
+      [
+        108.0,
+        79.0,
+        3.0164311888587076
+      ],
+      [
+        107.0,
+        79.0,
+        3.0164311888587076
+      ],
+      [
+        106.0,
+        79.0,
+        3.0164311888587076
+      ],
+      [
+        105.0,
+        79.0,
+        3.0164311888587076
+      ],
+      [
+        104.0,
+        79.0,
+        3.0164311888587076
+      ],
+      [
+        103.0,
+        79.0,
+        3.0164311888587076
+      ],
+      [
+        102.0,
+        79.0,
+        3.0164311888587076
+      ],
+      [
+        101.0,
+        79.0,
+        3.0164311888587076
+      ],
+      [
+        100.0,
+        79.0,
+        3.0164311888587076
+      ],
+      [
+        98.0,
+        79.0,
+        3.0164311888587076
+      ],
+      [
+        97.0,
+        79.0,
+        3.0164311888587076
+      ]
+    ],
+    "parameters": "random_seed: 0\nmax_time_in_seconds: 300\nmax_deterministic_time: 4\nlinearization_level: 2\nrandomize_search: true\ncp_model_probing_level: 2\ninterleave_search: true\nnum_workers: 1"
+  }
+}

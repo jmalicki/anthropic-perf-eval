@@ -1,0 +1,70 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "baseline_sha256": "7d851394dbe993a381cad31b6e0dac67fe445734e016fa191cd9ad9db9142e6b",
+  "candidate_sha256": "ddd3e3264e26ca4cbe9003d519336d27fc265a4bd4158a600622cb1cd56e0a4b",
+  "forks": 64,
+  "distinct_loads": 512,
+  "load_capacity": 2,
+  "loads_per_fork": 8,
+  "unconditional_earliest_producer": 113,
+  "unconditional_lower_32nd_join": 243,
+  "horizon_882_latest_join": 816,
+  "horizon_882_upper_33rd_producer": 686,
+  "interior_window": [
+    486,
+    498
+  ],
+  "interior_cdf_upper": 2,
+  "donor_joins_by_end": 32,
+  "donor_producers_before_start": 30,
+  "endpoint_only_counterexample": {
+    "producer": "c7433",
+    "join": "c7786",
+    "original_dates": [
+      467,
+      480
+    ],
+    "calendar_dates": [
+      486,
+      492
+    ],
+    "unchanged_band_extrema": [
+      [
+        778,
+        788
+      ],
+      [
+        792,
+        802
+      ],
+      [
+        792,
+        806
+      ],
+      [
+        792,
+        810
+      ],
+      [
+        792,
+        814
+      ],
+      [
+        135,
+        814
+      ]
+    ],
+    "producers_before": 29,
+    "joins_by": 32,
+    "cdf_difference": 3
+  },
+  "signed_timing_control": {
+    "makespan": 882,
+    "shift_count": 905,
+    "checked_signed_edges": 456026,
+    "forks_in_window": 3,
+    "loads_in_window": 24,
+    "overload_from_selected_loads": 22,
+    "point_sha256": "910766ce3861165758c0a275d8356f3a1341af3c271d323182838829c6b7f39e"
+  }
+}

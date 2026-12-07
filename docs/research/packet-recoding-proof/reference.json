@@ -1,0 +1,205 @@
+{
+  "paths": [
+    {
+      "arithmetic_window_operators": {
+        "%": 4,
+        "&": 2816,
+        "+": 125,
+        "-": 258,
+        "<<": 1,
+        ">>": 8192,
+        "^": 21715,
+        "multiply_add": 17369,
+        "|": 741
+      },
+      "cycles": 861,
+      "free_control": {
+        "jump": 1,
+        "jump_indirect": 16
+      },
+      "lane_capacity_per_tick": 60,
+      "load_address_operators": {
+        "load": {
+          "multiply_add": 256
+        },
+        "vload": {
+          "%": 2,
+          "&": 2,
+          "*": 1,
+          "+": 110,
+          "-": 259,
+          "^": 35,
+          "cdiv": 3,
+          "constant": 8,
+          "load": 263,
+          "multiply_add": 739,
+          "|": 5
+        }
+      },
+      "lower_bound": 858,
+      "operators": {
+        "%": 7,
+        "&": 2818,
+        "*": 4,
+        "+": 169,
+        "-": 263,
+        "//": 1,
+        "<<": 1,
+        ">>": 8192,
+        "^": 21770,
+        "cdiv": 4,
+        "multiply_add": 17382,
+        "select": 5467,
+        "|": 742
+      },
+      "seed": 123,
+      "strongest_windows": {
+        "arithmetic": {
+          "capacity_per_tick": 60,
+          "flexible_adds": 1,
+          "head": 3,
+          "lower_bound": 858,
+          "mandatory_arithmetic": 51221,
+          "select_lanes": 5464,
+          "shortfall_at_previous_cycle": 41,
+          "tail": 1,
+          "work": 51221
+        },
+        "coupled": {
+          "capacity_per_tick": 61,
+          "flexible_adds": 14,
+          "head": 1,
+          "lower_bound": 856,
+          "mandatory_arithmetic": 51339,
+          "select_lanes": 5467,
+          "shortfall_at_previous_cycle": 4,
+          "tail": 1,
+          "work": 52037
+        },
+        "flow": {
+          "capacity_per_tick": 1,
+          "flexible_adds": 0,
+          "head": 11,
+          "lower_bound": 694,
+          "mandatory_arithmetic": 49608,
+          "select_lanes": 5449,
+          "shortfall_at_previous_cycle": 1,
+          "tail": 1,
+          "work": 682
+        }
+      },
+      "target": 860,
+      "target_deficit": {
+        "arithmetic": -139,
+        "coupled": -301,
+        "flow": -166
+      },
+      "terms": {
+        "add_immediate": 14,
+        "arithmetic": 51339,
+        "select": 5467
+      }
+    },
+    {
+      "arithmetic_window_operators": {
+        "%": 4,
+        "&": 2816,
+        "+": 125,
+        "-": 258,
+        "<<": 1,
+        ">>": 8192,
+        "^": 21715,
+        "multiply_add": 17369,
+        "|": 741
+      },
+      "cycles": 861,
+      "free_control": {
+        "jump": 1,
+        "jump_indirect": 16
+      },
+      "lane_capacity_per_tick": 60,
+      "load_address_operators": {
+        "load": {
+          "multiply_add": 256
+        },
+        "vload": {
+          "%": 2,
+          "&": 2,
+          "*": 1,
+          "+": 110,
+          "-": 259,
+          "^": 35,
+          "cdiv": 3,
+          "constant": 8,
+          "load": 263,
+          "multiply_add": 739,
+          "|": 5
+        }
+      },
+      "lower_bound": 858,
+      "operators": {
+        "%": 7,
+        "&": 2818,
+        "*": 4,
+        "+": 169,
+        "-": 263,
+        "//": 1,
+        "<<": 1,
+        ">>": 8192,
+        "^": 21770,
+        "cdiv": 4,
+        "multiply_add": 17382,
+        "select": 5467,
+        "|": 742
+      },
+      "seed": 9241,
+      "strongest_windows": {
+        "arithmetic": {
+          "capacity_per_tick": 60,
+          "flexible_adds": 1,
+          "head": 3,
+          "lower_bound": 858,
+          "mandatory_arithmetic": 51221,
+          "select_lanes": 5464,
+          "shortfall_at_previous_cycle": 41,
+          "tail": 1,
+          "work": 51221
+        },
+        "coupled": {
+          "capacity_per_tick": 61,
+          "flexible_adds": 14,
+          "head": 1,
+          "lower_bound": 856,
+          "mandatory_arithmetic": 51339,
+          "select_lanes": 5467,
+          "shortfall_at_previous_cycle": 4,
+          "tail": 1,
+          "work": 52037
+        },
+        "flow": {
+          "capacity_per_tick": 1,
+          "flexible_adds": 0,
+          "head": 11,
+          "lower_bound": 694,
+          "mandatory_arithmetic": 49608,
+          "select_lanes": 5449,
+          "shortfall_at_previous_cycle": 1,
+          "tail": 1,
+          "work": 682
+        }
+      },
+      "target": 860,
+      "target_deficit": {
+        "arithmetic": -139,
+        "coupled": -301,
+        "flow": -166
+      },
+      "terms": {
+        "add_immediate": 14,
+        "arithmetic": 51339,
+        "select": 5467
+      }
+    }
+  ],
+  "source_sha256": "e25422b9281428cbde21b50e12606a9d672e9c34ecf706ed186b18c98572b4d4"
+}

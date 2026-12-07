@@ -1,0 +1,309 @@
+{
+  "construction": {
+    "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+    "models_sha256": [
+      "9815febcdaaf16199e6ee683905d1aaeb263222d11e6f6c467d70bdc59da75db",
+      "bc919703983f3fa3bf81ad0742e962d7bb1964020316244602b7e895363508c4"
+    ],
+    "opportunities_by_distance": {
+      "1": 96,
+      "2": 32
+    },
+    "owners": 32,
+    "hint_makespan": 883,
+    "hint_terminal_opportunities": 8,
+    "hint_terminal_shifts": 0,
+    "donor_shifts": 905,
+    "donor_terminal_shifts": 0
+  },
+  "fixed_original_optional_valu_choices": 5,
+  "root": {
+    "schema_version": 1,
+    "stage": "root",
+    "projections": [
+      "^(?:exact_terminal_shifts|shift_11929|shift_11930|shift_11988|shift_11990|shift_11991|shift_11992|shift_11993|shift_11994)$"
+    ],
+    "fixes": {
+      "makespan": 882,
+      "total_shifted_ops": 915,
+      "c12023": 880,
+      "c12024": 880,
+      "c12025": 881,
+      "c12026": 881
+    },
+    "upper": {},
+    "deterministic_budget_per_arm": 4.0,
+    "baseline": {
+      "sha256": "abb68a1b715ecaaa7469ef01cffa4d1502bd0ce7c20b5315ba2702eee5891e32",
+      "ortools_version": "9.15.6755",
+      "status": "UNKNOWN",
+      "deterministic_time": 0.286033100342259,
+      "budget_reached": false,
+      "branches": 0,
+      "integer_propagations": 144954,
+      "lp_iterations": 993,
+      "parameters": "random_seed: 0\nmax_deterministic_time: 4\ncp_model_probing_level: 0\nfill_tightened_domains_in_response: true\nstop_after_presolve: false\nkeep_all_feasible_solutions_in_presolve: true\nsymmetry_level: 0\nnum_workers: 1\nstop_after_root_propagation: true",
+      "within_arm": {
+        "^(?:exact_terminal_shifts|shift_11929|shift_11930|shift_11988|shift_11990|shift_11991|shift_11992|shift_11993|shift_11994)$": {
+          "variables": 9,
+          "relations": {
+            "equal": 8,
+            "tighter": 1
+          },
+          "baseline_values": 145,
+          "candidate_values": 22,
+          "removed_values": 123,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": [
+            {
+              "name": "exact_terminal_shifts",
+              "baseline": [
+                0,
+                128
+              ],
+              "candidate": [
+                0,
+                5
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "candidate": {
+      "sha256": "06f4d5ce17fe65803c9a1cc0ee049981f0ed4b6dcabe7bf6df11552c02fe10e3",
+      "ortools_version": "9.15.6755",
+      "status": "UNKNOWN",
+      "deterministic_time": 0.28603310034225893,
+      "budget_reached": false,
+      "branches": 0,
+      "integer_propagations": 144954,
+      "lp_iterations": 993,
+      "parameters": "random_seed: 0\nmax_deterministic_time: 4\ncp_model_probing_level: 0\nfill_tightened_domains_in_response: true\nstop_after_presolve: false\nkeep_all_feasible_solutions_in_presolve: true\nsymmetry_level: 0\nnum_workers: 1\nstop_after_root_propagation: true",
+      "within_arm": {
+        "^(?:exact_terminal_shifts|shift_11929|shift_11930|shift_11988|shift_11990|shift_11991|shift_11992|shift_11993|shift_11994)$": {
+          "variables": 9,
+          "relations": {
+            "equal": 8,
+            "tighter": 1
+          },
+          "baseline_values": 145,
+          "candidate_values": 20,
+          "removed_values": 125,
+          "added_values": 0,
+          "newly_fixed": 0,
+          "released": 0,
+          "examples": [
+            {
+              "name": "exact_terminal_shifts",
+              "baseline": [
+                0,
+                128
+              ],
+              "candidate": [
+                2,
+                5
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "between_arms": {
+      "^(?:exact_terminal_shifts|shift_11929|shift_11930|shift_11988|shift_11990|shift_11991|shift_11992|shift_11993|shift_11994)$": {
+        "variables": 9,
+        "relations": {
+          "equal": 8,
+          "tighter": 1
+        },
+        "baseline_values": 22,
+        "candidate_values": 20,
+        "removed_values": 2,
+        "added_values": 0,
+        "newly_fixed": 0,
+        "released": 0,
+        "examples": [
+          {
+            "name": "exact_terminal_shifts",
+            "baseline": [
+              0,
+              5
+            ],
+            "candidate": [
+              2,
+              5
+            ]
+          }
+        ]
+      }
+    },
+    "domains": {
+      "baseline": {
+        "input_domains": {
+          "^(?:exact_terminal_shifts|shift_11929|shift_11930|shift_11988|shift_11990|shift_11991|shift_11992|shift_11993|shift_11994)$": {
+            "shift_11929": [
+              0,
+              1
+            ],
+            "shift_11930": [
+              0,
+              1
+            ],
+            "shift_11988": [
+              0,
+              1
+            ],
+            "shift_11990": [
+              0,
+              1
+            ],
+            "shift_11991": [
+              0,
+              1
+            ],
+            "shift_11992": [
+              0,
+              1
+            ],
+            "shift_11993": [
+              0,
+              1
+            ],
+            "shift_11994": [
+              0,
+              1
+            ],
+            "exact_terminal_shifts": [
+              0,
+              128
+            ]
+          }
+        },
+        "reported_domains": {
+          "^(?:exact_terminal_shifts|shift_11929|shift_11930|shift_11988|shift_11990|shift_11991|shift_11992|shift_11993|shift_11994)$": {
+            "shift_11929": [
+              0,
+              1
+            ],
+            "shift_11930": [
+              0,
+              1
+            ],
+            "shift_11988": [
+              0,
+              1
+            ],
+            "shift_11990": [
+              0,
+              1
+            ],
+            "shift_11991": [
+              0,
+              1
+            ],
+            "shift_11992": [
+              0,
+              1
+            ],
+            "shift_11993": [
+              0,
+              1
+            ],
+            "shift_11994": [
+              0,
+              1
+            ],
+            "exact_terminal_shifts": [
+              0,
+              5
+            ]
+          }
+        }
+      },
+      "candidate": {
+        "input_domains": {
+          "^(?:exact_terminal_shifts|shift_11929|shift_11930|shift_11988|shift_11990|shift_11991|shift_11992|shift_11993|shift_11994)$": {
+            "shift_11929": [
+              0,
+              1
+            ],
+            "shift_11930": [
+              0,
+              1
+            ],
+            "shift_11988": [
+              0,
+              1
+            ],
+            "shift_11990": [
+              0,
+              1
+            ],
+            "shift_11991": [
+              0,
+              1
+            ],
+            "shift_11992": [
+              0,
+              1
+            ],
+            "shift_11993": [
+              0,
+              1
+            ],
+            "shift_11994": [
+              0,
+              1
+            ],
+            "exact_terminal_shifts": [
+              0,
+              128
+            ]
+          }
+        },
+        "reported_domains": {
+          "^(?:exact_terminal_shifts|shift_11929|shift_11930|shift_11988|shift_11990|shift_11991|shift_11992|shift_11993|shift_11994)$": {
+            "shift_11929": [
+              0,
+              1
+            ],
+            "shift_11930": [
+              0,
+              1
+            ],
+            "shift_11988": [
+              0,
+              1
+            ],
+            "shift_11990": [
+              0,
+              1
+            ],
+            "shift_11991": [
+              0,
+              1
+            ],
+            "shift_11992": [
+              0,
+              1
+            ],
+            "shift_11993": [
+              0,
+              1
+            ],
+            "shift_11994": [
+              0,
+              1
+            ],
+            "exact_terminal_shifts": [
+              2,
+              5
+            ]
+          }
+        }
+      }
+    }
+  }
+}

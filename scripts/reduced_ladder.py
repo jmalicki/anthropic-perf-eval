@@ -101,6 +101,10 @@ class Program:
     solver_status: str = ""
     caps: dict[str, int] | None = None  # issue widths every bundle was checked against
 
+    # Native schedule readers pass through lb_scope only from version-1 schedule JSON.
+    lb_scope: str | None = None
+    lb_scope_version: int | None = None
+
     @classmethod
     def from_bundles(
         cls,
@@ -110,6 +114,7 @@ class Program:
         *,
         cycles: int | None = None,
         solver_status: str = "",
+        lb_scope: str | None = None,
         note: str = "",
     ) -> "Program":
         """An executed program from its bundles, checked against the rung's machine.
@@ -124,7 +129,16 @@ class Program:
             cycles = len(bundles)
         elif cycles > len(bundles):
             raise ValueError(f"{cycles} executed cycles from {len(bundles)} bundles")
-        return cls(cycles, issue_counts(bundles), checked, note=note, solver_status=solver_status, caps=dict(ctx.caps))
+        return cls(
+            cycles,
+            issue_counts(bundles),
+            checked,
+            note=note,
+            solver_status=solver_status,
+            caps=dict(ctx.caps),
+            lb_scope=lb_scope,
+            lb_scope_version=1 if lb_scope is not None else None,
+        )
 
 
 class CapacityError(ValueError):
@@ -277,7 +291,7 @@ def cpsat_log_summary(text: str) -> dict:
 
 
 def native_cpsat_result(
-    ctx: "Context", schedule_cycles, lb_cycles, log: Path | None = None
+    ctx: "Context", schedule_cycles, lb_cycles, log: Path | None = None, *, lb_scope: str | None = None
 ) -> tuple[str, list["Bound"], str]:
     """(solver_status, bounds, cost note) of a native side: "" and nothing for the greedy; for
     CP-SAT, OPTIMAL only when the proved lower bound equals the schedule's makespan, and the model
@@ -286,7 +300,10 @@ def native_cpsat_result(
         return "", [], ""
     if schedule_cycles is None or lb_cycles is None:
         return "UNKNOWN (no CP-SAT bound recorded)", [], ""
-    status = "OPTIMAL" if lb_cycles == schedule_cycles else f"FEASIBLE (makespan {schedule_cycles}, bound {lb_cycles})"
+    if lb_cycles == schedule_cycles:
+        status = "OPTIMAL" if lb_scope is not None else "PROOF UNVERIFIED (no bound scope recorded)"
+    else:
+        status = f"FEASIBLE (makespan {schedule_cycles}, bound {lb_cycles})"
     cost = ""
     if log is not None and log.exists():
         c = cpsat_log_summary(log.read_text())
@@ -296,7 +313,17 @@ def native_cpsat_result(
                 f"{c['intervals']} intervals; {c['dtime']} dtime total, {c['wall']}s wall, best incumbent at "
                 f"{c['wall_to_best']}s wall; {ctx.native_cpsat.workers} workers"
             )
-    return status, [Bound(lb_cycles, "native op graph (this emission; CP-SAT model)", f"CP-SAT {status}")], cost
+    applies_to = {
+        "emission": "native op graph (this emission; CP-SAT model)",
+        "greedy_alap_restricted": "native op graph with hint-relative deadlines",
+        "declared_symmetry_restricted": "native op graph with unchecked declared ordering",
+        "greedy_alap_and_declared_symmetry_restricted": "native op graph with hint-relative deadlines and unchecked declared ordering",
+        "local_window": "native local scheduling window",
+        "local_window_greedy_alap_restricted": "native local scheduling window with hint-relative deadlines",
+        "local_window_declared_symmetry_restricted": "native local scheduling window with unchecked declared ordering",
+        "local_window_greedy_alap_and_declared_symmetry_restricted": "native local scheduling window with hint-relative deadlines and unchecked declared ordering",
+    }.get(lb_scope, "recorded native CP-SAT model (unspecified scope)")
+    return status, [Bound(lb_cycles, applies_to, f"CP-SAT {status}")] if lb_scope is not None else [], cost
 
 
 @dataclass
@@ -383,6 +410,11 @@ def verdict(outcome: Outcome | dict | None, rung: Rung) -> str:
     for side, program in (("native", native), ("reference", reference)):
         if "solver_status" not in program:
             unproved.append(f"{side} solver status not recorded")
+        elif side == "native" and rung.native_kind == "compiler" and program["solver_status"] == "OPTIMAL":
+            if program.get("lb_scope_version") != 1 or not program.get("lb_scope"):
+                unproved.append("native CP-SAT proof scope unverified")
+            elif program["lb_scope"] != "emission":
+                unproved.append(f"native CP-SAT optimum restricted to {program['lb_scope']}")
         elif program["solver_status"] not in ("", "OPTIMAL"):
             unproved.append(f"{side} CP-SAT {program['solver_status']}")
     if unproved:
@@ -1007,6 +1039,7 @@ def _cold_native(height: int, batch: int, rounds: int, mode: str):
             row.get("schedule_cycles"),
             row.get("lb_cycles"),
             out / Path(row["kernel"]).name.replace(".kernel.json", ".log"),
+            lb_scope=row.get("lb_scope"),
         )
         return Outcome(
             native=Program.from_bundles(
@@ -1015,6 +1048,7 @@ def _cold_native(height: int, batch: int, rounds: int, mode: str):
                 "PROVED (dataflow replay) + PASSED (values only); both layouts, seeds 123/9241, frame outside index",
                 cycles=row["cycles"],
                 solver_status=status,
+                lb_scope=row.get("lb_scope") if solver else None,
                 note=f"{solver.describe() if solver else 'greedy'}; allocated scratch {row['allocated_scratch_words']}"
                 + (f"; {cost}" if cost else ""),
             ),
@@ -1127,7 +1161,11 @@ def _public_bank(height: int, batch: int, banked: bool):
         )
         native_sim = simulate_samples(native, seeds=seeds)
         status, bounds, cost = native_cpsat_result(
-            ctx, native.get("schedule_cycles"), native.get("lb_cycles"), Path(schedule_json).with_suffix(".log")
+            ctx,
+            native.get("schedule_cycles"),
+            native.get("lb_cycles"),
+            Path(schedule_json).with_suffix(".log"),
+            lb_scope=native.get("lb_scope"),
         )
         matched, _, _ = build(height, batch, banked=banked)
         matched_sim = simulate_samples(matched, seeds=seeds)
@@ -1138,6 +1176,7 @@ def _public_bank(height: int, batch: int, banked: bool):
                 checked,
                 cycles=native_sim["cycles"],
                 solver_status=status,
+                lb_scope=native.get("lb_scope") if solver else None,
                 note=f"native {solver.describe() if solver else 'greedy'}, per-yield-wrapped contract"
                 + (f"; {cost}" if cost else ""),
             ),
@@ -1339,10 +1378,87 @@ def _slice_bounds(row: dict, side: str) -> list[Bound]:
     return bounds
 
 
+def native_stage1_row(batch: int, out: str, budget: int = 4) -> dict:
+    """Refine and replay a graded, values-only h10/r16 plan at this batch."""
+    from tempfile import TemporaryDirectory
+
+    from solver.count_bounds.replay import simulate_samples
+
+    default_shape = {"forest_height": 10, "batch_size": 256, "rounds": 16}
+    expected_shape = default_shape | {"batch_size": batch}
+
+    def replay(directory):
+        kernel, plan = directory / "kernel.json", directory / "plan.json"
+        data = json.loads(kernel.read_bytes())
+        actual = {key: data.get(key) for key in expected_shape}
+        if actual != expected_shape or data.get("values_only") is not True:
+            raise ValueError(
+                f"Stage 1 cache {kernel} does not contain the requested values-only h10/b{batch}/r16 kernel"
+            )
+        planned = json.loads(plan.read_bytes())["build_options"]
+        plan_shape = default_shape | {key: planned[key] for key in expected_shape if key in planned}
+        if plan_shape != expected_shape:
+            raise ValueError(f"Stage 1 cache {plan} does not contain the requested h10/b{batch}/r16 plan")
+        if planned.get("execution_contract") != "graded" or planned.get("values_only") is not True:
+            raise ValueError(f"Stage 1 cache {plan} does not describe a graded values-only plan")
+        cycles = simulate_samples(data, seeds=(123, 9241))["cycles"]
+        return {"cycles": cycles, "instrs": data["instrs"], "budget": budget}
+
+    revision = git_revision()
+    cacheable = bool(revision) and not revision.endswith("+dirty")
+    base = Path(out).resolve() / "stage1"
+    target = base / revision / f"b{batch}-budget{budget}" / "verified"
+    if cacheable and target.is_dir():
+        return replay(target)
+
+    parent = target.parent if cacheable else base
+    parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".refine-", dir=parent) as tmp:
+        pending = Path(tmp) / "output"
+        pending.mkdir()
+        kernel, plan = pending / "kernel.json", pending / "plan.json"
+        command = [
+            sys.executable,
+            "-m",
+            "scripts.emission_structure",
+            "refine",
+            "--batch-size",
+            str(batch),
+            "--budget",
+            str(budget),
+            "--execution-contract",
+            "graded",
+            "--out",
+            str(plan),
+            "--save-kernel",
+            str(kernel),
+            "--trace",
+            str(pending / "trace.json"),
+        ]
+        run = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+        (pending / "run.log").write_text(run.stdout + run.stderr)
+        if run.returncode or not (kernel.is_file() and plan.is_file()):
+            raise RuntimeError(f"Stage 1 refine failed at b{batch}: {(run.stderr or run.stdout).strip()[-300:]}")
+
+        result = replay(pending)
+        if cacheable:
+            # Only complete, replayed pairs reach the shared cache, and one
+            # successful generation never replaces another.
+            try:
+                pending.rename(target)
+            except OSError:
+                if not target.is_dir():
+                    raise
+                return replay(target)
+        return result
+
+
 def _batch_slice(public: int, batch: int, native_kind: str):
     groups = batch // 8
 
     def run(ctx: Context) -> Outcome:
+        if native_kind == "stage1" and ctx.native_cpsat is not None:
+            raise Refused("the Stage 1 refine rung currently schedules the picked plan with the greedy")
         ref_row = cached_slice(public_tape(public), groups, ctx.out)
         reference = _slice_program(ref_row, f"{public} tape", batch, ctx)
         bounds = _slice_bounds(ref_row, "reference")
@@ -1351,6 +1467,16 @@ def _batch_slice(public: int, batch: int, native_kind: str):
             nat_row = cached_slice(NATIVE_895, groups, ctx.out)
             native = _slice_program(nat_row, f"native 895 tape (sha256 {tape_sha(tape)[:12]})", batch, ctx)
             bounds += _slice_bounds(nat_row, "native")
+        elif native_kind == "stage1":
+            row = call_isolated("scripts.reduced_ladder:native_stage1_row", batch, str(ctx.out))
+            native = Program.from_bundles(
+                row["instrs"],
+                ctx,
+                "PROVED by the winning-plan build; PASSED (values only) on both layouts, seeds 123/9241",
+                cycles=row["cycles"],
+                note=f"emission_structure refine --batch-size {batch} --budget {row['budget']} (graded, greedy)",
+            )
+            bounds.append(Bound(capacity_floor(native.issues), "native op multiset", "capacity floor"))
         else:
             solver = ctx.native_cpsat
             row = call_isolated(
@@ -1363,7 +1489,11 @@ def _batch_slice(public: int, batch: int, native_kind: str):
                 solver.generator_flags() if solver else None,
             )
             status, solved, cost = native_cpsat_result(
-                ctx, row.get("schedule_cycles"), row.get("lb_cycles"), Path(row["log"]) if row.get("log") else None
+                ctx,
+                row.get("schedule_cycles"),
+                row.get("lb_cycles"),
+                Path(row["log"]) if row.get("log") else None,
+                lb_scope=row.get("lb_scope"),
             )
             native = Program.from_bundles(
                 row["instrs"],
@@ -1371,6 +1501,7 @@ def _batch_slice(public: int, batch: int, native_kind: str):
                 "PROVED + PASSED (values only), both layouts, seeds 123/9241",
                 cycles=row["cycles"],
                 solver_status=status,
+                lb_scope=row.get("lb_scope") if solver else None,
                 note="generic native flags (reduced_full_kernels packet mode), "
                 + (solver.describe() if solver else "greedy")
                 + (f"; {cost}" if cost else ""),
@@ -1401,15 +1532,18 @@ def native_cold_row(
         "kernel": str(kernel),
         "schedule_cycles": row.get("schedule_cycles"),
         "lb_cycles": row.get("lb_cycles"),
+        "lb_scope": row.get("lb_scope"),
         "log": str(Path(out) / row["kernel"].replace(".kernel.json", ".log")),
     }
 
 
-for _native in ("895", "generic"):
+for _native in ("895", "generic", "stage1"):
     for _public in (880, 864, 865):
         for _batch in (8, 32, 64, 128):
             if _native == "generic" and _batch == 8:
                 continue  # the generic packet mode needs 32 index words
+            if _native == "stage1" and _batch != 32:
+                continue  # Stage 1 compares its first reduced-batch study at b32
             register(
                 Rung(
                     name=f"slice/h10-b{_batch}-r16/{_native}-vs-{_public}",
@@ -1430,12 +1564,12 @@ for _native in ("895", "generic"):
                     ).format(b=_batch),
                     # the public tapes overwrite header and tree and hard-code the 7-word image
                     memory_contract="graded,layouts=frozen7",
-                    native_how=(
-                        "the graded 895 tape (artifacts/native/895.kernel.json), sliced and rescheduled exactly "
-                        "as the reference"
-                        if _native == "895"
-                        else f"generate_ssa_kernel.py greedy, reduced_full_kernels packet mode at h10/b{_batch}/r16"
-                    ),
+                    native_how={
+                        "895": "the graded 895 tape (artifacts/native/895.kernel.json), sliced and rescheduled exactly "
+                        "as the reference",
+                        "generic": f"generate_ssa_kernel.py greedy, reduced_full_kernels packet mode at h10/b{_batch}/r16",
+                        "stage1": f"emission_structure refine --batch-size {_batch} --budget 4 (graded, greedy)",
+                    }[_native],
                     reference_how=(
                         f"scripts/research/public_batch_slice.py: word-level slice of the {_public} tape for "
                         f"groups 0..{_batch // 8 - 1}, retimed over kernel_lift's fixed graph with greedy and CP-SAT"
@@ -1443,7 +1577,7 @@ for _native in ("895", "generic"):
                     reference_kind="public-slice",
                     # The 895 side is the compiler's b256 tape sliced and rescheduled by a research tool, not
                     # what the compiler emits at this batch (stricter reading of #232 review item 2).
-                    native_kind="compiler" if _native == "generic" else "research-synth",
+                    native_kind="research-synth" if _native == "895" else "compiler",
                     run=_batch_slice(_public, _batch, _native),
                     cost="medium",
                     doc="docs/research/reduced-ladder.md",
@@ -1746,7 +1880,11 @@ def _round_prefix(public: int, batch: int, rounds: int, variant: str):
                 raise RuntimeError("native kernel not PROVED by the dataflow replay")
             how = f"scripts/research/prefix_native.py {variant}"
         status, solved, cost = native_cpsat_result(
-            ctx, native_row.get("schedule_cycles"), native_row.get("lb_cycles"), log
+            ctx,
+            native_row.get("schedule_cycles"),
+            native_row.get("lb_cycles"),
+            log,
+            lb_scope=native_row.get("lb_scope"),
         )
         native = Program.from_bundles(
             native_row["instrs"],
@@ -1754,6 +1892,7 @@ def _round_prefix(public: int, batch: int, rounds: int, variant: str):
             "PROVED + PASSED (values only), both layouts",
             cycles=native_row["cycles"],
             solver_status=status,
+            lb_scope=native_row.get("lb_scope") if solver else None,
             note=f"{how}, " + (solver.describe() if solver else "greedy") + (f"; {cost}" if cost else ""),
         )
         return Outcome(
@@ -2246,12 +2385,31 @@ def not_run_text(rung: Rung) -> str:
     return f"not run at this revision{needs}"
 
 
+def _native_solver_bound(bound: dict) -> bool:
+    # Persisted native_cpsat_result labels, including those written before scope versioning.
+    return bound["how"].startswith("CP-SAT ") and bound["applies_to"].startswith(
+        ("native op graph", "native local scheduling window", "recorded native CP-SAT model")
+    )
+
+
+def _verified_bound(native: dict | None, bound: dict) -> bool:
+    return not _native_solver_bound(bound) or bool(
+        native and native.get("lb_scope_version") == 1 and native.get("lb_scope")
+    )
+
+
 def native_minus_bound(native: dict | None, bounds: list[dict]) -> str:
     """Native cycles minus the strongest bound that covers the native side (its own lowering
     family or op graph, or the interface). Never a bound on the reference's graph."""
     if not native or native.get("cycles") is None or native.get("cycles_kind") != "executed":
         return "—"
-    own = [b["cycles"] for b in bounds if b["applies_to"].startswith(("native", "interface"))]
+    own = [
+        b["cycles"]
+        for b in bounds
+        if b["applies_to"].startswith(("native", "interface"))
+        and _verified_bound(native, b)
+        and (not _native_solver_bound(b) or native.get("lb_scope") == "emission")
+    ]
     return str(native["cycles"] - max(own)) if own else "—"
 
 
@@ -2318,7 +2476,10 @@ def markdown_table(results: dict, names=None) -> str:
             outcome = entry["outcome"]
             native, reference, bounds = outcome["native"], outcome["reference"], outcome["bounds"]
             verdict_text = entry_verdict(name, entry)
-        bound_text = "; ".join(f"≥{b['cycles']} ({b['applies_to']}; {b['how']})" for b in bounds) or "—"
+        bound_text = (
+            "; ".join(f"≥{b['cycles']} ({b['applies_to']}; {b['how']})" for b in bounds if _verified_bound(native, b))
+            or "—"
+        )
         gap = native_minus_bound(native, bounds)
         rows.append(
             f"| `{name}` | {rung.owner} | {rung.machine.split()[0]} | {rung.native_kind} | "
@@ -2351,7 +2512,8 @@ FAMILY_NOTES = {
         "`895-vs-*` rungs slice the graded 895 "
         "tape with the same slicer and rescheduler (like for like: both are b256 emissions on fixed frozen "
         "addresses); `generic-vs-*` rungs compile natively at the reduced batch with generic flags (not the "
-        "895 configuration). **Regime caveat:** at b8-b128 the slices sit near the longest path of their own "
+        "895 configuration). The `stage1-vs-*` rungs pick an emission plan at batch 32 using Stage 1 refine, "
+        "then schedule it with the greedy. **Regime caveat:** at b8-b128 the slices sit near the longest path of their own "
         "graph and far above their capacity floor, i.e. they are latency-bound, while the b256 kernels are "
         "throughput-bound. A batch-slice verdict therefore compares per-group dependence depth plus setup, not "
         "the work-lane gap that separates 895 from 880 at full size."

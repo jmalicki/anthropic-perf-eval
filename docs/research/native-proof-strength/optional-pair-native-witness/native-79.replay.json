@@ -1,0 +1,73 @@
+{
+  "compiler_revision": "252750d5823fd1da5f068be15a38f2f7305604fa",
+  "installed_native_extension_sha256": "5485632c01ca913251f66fd01ea77ec8de70ccd4028cf4898608e4e1fb97cbab",
+  "original_model_sha256": "31bcaec9d6c5e9a5aa1aa1503ed7e790d4160528a0addb99c9af8d5781bb1608",
+  "regenerated_model_sha256": "31bcaec9d6c5e9a5aa1aa1503ed7e790d4160528a0addb99c9af8d5781bb1608",
+  "regenerated_model_matches_original": true,
+  "solver_witness_archive_sha256": "4fc1f9f9b6d310eda263d545878fae2a5e1fe7e0419eb28a4c10181a5d3c2b94",
+  "source_indexed_assignment_sha256": "c3a8f7077f1af06e14afd6a6abe3bcbba783049a321b2b3bd4acdd66cd67221d",
+  "fixed_original_variables": 3338,
+  "physical_kernel_sha256": "e905f6b8ef4953b27f037c41f458117c035f7e46f6b8ffe515e818c4b331835a",
+  "physical_kernel_reproduced_byte_for_byte": true,
+  "native_replay_log_sha256": "6d0d17ee779d61a4aba480d4a8caeac7fe6093af1605ef9d4cb03f73ff27f890",
+  "scheduled_cycles": 79,
+  "physical_bundles": 79,
+  "pause_bundles": 0,
+  "lowered_operations": 883,
+  "maximum_slots_used_by_engine": {
+    "alu": 12,
+    "flow": 1,
+    "load": 2,
+    "store": 2,
+    "valu": 6
+  },
+  "valu_scalarizations": 57,
+  "physical_peak_live_words": 461,
+  "largest_scratch_address": 460,
+  "dataflow_final_stored_words_all_inputs": "proved",
+  "values_only_reference": "passed",
+  "frame_preserving_samples": {
+    "status": "passed",
+    "layouts": [
+      "frozen7",
+      "local8"
+    ],
+    "seeds": [
+      123,
+      9241
+    ],
+    "cases": 4
+  },
+  "generator_flags": [
+    "--forest-height",
+    "4",
+    "--n-nodes",
+    "31",
+    "--batch-size",
+    "32",
+    "--rounds",
+    "5",
+    "--execution-contract",
+    "graded",
+    "--values-only",
+    "--merge-hash-stages",
+    "--index-form",
+    "mirrored",
+    "--cached-select",
+    "bits-flow",
+    "--select-bit-source",
+    "path",
+    "--cpsat-deterministic-time",
+    "1",
+    "--cpsat-time-limit",
+    "300",
+    "--cpsat-workers",
+    "1",
+    "--cpsat-greedy-alap-slack",
+    "none",
+    "--cpsat-symmetry-rows",
+    "none",
+    "--cpsat-objective",
+    "makespan"
+  ]
+}

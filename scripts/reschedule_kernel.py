@@ -20,6 +20,9 @@ Two schedulers, both written for an arbitrary externally supplied op graph:
   ``--hint original``). This is "CP-SAT on their ops", the same solver and constraint
   form as our model, not our SSA pipeline (which needs SSA values, not fixed addresses).
 
+``--cpsat-mandatory-window-floor`` certifies additional makespan lower bounds using
+two-sided issue windows of mandatory physical engine operations.
+
 ``--value-deps`` schedules on value dependencies only (addresses re-allocated): the
 write-after-read/write-after-write scratch edges are dropped, so no kernel is emitted; it is a
 relaxation whose CP-SAT bound holds for any re-allocation.
@@ -72,7 +75,9 @@ from scripts.kernel_lift import (  # noqa: E402
     value_dependency_graph,
 )
 from scripts.kernel_memory_use import peak_live_words, scratch_values  # noqa: E402
+from scripts.research.retiming_windows import mandatory_window_floor, price_issue_domains  # noqa: E402
 from scripts.research.retiming_revectorization import alu_octets, verified_octets  # noqa: E402
+from scripts.research.window_escape import window_escape_domains  # noqa: E402
 from verification.memory_alias import MemLayout, load_kernel, trace_memory  # noqa: E402
 
 
@@ -83,8 +88,8 @@ from verification.memory_alias import MemLayout, load_kernel, trace_memory  # no
 
 def greedy(g, priority: str = "height", *, project_valu_shift: bool = False) -> list[int]:
     """List-schedule the graph, one co-issue group (usually a single op) at a time.
-    `priority`: "height" (longest path to the end first, ties by original cycle) or
-    "original" (original cycle first, i.e. replay the kernel's own order).
+    `priority`: "height" (longest path to the end first, ties by earliest original cycle),
+    "height-late" (ties by latest original cycle), or "original" (original cycle first).
     Set `project_valu_shift` to allow synchronous scalar encodings in the calendar.
     """
     c = condense(g)
@@ -111,7 +116,8 @@ def greedy(g, priority: str = "height", *, project_valu_shift: bool = False) -> 
         first = c.members[x][0]
         if priority == "original":
             return (g.ops[first].cycle, first)
-        return (-h[first], g.ops[first].cycle, first)
+        cycle = g.ops[first].cycle
+        return (-h[first], -cycle if priority == "height-late" else cycle, first)
 
     waiting: dict[int, list[int]] = collections.defaultdict(list)  # cycle -> groups ready then
     waiting[0] = [x for x in range(m) if remaining[x] == 0]
@@ -269,26 +275,6 @@ def certified_price_floor(g, heads, heights, lower, certificate, *, shiftable, f
     return result
 
 
-def price_issue_domains(groups, lower, upper, cutoffs):
-    """Intersect proved cutoffs and propagate the resulting precedence domains."""
-    lows = [max(lower[i] for i in members) for members in groups.members]
-    highs = [min(upper[i] for i in members) for members in groups.members]
-    for cut in cutoffs:
-        group = groups.group[cut["operations"][0]]
-        threshold = cut["tick"]
-        if cut["at_or_before"]:
-            highs[group] = min(highs[group], threshold)
-        else:
-            lows[group] = max(lows[group], threshold + 1)
-    for group in groups.order:
-        for pred, lag in groups.preds[group]:
-            lows[group] = max(lows[group], lows[pred] + lag)
-    for group in reversed(groups.order):
-        for succ, lag in groups.succs[group]:
-            highs[group] = min(highs[group], highs[succ] - lag)
-    return [lows[group] for group in groups.group], [highs[group] for group in groups.group]
-
-
 class RetimingBackendError(IndexError):
     """The known retiming presolve exception also occurred without a hint."""
 
@@ -342,9 +328,13 @@ def cpsat(
     seed: int = 0,
     *,
     use_capacity_floor: bool = True,
+    use_mandatory_window_floor: bool = False,
+    propagate_mandatory_windows: bool = False,
+    use_window_escape: bool = False,
     project_valu_shift: bool = False,
     revectorize_alu: bool = False,
     source_octets: tuple[tuple[int, ...], ...] | None = None,
+    optional_octets: tuple[tuple[int, ...], ...] | None = None,
     target_horizon: int | None = None,
     price_certificates=(),
     price_cutoff_budget: int = 0,
@@ -367,7 +357,15 @@ def cpsat(
     }
     if source_octets is not None and revectorize_alu:
         raise ValueError("source octets and discovered ALU octets are alternative modes")
-    octets = alu_octets(g.ops) if revectorize_alu else (source_octets or ())
+    if optional_octets is not None:
+        if revectorize_alu or source_octets is not None:
+            raise ValueError("specify only one source of fusion choices")
+        allowed = set(alu_octets(g.ops))
+        if len(set(optional_octets)) != len(optional_octets) or any(group not in allowed for group in optional_octets):
+            raise ValueError("invalid optional fusion choices")
+        octets = optional_octets
+    else:
+        octets = alu_octets(g.ops) if revectorize_alu else (source_octets or ())
     warm_fusions = set(source_octets or ())
     if warm_fusions:
         verified_octets(g.ops, hint, octets)
@@ -376,6 +374,25 @@ def cpsat(
     floor = capacity_window_floor(g, lo, h, shiftable, flexible_alu=flexible_alu) if use_capacity_floor else None
     lower = max(critical_path, floor["bound"]) if floor else critical_path
     horizon = target_horizon if target_horizon is not None else max(s + 1 for s in hint)
+    use_mandatory_window_floor |= propagate_mandatory_windows
+    window = (
+        mandatory_window_floor(
+            g,
+            c,
+            lo,
+            h,
+            shiftable,
+            flexible_alu,
+            lower=lower,
+            horizon=horizon,
+            propagate=propagate_mandatory_windows,
+        )
+        if use_mandatory_window_floor
+        else None
+    )
+    window_info = {"mandatory_window_floor": window} if use_mandatory_window_floor else {}
+    if window is not None:
+        lower = window["bound"]
     price_bound = 0
     price_info = {}
     cutoffs = []
@@ -412,25 +429,49 @@ def cpsat(
             for a, want_a, b, want_b in zip(lo, previous_lo, upper, previous_hi, strict=True)
         )
         lower = max(lower, max(a + height for a, height in zip(lo, h, strict=True)))
-    if horizon < critical_path or price_bound > horizon or contradictory_domains:
+    escape_info = {}
+    guarded_deadlines = []
+    escape_infeasible = False
+    if use_window_escape and lower <= horizon:
+        lower, upper, guarded_deadlines, probes = window_escape_domains(
+            g, c, lo, upper, h, lower, horizon, excluded=shiftable | flexible_alu
+        )
+        escape_info = {"window_escape": {"probes": probes, "guarded_deadlines": len(guarded_deadlines)}}
+        escape_infeasible = lower > horizon
+    window_infeasible = window is not None and window["bound"] > horizon
+    if (
+        horizon < critical_path
+        or price_bound > horizon
+        or contradictory_domains
+        or window_infeasible
+        or escape_infeasible
+    ):
         if contradictory_domains:
             price_bound = max(price_bound, horizon + 1)
         proof_source = "critical_path" if horizon < critical_path else "resource_price"
         if contradictory_domains:
             proof_source = "resource_price_domains"
+        if window_infeasible:
+            proof_source = "mandatory_window"
+        if escape_infeasible:
+            proof_source = "window_escape"
         return (
             None,
             set(),
             {
                 "status": "INFEASIBLE",
-                "bound": max(critical_path, price_bound),
+                "bound": lower
+                if escape_infeasible
+                else max(critical_path, price_bound, window["bound"] if window is not None else 0),
                 "critical_path": critical_path,
                 "capacity_floor": floor,
                 "horizon": horizon,
                 "deterministic_time": 0.0,
                 "stop": "proof",
                 "proof_source": proof_source,
+                **window_info,
                 **price_info,
+                **escape_info,
             },
         )
     m = cp_model.CpModel()
@@ -438,6 +479,12 @@ def cpsat(
     for (s, d), lat in sorted(g.edges.items()):
         m.Add(start[d] >= start[s] + lat)
     makespan = m.NewIntVar(min(lower, horizon), horizon, "makespan")
+    if guarded_deadlines:
+        first_horizon = m.NewBoolVar("window_escape_first_horizon")
+        m.Add(makespan == lower).OnlyEnforceIf(first_horizon)
+        m.Add(makespan >= lower + 1).OnlyEnforceIf(first_horizon.Not())
+        for i, deadline in guarded_deadlines:
+            m.Add(start[i] <= deadline).OnlyEnforceIf(first_horizon)
     if lower > horizon:
         m.Add(makespan >= lower)
     # Every op reaches a sink in the condensed graph. Ops in a co-issue group
@@ -503,8 +550,14 @@ def cpsat(
             m.AddCumulative([iv for iv, _ in issues], [d for _, d in issues], cap)
     if use_hint:
         for i in range(g.n):
-            tick = min(max(hint[i], lo[i]), upper[i]) if target_horizon is not None or cutoffs else hint[i]
+            tick = (
+                min(max(hint[i], lo[i]), upper[i])
+                if target_horizon is not None or cutoffs or use_window_escape
+                else hint[i]
+            )
             m.AddHint(start[i], tick)
+        if guarded_deadlines:
+            m.AddHint(first_horizon, int(horizon == lower))
         m.AddHint(makespan, horizon)
     m.Minimize(makespan)
     solver = cp_model.CpSolver()
@@ -548,7 +601,9 @@ def cpsat(
         "branches": response.num_branches,
         "critical_path": critical_path,
         "capacity_floor": floor,
+        **window_info,
         **price_info,
+        **escape_info,
     }
     if attempts:
         info["attempts"] = [
@@ -559,13 +614,13 @@ def cpsat(
         info["first_incumbent"] = first_incumbent or None
     if source_octets is not None:
         info["encoding"] = "independent"
-    if revectorize_alu or source_octets is not None:
+    if revectorize_alu or source_octets is not None or optional_octets is not None:
         info["octet_candidates"] = len(octets)
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return None, set(), info
     sched = [solver.Value(v) for v in start]
     fused = tuple(lanes for lanes, literal in fusions.items() if solver.value(literal))
-    if revectorize_alu or source_octets is not None:
+    if revectorize_alu or source_octets is not None or optional_octets is not None:
         info["revectorized"] = fused
     shifted = (
         _recover_shifted(g, sched, shiftable, fused)
@@ -640,6 +695,21 @@ def main() -> int:
     ap.add_argument("--cpsat-time-limit", type=float, default=3600.0, help="wall-clock backstop")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--no-cpsat-capacity-floor", action="store_true", help="ablate the head/tail capacity bound")
+    ap.add_argument(
+        "--cpsat-mandatory-window-floor",
+        action="store_true",
+        help="certify an additional bound from two-sided mandatory engine windows",
+    )
+    ap.add_argument(
+        "--cpsat-propagate-mandatory-windows",
+        action="store_true",
+        help="also use saturated windows and propagate the resulting bounds through precedence",
+    )
+    ap.add_argument(
+        "--cpsat-window-escape",
+        action="store_true",
+        help="tighten deadlines when one-spare-slot windows force a pair's common predecessors earlier",
+    )
     ap.add_argument(
         "--project-valu-shift",
         action="store_true",
@@ -767,6 +837,9 @@ def main() -> int:
             args.valu_shift or args.project_valu_shift,
             log=not args.quiet,
             use_capacity_floor=not args.no_cpsat_capacity_floor,
+            use_mandatory_window_floor=args.cpsat_mandatory_window_floor,
+            propagate_mandatory_windows=args.cpsat_propagate_mandatory_windows,
+            use_window_escape=args.cpsat_window_escape,
             project_valu_shift=args.project_valu_shift,
             revectorize_alu=args.revectorize_alu,
             target_horizon=args.target_horizon,

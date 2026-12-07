@@ -1,0 +1,243 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "baseline_sha256": "70e11b6531db206cac21eb2b3f9872ccd225115df6a625bb2d5998f7661c2ed0",
+  "exact_sha256": "488a6deea03122f894009edb05274efece3964fca92d53f173602712b739c5ef",
+  "candidate_sha256": "5fd0ef21cba66ba5fc2514375a8a1a3fa4a6fe044744fd485c8456d7b29ba1b2",
+  "horizon": 882,
+  "exact_service_added_variables": 5177,
+  "exact_service_added_rows": 12523,
+  "compact_service_added_variables": 1080,
+  "compact_service_added_rows": 2160,
+  "optimistic_prefix": {
+    "width": 14,
+    "clock_events": 1079,
+    "issue_terms": 1079,
+    "guarded_issues": 0,
+    "potential_lanes": 3879,
+    "hinted_lanes": 638,
+    "eligible_balanced_groups": 241,
+    "represented_groups": 241,
+    "exact_fallback_groups": 0,
+    "representative_families": {
+      "first_write": 241
+    },
+    "replaced_potential_intervals": 2169,
+    "examples": [
+      {
+        "choice": "shift_10",
+        "clock": "shifted_dest_start_10",
+        "hint_clock": 0,
+        "all_arm_edges": [
+          [
+            "c10",
+            0,
+            -12028
+          ],
+          [
+            "alu_c10_0",
+            0,
+            null
+          ],
+          [
+            "alu_c10_1",
+            0,
+            null
+          ],
+          [
+            "alu_c10_2",
+            0,
+            null
+          ],
+          [
+            "alu_c10_3",
+            0,
+            null
+          ],
+          [
+            "alu_c10_4",
+            0,
+            null
+          ],
+          [
+            "alu_c10_5",
+            0,
+            null
+          ],
+          [
+            "alu_c10_6",
+            0,
+            null
+          ],
+          [
+            "alu_c10_7",
+            0,
+            null
+          ]
+        ]
+      },
+      {
+        "choice": "shift_11",
+        "clock": "shifted_dest_start_11",
+        "hint_clock": 1,
+        "all_arm_edges": [
+          [
+            "c11",
+            0,
+            -12038
+          ],
+          [
+            "alu_c11_0",
+            0,
+            null
+          ],
+          [
+            "alu_c11_1",
+            0,
+            null
+          ],
+          [
+            "alu_c11_2",
+            0,
+            null
+          ],
+          [
+            "alu_c11_3",
+            0,
+            null
+          ],
+          [
+            "alu_c11_4",
+            0,
+            null
+          ],
+          [
+            "alu_c11_5",
+            0,
+            null
+          ],
+          [
+            "alu_c11_6",
+            0,
+            null
+          ],
+          [
+            "alu_c11_7",
+            0,
+            null
+          ]
+        ]
+      },
+      {
+        "choice": "shift_12",
+        "clock": "shifted_dest_start_12",
+        "hint_clock": 2,
+        "all_arm_edges": [
+          [
+            "c12",
+            0,
+            -12048
+          ],
+          [
+            "alu_c12_0",
+            0,
+            null
+          ],
+          [
+            "alu_c12_1",
+            0,
+            null
+          ],
+          [
+            "alu_c12_2",
+            0,
+            null
+          ],
+          [
+            "alu_c12_3",
+            0,
+            null
+          ],
+          [
+            "alu_c12_4",
+            0,
+            null
+          ],
+          [
+            "alu_c12_5",
+            0,
+            null
+          ],
+          [
+            "alu_c12_6",
+            0,
+            null
+          ],
+          [
+            "alu_c12_7",
+            0,
+            null
+          ]
+        ]
+      },
+      {
+        "choice": "shift_13",
+        "clock": "shifted_dest_start_13",
+        "hint_clock": 3,
+        "all_arm_edges": [
+          [
+            "c13",
+            0,
+            -12058
+          ],
+          [
+            "alu_c13_0",
+            0,
+            null
+          ],
+          [
+            "alu_c13_1",
+            0,
+            null
+          ],
+          [
+            "alu_c13_2",
+            0,
+            null
+          ],
+          [
+            "alu_c13_3",
+            0,
+            null
+          ],
+          [
+            "alu_c13_4",
+            0,
+            null
+          ],
+          [
+            "alu_c13_5",
+            0,
+            null
+          ],
+          [
+            "alu_c13_6",
+            0,
+            null
+          ],
+          [
+            "alu_c13_7",
+            0,
+            null
+          ]
+        ]
+      }
+    ],
+    "new_variables": 1080,
+    "new_rows": 2159,
+    "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7"
+  },
+  "hint_makespan": 883,
+  "hint_assignment_verified_without_search": true,
+  "required_prefix_before_optional": 691,
+  "startup_deficit_at_target": 53
+}

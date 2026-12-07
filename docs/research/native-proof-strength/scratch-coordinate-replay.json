@@ -1,0 +1,245 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "guide_sha256": "76ff830c7fbf69986a16326d908d2f3cb685b22fa2daac8002e4037bfc16e205",
+  "active_issue_clocks": 18376,
+  "selected_shifts": 907,
+  "mandatory_scratch_intervals": 11932,
+  "guarded_scratch_intervals": 67,
+  "incumbent": {
+    "active_intervals": 11932,
+    "malformed_intervals": 0,
+    "word_ticks": 1011544,
+    "peak": 1469,
+    "peak_ticks": [
+      436
+    ],
+    "overloaded_ticks": 0
+  },
+  "incumbent_rebuilt": {
+    "active_intervals": 11932,
+    "malformed_intervals": 0,
+    "word_ticks": 1011544,
+    "peak": 1469,
+    "peak_ticks": [
+      436
+    ],
+    "overloaded_ticks": 0
+  },
+  "guide_as_archived": {
+    "active_intervals": 11932,
+    "malformed_intervals": 6143,
+    "word_ticks": 1012171,
+    "peak": 1485,
+    "peak_ticks": [
+      436
+    ],
+    "overloaded_ticks": 0
+  },
+  "guide_rebuilt": {
+    "active_intervals": 11932,
+    "malformed_intervals": 11,
+    "word_ticks": 1029905,
+    "peak": 1503,
+    "peak_ticks": [
+      465
+    ],
+    "overloaded_ticks": 0
+  },
+  "radius_two_rejection": "empty variable hull during closure at index 10674",
+  "radius_three_mandatory_part": {
+    "active_intervals": 11932,
+    "malformed_intervals": 0,
+    "word_ticks": 786753,
+    "peak": 1227,
+    "peak_ticks": [
+      462
+    ],
+    "overloaded_ticks": 0
+  },
+  "radius_three_before_rebuild": {
+    "active_intervals": 11932,
+    "malformed_intervals": 11932,
+    "word_ticks": 4395337,
+    "peak": 8125,
+    "peak_ticks": [
+      54
+    ],
+    "overloaded_ticks": 798
+  },
+  "radius_three_rebuilt": {
+    "active_intervals": 11932,
+    "malformed_intervals": 0,
+    "word_ticks": 1003153,
+    "peak": 1479,
+    "peak_ticks": [
+      462
+    ],
+    "overloaded_ticks": 0
+  },
+  "radius_three_source_replay": {
+    "violations": {
+      "cumul_valu": 1,
+      "cumul_alu": 1,
+      "cumul_load": 1,
+      "cumul_flow": 1,
+      "no_overlap_flow": 1
+    },
+    "resources": {
+      "cumul_valu": {
+        "capacity": 6,
+        "peak": 10,
+        "overloaded_ticks": 154,
+        "total_excess": 183,
+        "worst": [
+          [
+            13,
+            4
+          ],
+          [
+            14,
+            4
+          ],
+          [
+            16,
+            3
+          ],
+          [
+            88,
+            3
+          ],
+          [
+            20,
+            2
+          ]
+        ]
+      },
+      "cumul_alu": {
+        "capacity": 12,
+        "peak": 28,
+        "overloaded_ticks": 100,
+        "total_excess": 334,
+        "worst": [
+          [
+            18,
+            16
+          ],
+          [
+            87,
+            12
+          ],
+          [
+            123,
+            12
+          ],
+          [
+            13,
+            10
+          ],
+          [
+            113,
+            9
+          ]
+        ]
+      },
+      "cumul_load": {
+        "capacity": 2,
+        "peak": 4,
+        "overloaded_ticks": 39,
+        "total_excess": 70,
+        "worst": [
+          [
+            11,
+            2
+          ],
+          [
+            12,
+            2
+          ],
+          [
+            13,
+            2
+          ],
+          [
+            41,
+            2
+          ],
+          [
+            43,
+            2
+          ]
+        ]
+      },
+      "cumul_store": {
+        "capacity": 2,
+        "peak": 2,
+        "overloaded_ticks": 0,
+        "total_excess": 0,
+        "worst": []
+      },
+      "cumul_flow": {
+        "capacity": 1,
+        "peak": 4,
+        "overloaded_ticks": 14,
+        "total_excess": 19,
+        "worst": [
+          [
+            17,
+            3
+          ],
+          [
+            28,
+            2
+          ],
+          [
+            55,
+            2
+          ],
+          [
+            63,
+            2
+          ],
+          [
+            11,
+            1
+          ]
+        ]
+      },
+      "no_overlap_flow": {
+        "capacity": 1,
+        "peak": 4,
+        "overloaded_ticks": 14,
+        "total_excess": 19,
+        "worst": [
+          [
+            17,
+            3
+          ],
+          [
+            28,
+            2
+          ],
+          [
+            55,
+            2
+          ],
+          [
+            63,
+            2
+          ],
+          [
+            11,
+            1
+          ]
+        ]
+      },
+      "cumul_scratch": {
+        "capacity": 1535,
+        "peak": 1479,
+        "overloaded_ticks": 0,
+        "total_excess": 0,
+        "worst": []
+      }
+    }
+  },
+  "radius_three_assignment_sha256": "64b751d7454e9c5bebd2884720a0e35bb094c5a2fb847baff9569241f32380c8"
+}

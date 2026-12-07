@@ -1,0 +1,14 @@
+{
+  "source": "befbf7937d193dfe39320970f157440fdcd6308e884c62c48e2da91e6a7574e0",
+  "floor_model": "2534e5916335e398bb9a5c4cd462ba976095d0d0e6fe132d2787b21d453b85d8",
+  "ablation_model": "64b9af49ba4326e933a4fb297ba2810a90fec790ece1121312b4fbeb688dae17",
+  "fixed_new_offers": 124,
+  "status": "FEASIBLE",
+  "deterministic_time": 4.002814273219368,
+  "branches": 8820,
+  "conflicts": 0,
+  "lp_iterations": 17097,
+  "objective": 883.0,
+  "bound": 882.0,
+  "same_original_assignment": false
+}

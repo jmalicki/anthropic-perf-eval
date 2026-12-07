@@ -1,0 +1,5 @@
+[
+{"branches":0,"conflicts":0,"constraint_counts":{"bool_or":507,"linear":399},"deterministic_budget":2,"deterministic_time":0.00045004200000000005,"feasible":8,"horizon":12153,"lag_counts":{"guarded":128,"unconditional":1280},"minimum_idle":52,"source_sha256":"befbf7937d193dfe39320970f157440fdcd6308e884c62c48e2da91e6a7574e0","status":"OPTIMAL","upper":8,"width":1},
+{"branches":758,"conflicts":3,"constraint_counts":{"bool_or":507,"linear":399},"deterministic_budget":2,"deterministic_time":0.003632277778450954,"feasible":40,"horizon":12153,"lag_counts":{"guarded":128,"unconditional":1280},"minimum_idle":80,"source_sha256":"befbf7937d193dfe39320970f157440fdcd6308e884c62c48e2da91e6a7574e0","status":"OPTIMAL","upper":40,"width":2},
+{"branches":7622,"conflicts":55,"constraint_counts":{"bool_or":507,"linear":399},"deterministic_budget":2,"deterministic_time":0.05792667917133363,"feasible":74,"horizon":12153,"lag_counts":{"guarded":128,"unconditional":1280},"minimum_idle":106,"source_sha256":"befbf7937d193dfe39320970f157440fdcd6308e884c62c48e2da91e6a7574e0","status":"OPTIMAL","upper":74,"width":3}
+]
