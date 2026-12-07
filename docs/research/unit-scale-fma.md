@@ -1,9 +1,46 @@
 # Removing unit multipliers from packet-address FMAs
 
-The current compiler offers both unit-multiplier identities in the native
-[unit-FMA scheduling choice](native-unit-fma-choice/README.md). The earlier eager
-rewrite below is an archived control. Its greedy measurements do not describe the
-open scheduler.
+The compiler supports eager lowering via `--transform unit-scale-fma` and an
+[open CP-SAT choice](native-unit-fma-choice/README.md). Both use the same
+coefficient proof. Eager lowering keeps the destination, runs after deferred
+packet addresses and explicit address forms, and lets normal dependency
+construction, dead-code removal and scalar shifting process the new operations.
+Both options are opt-in. Use one mode at a time.
+
+## Current native reproduction
+
+The checked-in [883 reserve plan](../studies/stage1-graded-883-plan.json)
+produces the same full control tape. The shortened input is its first 11 rounds.
+It retains all groups and address forms, trims the three round-prefix arrays
+and drops strided readouts after round 10.
+
+| Rounds | Cycles original → eager | Arithmetic lanes | LOAD | FLOW | STORE | Peak scratch |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 11 | 710 → 709 | 37,286 → 37,278 | 1,399 → 1,398 | 573 | 95 | 1,162 → 1,156 |
+| 16 | 883 → 884 | 52,655 → 52,647 | 1,655 → 1,654 | 861 | 95 | 1,224 → 1,254 |
+
+Both eager arms lower 32 round-9 FMAs. The full arm moves eight of those
+subtraction lanes to ALU. The complete paired kernels passed symbolic
+machine-to-SSA checking and full protected-frame replay on both header layouts
+with seeds 123 and 9241. These are deterministic greedy executions without a
+solver.
+
+The ordered instruction-list digests for the 11-round pair are
+`ff8910a2014be2ac8d4ac9b88df39d3b4184e1474e29d35b62bfcc26dbc9d26b` and
+`f1c870baf1879f227d8e54304dbd602e826087b2a9bcfcfec5aa939786ef6cf6`.
+The 16-round digests are
+`4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b` and
+`d6aa5f17930275c151362dbff44a8abe58819b0e4e9b913aae2eef2d5170a0d5`.
+
+```sh
+uv run python scripts/build_slot.py run --slot any-build --who unit-fma \
+    --purpose 'reproduce the reserve pair' --minutes 4 -- \
+    uv run python -m scripts.research.greedy_neighbourhood \
+    --plan docs/studies/stage1-graded-883-plan.json --only plan/justify10 \
+    --variant-append unit-scale-fma --out artifacts/unit-fma-reserve
+```
+
+## Archived evidence
 
 On the [late-CSE native 884 tape](late-packet-setup-sharing.md), `unit-scale-fma` rewrites 32 round-9 address FMAs from `(-1) * digit + pointer` to `pointer - digit`. All 256 rewritten lanes become eligible for scalar ALU issue. Dead-code elimination removes the shared `-1` broadcast and its scalar constant load. The full compiler build saves eight arithmetic lanes and one LOAD. The best matched treatment takes 884 cycles, while the control takes 883 with the existing `reserve` shift policy.
 
@@ -21,7 +58,7 @@ Both lowerings save the same work on this source. The native rewrite lets the sc
 
 Replaying the archived reserve pair reproduced 883 and 884, and temporal SSA equivalence proved equal final values and memory outside disposable indices on both headers with zero SMT queries. Applying the current physical pass to the archived reserve control reproduced the published digest `3e7d81a797533fdf71152960d156f77750eed54c9bbf23ed4f28a7c4fd54c729`, proved ordered physical memory equivalence, and replayed at 883.
 
-These rows use the archived eager transformation. The current compiler keeps the FMA available in the two-implementation scheduling choice.
+These rows use the earlier eager implementation. The open scheduling choice keeps the FMA available.
 
 ## Whole-kernel arithmetic attribution
 

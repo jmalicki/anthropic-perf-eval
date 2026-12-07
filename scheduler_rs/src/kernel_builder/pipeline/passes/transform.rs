@@ -152,6 +152,7 @@ pub fn apply_transform_with(
         TransformKind::LatePureCse => return Err("late-pure-cse requires the transform pipeline".into()),
         TransformKind::ResidentVectorLiteral => rule_outcome(crate::kernel_builder::transform::resident_vector_literal::apply(program)?),
         TransformKind::AddressCse => rule_outcome(apply_address_cse(program, layout()?)?),
+        TransformKind::UnitScaleFma => rule_outcome(crate::kernel_builder::transform::unit_fma::lower(program)?),
         TransformKind::ObservedVloadLanes => return Err("observed-vload-lanes runs in ComputeDependencies".into()),
         TransformKind::VectorConstants => rule_outcome(apply_vector_constants(program)?),
         TransformKind::VectorConstantsChoice => rule_outcome(apply_vector_constant_offers(program)?),
@@ -287,7 +288,7 @@ impl Pass for TransformPass {
         let late_cse = transforms.contains(&TransformKind::LatePureCse);
         // These consumers need the live addresses selected by the deferred packet pass.
         let after_addresses = |kind: &TransformKind| matches!(
-            kind, TransformKind::ParallelMuxFma | TransformKind::ParallelMuxDelta | TransformKind::AddressCse | TransformKind::ResidentVectorLiteral | TransformKind::PacketAddressMixed
+            kind, TransformKind::ParallelMuxFma | TransformKind::ParallelMuxDelta | TransformKind::AddressCse | TransformKind::ResidentVectorLiteral | TransformKind::PacketAddressMixed | TransformKind::UnitScaleFma
         );
         if transforms.contains(&TransformKind::ResidentVectorLiteral) {
             if !ctx.config.forced_shift_ids().is_empty() {
@@ -310,6 +311,12 @@ impl Pass for TransformPass {
             }) {
                 return Err("packet-address-mixed requires scheduling certificates for the transformed graph".into());
             }
+        }
+        #[cfg(feature = "cpsat")]
+        if transforms.contains(&TransformKind::UnitScaleFma)
+            && ctx.config.cpsat.as_ref().is_some_and(|config| config.tuning.unit_fma_choice)
+        {
+            return Err("choose unit-scale-fma for eager lowering or cpsat-unit-fma-choice for an open choice".into());
         }
         let late: Vec<_> = transforms.iter().copied().filter(after_addresses).collect();
         transforms.retain(|kind| {
@@ -545,6 +552,7 @@ impl Pass for TransformPass {
                         (None, TransformKind::EarlyBranchBit) => " (no qualifying branch bit for a selected load address)".into(),
                         (None, TransformKind::EarlySelectBit) => " (no qualifying branch bit for a live cached select predicate)".into(),
                         (None, TransformKind::PacketGrandchildBank) => format!(" ({})", outcome.summary),
+                        (None, TransformKind::UnitScaleFma) => " (no proven unit multiplier)".into(),
                         (None, TransformKind::CancelXorMasks) => " (no exclusive common-mask intermediate)".into(),
                         (None, TransformKind::PacketAddressMixed) => " (no exclusive three-bit packet address)".into(),
                         (None, TransformKind::PackXorStrided) => " (no legal overlapping packet fields)".into(),

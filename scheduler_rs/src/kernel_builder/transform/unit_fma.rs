@@ -5,15 +5,21 @@
 
 use std::collections::{HashMap, HashSet};
 
+#[cfg(feature = "cpsat")]
 use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl, Expansion};
+#[cfg(feature = "cpsat")]
 use crate::cpsat_scheduler::ValuShiftMode;
+#[cfg(feature = "cpsat")]
 use crate::kernel_builder::pipeline::PipelineContext;
 use crate::kernel_builder::round_budget::ScratchAliases;
+use crate::kernel_builder::SsaProgram;
 use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VLEN};
 
 use super::graph::SsaGraph;
 use super::pure_cse::supported;
-use super::values::safe_literals;
+use super::report::{dce_counts, RuleReport};
+use super::surgery::{Finished, Stamp, Surgery};
+use super::values::{safe_literals, shadowed_named_suppliers};
 
 fn unit_coefficient(
     graph: &SsaGraph,
@@ -59,8 +65,7 @@ fn unit_coefficient(
                 || !literal.dep_ids.is_empty()
                 || !literal.fma_only_deps.is_empty()
                 || !literal.vselect_only_deps.is_empty()
-                || op.dep_ids.len() != 1
-                || !op.dep_ids.contains(&literal.id)
+                || op.dep_ids.iter().any(|&id| id != literal.id)
             {
                 return None;
             }
@@ -80,11 +85,7 @@ fn unit_coefficient(
                 // The alternate still reads the same full input. In particular, no LOAD or
                 // other potentially faulting prefix may disappear along with this equality.
                 let input = graph.def_index(*a).filter(|&input| input < def)?;
-                if !a.is_vector()
-                    || !retained.contains(a)
-                    || op.dep_ids.len() != 1
-                    || !op.dep_ids.contains(&graph.ops[input].id)
-                {
+                if !a.is_vector() || !retained.contains(a) || op.dep_ids.iter().any(|&id| id != graph.ops[input].id) {
                     return None;
                 }
             }
@@ -99,45 +100,25 @@ fn unit_coefficient(
     Some((opcode, op.id))
 }
 
-fn root(op: &SsaOp) -> bool {
-    // These are the roots in the whole-kernel model and its resolver.
-    op.engine == Engine::Store || op.trace_id.is_some()
+fn straight_line(ops: &[SsaOp], graph: &SsaGraph, zero: Option<VReg>) -> bool {
+    !ops.iter()
+        .any(|op| op.live_out || matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt | Opcode::Pause))
+        && graph.redefined().is_empty()
+        && zero.is_none_or(|zero| {
+            zero.is_scalar()
+                && graph.def_index(zero).is_none()
+                && graph.element_of(zero).is_none()
+                && graph.group_lanes(zero).is_none()
+        })
 }
 
-pub(crate) fn offer_unit_fma(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize, String> {
-    // Alternative implementations issue as VALU. Honor an explicit ALU-only
-    // policy for all operations that can be scalarized.
-    if ctx.config.compiler.enable_valu_shift
-        && ctx.config.cpsat.as_ref().is_some_and(|c| c.valu_shift_mode == ValuShiftMode::ForceAlu)
-    {
-        return Ok(0);
-    }
-
-    // A conditional jump or barrier may name the inline op through sequencing
-    // edges that are independent of data uses.
-    if ctx.ops.iter().any(|op| {
-        op.live_out
-            || matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt | Opcode::Pause | Opcode::Barrier)
-    }) {
-        return Ok(0);
-    }
-    let graph = SsaGraph::new(&ctx.ops, &ctx.vector_group_lanes);
-    if !graph.redefined().is_empty()
-        || ctx.zero_vreg.is_some_and(|zero| {
-            !zero.is_scalar()
-                || graph.def_index(zero).is_some()
-                || graph.element_of(zero).is_some()
-                || graph.group_lanes(zero).is_some()
-        })
-    {
-        return Ok(0);
-    }
-    // AltGroup remaps reads of a declared output, including decomposed address
-    // lanes. Independent order edges cannot follow that substitution.
-    let aliases = ScratchAliases::new(&ctx.vector_group_lanes, |v| graph.def_index(*v).is_some());
-    let templates = || ctx.alt_groups.iter().flat_map(|g| g.implementations.iter().flat_map(|imp| &imp.ops));
+fn ordered_producers<'a>(
+    graph: &SsaGraph<'_>,
+    aliases: &ScratchAliases,
+    readers: impl Iterator<Item = &'a SsaOp>,
+) -> HashSet<usize> {
     let mut ordered = HashSet::new();
-    for reader in ctx.ops.iter().chain(templates()) {
+    for reader in readers {
         let value_defs: HashSet<_> = reader
             .reads()
             .flat_map(|v| aliases.resolve_owned(v))
@@ -163,13 +144,18 @@ pub(crate) fn offer_unit_fma(ctx: &mut PipelineContext, first_vreg: u32) -> Resu
                 .filter_map(|v| graph.def_op(v).map(|producer| producer.id)),
         );
     }
-    ordered.extend(ctx.alt_groups.iter().flat_map(|g| g.inline_ops.iter().copied()));
-    let (literals, named) = safe_literals(&graph, ctx.zero_vreg.is_some(), &ordered);
+    ordered
+}
+
+fn replacements(
+    graph: &SsaGraph,
+    zero: Option<VReg>,
+    literals: &HashMap<VReg, u32>,
+    ordered: &HashSet<usize>,
+) -> Vec<(usize, usize, SsaOp)> {
     let live = graph.live();
-    let next_op = ctx.ops.iter().chain(templates()).map(|op| op.id).max().map_or(0, |id| id + 1);
-    let next_vreg = first_vreg.max(ctx.vreg_count);
-    let mut groups = Vec::new();
-    for (index, op) in ctx.ops.iter().enumerate() {
+    let mut changes = Vec::new();
+    for (index, op) in graph.ops.iter().enumerate() {
         let Some(dest) = op.dest else { continue };
         let (Engine::Valu, Opcode::MultiplyAdd, [Operand::VReg(a), Operand::VReg(b), Operand::VReg(c)]) =
             (op.engine, op.opcode, op.srcs.as_slice())
@@ -181,9 +167,6 @@ pub(crate) fn offer_unit_fma(ctx: &mut PipelineContext, first_vreg: u32) -> Resu
             || ordered.contains(&op.id)
             || graph.is_kept_live(dest)
             || op.earliest_issue.is_some()
-            || !op.mem_deps.is_empty()
-            || !op.fma_only_deps.is_empty()
-            || !op.vselect_only_deps.is_empty()
             || op.produces_constant.is_some()
             || op.vector_const_alternatives.is_some()
             || op.packet_address_alternative
@@ -191,23 +174,120 @@ pub(crate) fn offer_unit_fma(ctx: &mut PipelineContext, first_vreg: u32) -> Resu
             continue;
         }
         let Some((x, multiplier, opcode, definer)) = [(*a, *b), (*b, *a)].into_iter().find_map(|(x, multiplier)| {
-            unit_coefficient(&graph, multiplier, index, [x, *c], ctx.zero_vreg, &literals, &ordered)
+            unit_coefficient(graph, multiplier, index, [x, *c], zero, literals, ordered)
                 .map(|(opcode, definer)| (x, multiplier, opcode, definer))
         }) else {
             continue;
         };
-        if !op.dep_ids.contains(&definer) {
-            continue;
-        }
-        let alt = VReg::vector(next_vreg + groups.len() as u32);
         let mut arithmetic = op.clone();
-        arithmetic.id = next_op + groups.len();
-        arithmetic.dest = Some(alt);
         arithmetic.opcode = opcode;
         arithmetic.srcs = vec![Operand::VReg(*c), Operand::VReg(x)];
         if multiplier != x && multiplier != *c {
             arithmetic.dep_ids.remove(&definer);
         }
+        changes.push((index, definer, arithmetic));
+    }
+    changes
+}
+
+pub(crate) fn lower(program: SsaProgram) -> Result<(SsaProgram, RuleReport), String> {
+    let mut report = RuleReport { rule: "unit-scale-fma", ..Default::default() };
+    if let Err(reason) = Surgery::check(&program) {
+        report.refused = Some(reason);
+        return Ok((program, report));
+    }
+    let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+    if !straight_line(&program.ops, &graph, program.zero_vreg) {
+        report.refused = Some("unit-scale-fma needs straight-line SSA and an immutable reserved zero".into());
+        return Ok((program, report));
+    }
+    let aliases = ScratchAliases::new(&program.vector_group_lanes, |v| graph.def_index(*v).is_some());
+    let ordered = ordered_producers(&graph, &aliases, program.ops.iter());
+    let (literals, named) = safe_literals(&graph, program.zero_vreg.is_some(), &ordered);
+    let changes = replacements(&graph, program.zero_vreg, &literals, &ordered);
+    if changes.is_empty() {
+        return Ok((program, report));
+    }
+    // A removed first tagged supplier must not expose a different supplier for
+    // an unrelated retained scalar encoding.
+    let protected = shadowed_named_suppliers(&program.ops, &named);
+    let before = dce_counts(&program);
+    let count = changes.len();
+    let mut surgery = Surgery::new(program)?;
+    for (index, _, op) in changes {
+        let stamp = Stamp::of(&op);
+        surgery.insert_before(index, op, &stamp);
+        surgery.remove(index);
+    }
+    match surgery.finish_protecting(|op| {
+        protected.contains(&op.id)
+            || matches!(
+                op.opcode,
+                Opcode::Load
+                    | Opcode::Vload
+                    | Opcode::LoadOffset
+                    | Opcode::Store
+                    | Opcode::Vstore
+                    | Opcode::Div
+                    | Opcode::Mod
+                    | Opcode::Cdiv
+            )
+    })? {
+        Finished::Refused(program, reason) => {
+            report.refused = Some(reason);
+            Ok((program, report))
+        }
+        Finished::Done(program, edits) => {
+            report.sites.insert("unit-multipliers", count);
+            report.surgery = edits;
+            match before.and_then(|before| Ok((before, dce_counts(&program)?))) {
+                Ok((before, after)) => report.close(&before, &after),
+                Err(reason) => report.cost_error = Some(reason),
+            }
+            Ok((program, report))
+        }
+    }
+}
+
+#[cfg(feature = "cpsat")]
+fn root(op: &SsaOp) -> bool {
+    op.engine == Engine::Store || op.trace_id.is_some()
+}
+
+#[cfg(feature = "cpsat")]
+pub(crate) fn offer_unit_fma(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize, String> {
+    // Alternative implementations issue as VALU. Honor an explicit ALU-only
+    // policy for all operations that can be scalarized.
+    if ctx.config.compiler.enable_valu_shift
+        && ctx.config.cpsat.as_ref().is_some_and(|c| c.valu_shift_mode == ValuShiftMode::ForceAlu)
+    {
+        return Ok(0);
+    }
+
+    let graph = SsaGraph::new(&ctx.ops, &ctx.vector_group_lanes);
+    if !straight_line(&ctx.ops, &graph, ctx.zero_vreg) || ctx.ops.iter().any(|op| op.opcode == Opcode::Barrier) {
+        return Ok(0);
+    }
+    // Alternative groups remap reads of a declared output, including decomposed
+    // lanes. Independent order edges cannot follow that substitution.
+    let aliases = ScratchAliases::new(&ctx.vector_group_lanes, |v| graph.def_index(*v).is_some());
+    let templates = || ctx.alt_groups.iter().flat_map(|g| g.implementations.iter().flat_map(|imp| &imp.ops));
+    let mut ordered = ordered_producers(&graph, &aliases, ctx.ops.iter().chain(templates()));
+    ordered.extend(ctx.alt_groups.iter().flat_map(|g| g.inline_ops.iter().copied()));
+    let (literals, named) = safe_literals(&graph, ctx.zero_vreg.is_some(), &ordered);
+    let next_op = ctx.ops.iter().chain(templates()).map(|op| op.id).max().map_or(0, |id| id + 1);
+    let next_vreg = first_vreg.max(ctx.vreg_count);
+    let mut groups = Vec::new();
+    for (index, definer, mut arithmetic) in replacements(&graph, ctx.zero_vreg, &literals, &ordered) {
+        let op = &ctx.ops[index];
+        if !op.dep_ids.contains(&definer) {
+            continue;
+        }
+        let dest = op.dest.expect("matched FMA has a destination");
+        let alt = VReg::vector(next_vreg + groups.len() as u32);
+        arithmetic.id = next_op + groups.len();
+        arithmetic.dest = Some(alt);
+        let opcode = arithmetic.opcode;
         groups.push(AltGroup {
             inline_ops: vec![op.id],
             outputs: vec![dest],
@@ -240,7 +320,7 @@ pub(crate) fn offer_unit_fma(ctx: &mut PipelineContext, first_vreg: u32) -> Resu
     Ok(count)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "cpsat"))]
 mod tests {
     use super::*;
     use crate::cpsat_scheduler::alt_groups::apply_resolution;
@@ -428,6 +508,35 @@ mod tests {
             if equality == Some(true) {
                 assert!(scores[2] < scores[0], "{source} {scores:?}");
             }
+        }
+    }
+
+    #[test]
+    fn eager_lowering_keeps_the_output_and_releases_the_multiplier() {
+        for coefficient in [1, -1] {
+            let mut ctx = fixture(coefficient, false, false);
+            let old = ctx.ops.iter().find(|op| op.opcode == Opcode::MultiplyAdd).unwrap();
+            let dest = old.dest.unwrap();
+            let multiplier = old.srcs[1].as_vreg().unwrap();
+            for op in &mut ctx.ops {
+                op.dep_ids.clear();
+            }
+            let program = SsaProgram {
+                ops: ctx.ops,
+                vreg_def: ctx.vreg_def,
+                vreg_count: ctx.vreg_count,
+                const_alternatives: ctx.const_alternatives,
+                zero_vreg: ctx.zero_vreg,
+                vector_group_lanes: ctx.vector_group_lanes,
+            };
+            let (new, report) = lower(program).unwrap();
+            assert_eq!(report.n_sites(), 1, "{:?}", report.refused);
+            assert!(new.ops.iter().all(|op| op.dest != Some(multiplier)));
+            assert!(new.ops.iter().all(|op| op.produces_constant != Some(coefficient)));
+            let replacement = new.ops.iter().find(|op| op.dest == Some(dest)).unwrap();
+            let expected = if coefficient == 1 { Opcode::Add } else { Opcode::Sub };
+            assert_eq!(replacement.opcode, expected);
+            assert!(replacement.opcode.can_shift_to_alu());
         }
     }
 

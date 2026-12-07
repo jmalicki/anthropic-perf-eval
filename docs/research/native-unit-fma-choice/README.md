@@ -3,7 +3,7 @@
 `--cpsat-unit-fma-choice` offers the original full-width vector FMA and an
 equivalent add or subtraction. For each word, `c + 1*x = c + x` and
 `c + (-1)*x = c - x` modulo 2³². Either multiplication position may supply
-the coefficient. The option is off by default.
+the coefficient. The option is off by default. Use `--transform unit-scale-fma` [for eager lowering before greedy scheduling](../unit-scale-fma.md).
 
 The coefficient comes from a scalar broadcast whose selectable literal encodings
 all agree, or from equality of one vector with itself. The latter requires either
