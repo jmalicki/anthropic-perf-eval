@@ -170,7 +170,8 @@ pub struct PacketAnchor {
     /// Store addresses into the original heap rather than a descendant packet table.
     #[serde(default)]
     pub raw_tree: bool,
-    /// Consume the individual loaded words directly in the numeric address readout.
+    /// Consume loaded scalar words in the numeric address readout. For a record target the
+    /// stored word denotes one row past the rightmost sibling, never an actual memory read.
     #[serde(default)]
     pub direct_words: bool,
     pub field: usize,
@@ -1048,7 +1049,11 @@ impl SsaTickTockKernelBuilder {
                     } else {
                         let target = target.expect("validated anchor has a target packet table");
                         let (region, offset) = target.storage_at(target.stride() * target.row_position(4 * parent + child));
-                        (region, offset as i64 - target.read_prefix() as i64)
+                        // A direct word is a numeric landmark one row beyond the last sibling.
+                        // Its four nonzero displacements avoid an extra zero-vector supplier,
+                        // and it can coincide with the next block's setup-store address.
+                        let bias = if anchor.direct_words { target.signed_stride() } else { 0 };
+                        (region, offset as i64 - target.read_prefix() as i64 + bias)
                     };
                     let mut source = self.packet_storage_base(region);
                     let mut increment = offset;
