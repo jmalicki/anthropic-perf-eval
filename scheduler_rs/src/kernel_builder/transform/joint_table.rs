@@ -1,6 +1,6 @@
 //! Offer one joint placement for a checked, linear snapshot/stage/read/restore table.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 
 use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl, Expansion};
@@ -21,6 +21,167 @@ use super::values::{Address, MemoryLayout, ValueFacts};
 pub struct JointTablePlacement<'a> {
     pub span: Range<usize>,
     pub alternate: &'a [i64],
+}
+
+/// A source-order scan. Counts describe structural matches, before admission.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Discovery {
+    pub tree_stores: usize,
+    pub scalar_snapshot_stores: usize,
+    pub vector_snapshot_stores: usize,
+    pub scalar_spans: usize,
+    pub no_reused_load_address: usize,
+    /// Equal-displacement destinations with at least one proved address from an
+    /// earlier scalar Tree load. The strongest address reuse is listed first.
+    pub candidates: Vec<DiscoveredPlacement>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct DiscoveredPlacement {
+    pub span: Range<usize>,
+    pub alternate: Vec<i64>,
+    pub reused_load_addresses: usize,
+}
+
+impl DiscoveredPlacement {
+    pub fn placement(&self) -> JointTablePlacement<'_> {
+        JointTablePlacement { span: self.span.clone(), alternate: &self.alternate }
+    }
+}
+
+fn scalar_span(ops: &[SsaOp], start: usize, n: usize) -> Option<Vec<i64>> {
+    let span = ops.get(start..start.checked_add(n.checked_mul(4)?)?)?;
+    let mut seen = BTreeSet::new();
+    (0..n)
+        .map(|i| {
+            let [snapshot, stage, read, restore] = std::array::from_fn(|k| &span[k * n + i]);
+            let Some(MemLocation { region: MemRegion::Tree, width: 1, offset: MemOffset::Const(offset) }) =
+                snapshot.mem_loc
+            else {
+                return None;
+            };
+            (seen.insert(offset)
+                && [snapshot.opcode, stage.opcode, read.opcode, restore.opcode]
+                    == [Opcode::Load, Opcode::Store, Opcode::Load, Opcode::Store]
+                && [stage, read, restore].iter().all(|op| op.mem_loc == snapshot.mem_loc)
+                && snapshot.dest.is_some()
+                && restore.srcs.get(1).and_then(|o| o.as_vreg()) == snapshot.dest)
+                .then_some(offset)
+        })
+        .collect()
+}
+
+/// Discover possible joint placements without changing the program. Footprint
+/// labels locate structural matches only. Address facts from operands determine
+/// which earlier load addresses can be reused. `offer` still proves each match.
+pub fn discover(program: &SsaProgram, regions: &BenchmarkRegions) -> Discovery {
+    let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+    let ops = &program.ops;
+    let mut report = Discovery::default();
+    let mut scalar_spans = Vec::new();
+    let is_scalar_tree_load =
+        |op: &SsaOp| op.opcode == Opcode::Load && op.mem_loc.is_some_and(|m| m.region == MemRegion::Tree);
+    let mut n = 0;
+    for (start, op) in ops.iter().enumerate().rev() {
+        if op.writes_memory() && op.mem_loc.is_some_and(|m| m.region == MemRegion::Tree) {
+            report.tree_stores += 1;
+            if let Some(source) = op.srcs.get(1).and_then(|o| o.as_vreg()).and_then(|v| graph.def_index(v)) {
+                let snapshot = &ops[source];
+                if source < start && snapshot.mem_loc == op.mem_loc {
+                    match (snapshot.opcode, op.opcode) {
+                        (Opcode::Load, Opcode::Store) => report.scalar_snapshot_stores += 1,
+                        (Opcode::Vload, Opcode::Vstore) => report.vector_snapshot_stores += 1,
+                        _ => {}
+                    }
+                }
+            }
+        }
+        if !is_scalar_tree_load(op) {
+            n = 0;
+            continue;
+        }
+        n += 1;
+        if n >= 2 {
+            if let Some(offsets) = scalar_span(ops, start, n) {
+                scalar_spans.push((start..start + 4 * n, offsets));
+            }
+        }
+    }
+    report.scalar_spans = scalar_spans.len();
+    if scalar_spans.is_empty() {
+        return report;
+    }
+    if 8 + regions.n_nodes as u128 + 2 * regions.batch_size as u128 > 1u128 << 32
+        || !program.vector_group_lanes.is_empty()
+        || program.zero_vreg.is_some_and(|zero| !zero.is_scalar() || graph.def_index(zero).is_some())
+        || Surgery::check_graph(program, true).is_err()
+        || program.ops.iter().any(|op| !valid_operand_kinds(op))
+        || !checked_constant_menus(&graph, program.zero_vreg)
+    {
+        report.no_reused_load_address = scalar_spans.len();
+        return report;
+    }
+    let layout = MemoryLayout::problem_with_tree(regions.n_nodes, regions.batch_size);
+    let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
+    let bounds = AddressBounds::compute(&graph, &facts, &layout);
+    let mut earliest_read = BTreeMap::new();
+    for (index, op) in ops.iter().enumerate().filter(|(_, op)| op.opcode == Opcode::Load) {
+        let Some(address) = op.srcs.first().and_then(|o| o.as_vreg()) else { continue };
+        let Some((actual, 1)) = bounds.reg(address).and_then(|b| b.array_access(&layout, 1)) else { continue };
+        if actual.word == layout.tree_word
+            && op.mem_loc == layout.fixed_location(actual, 1)
+            && graph.def_index(address).is_some_and(|definition| definition < index)
+        {
+            earliest_read.entry(actual.offset).or_insert(index);
+        }
+    }
+    for (span, old) in scalar_spans {
+        let read: BTreeSet<_> =
+            earliest_read.iter().filter(|&(_, &index)| index < span.start).map(|(&offset, _)| offset).collect();
+        let deltas: BTreeSet<_> =
+            read.iter().flat_map(|&new| old.iter().filter_map(move |&word| new.checked_sub(word))).collect();
+        let mut found = false;
+        for delta in deltas {
+            let Some(alternate) = old.iter().map(|&word| word.checked_add(delta)).collect::<Option<Vec<_>>>() else {
+                continue;
+            };
+            if alternate.iter().any(|&word| word < 0 || word as usize >= regions.n_nodes || old.contains(&word)) {
+                continue;
+            }
+            let reused_load_addresses = alternate.iter().filter(|word| read.contains(word)).count();
+            found = true;
+            report.candidates.push(DiscoveredPlacement { span: span.clone(), alternate, reused_load_addresses });
+        }
+        report.no_reused_load_address += usize::from(!found);
+    }
+    report.candidates.sort_by(|a, b| {
+        b.reused_load_addresses
+            .cmp(&a.reused_load_addresses)
+            .then_with(|| a.span.start.cmp(&b.span.start))
+            .then_with(|| a.alternate.cmp(&b.alternate))
+    });
+    report
+}
+
+fn checked_constant_menus(graph: &SsaGraph<'_>, zero: Option<VReg>) -> bool {
+    let uniform = ValueFacts::uniform_words(graph, zero);
+    // The native model assigns LOAD and AddImm to the first two menu slots.
+    // Check every possible tagged supplier as well as the current first one.
+    // This keeps the proof valid if a later DCE changes those bindings.
+    let canonical = graph.ops.iter().all(|op| {
+        let positional_menu = match (op.opcode, op.const_alternatives.as_deref()) {
+            (Opcode::ConstChoice, Some([ConstEncoding::Load, ConstEncoding::AddImm { .. }, alu @ ..])) => {
+                alu.iter().all(|entry| entry.alu_opcode().is_some())
+            }
+            (Opcode::ConstChoice, _) => false,
+            (_, menu) => menu.is_none(),
+        };
+        let tagged_word = op.produces_constant.is_none_or(|tag| {
+            op.dest.and_then(|dest| uniform.value(graph, dest)).map(|word| word as u32) == Some(tag as u32)
+        });
+        positional_menu && tagged_word
+    });
+    canonical && valid_constant_menus(graph, zero, &uniform, &constant_producers(graph), false)
 }
 
 /// The inline span is four consecutive phases, each in the same word order:
@@ -84,24 +245,7 @@ pub fn offer(
         }
     }
     let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
-    let uniform = ValueFacts::uniform_words(&graph, program.zero_vreg);
-    // The native model assigns LOAD and AddImm to the first two menu slots.
-    // Check every possible tagged supplier as well as the current first one.
-    // This keeps the proof valid if a later DCE changes those bindings.
-    let canonical = program.ops.iter().all(|op| {
-        let positional_menu = match (op.opcode, op.const_alternatives.as_deref()) {
-            (Opcode::ConstChoice, Some([ConstEncoding::Load, ConstEncoding::AddImm { .. }, alu @ ..])) => {
-                alu.iter().all(|entry| entry.alu_opcode().is_some())
-            }
-            (Opcode::ConstChoice, _) => false,
-            (_, menu) => menu.is_none(),
-        };
-        let tagged_word = op.produces_constant.is_none_or(|tag| {
-            op.dest.and_then(|dest| uniform.value(&graph, dest)).map(|word| word as u32) == Some(tag as u32)
-        });
-        positional_menu && tagged_word
-    });
-    if !canonical || !valid_constant_menus(&graph, program.zero_vreg, &uniform, &constant_producers(&graph), false) {
+    if !checked_constant_menus(&graph, program.zero_vreg) {
         return Err("table placement cannot prove all constant encodings and tagged suppliers".into());
     }
     let layout = MemoryLayout::problem_with_tree(nodes, batch);
@@ -126,26 +270,14 @@ pub fn offer(
         }
     }
     let checked = &program.ops[span.clone()];
-    let mut original = std::collections::BTreeSet::new();
+    let original =
+        scalar_span(&program.ops, span.start, n).ok_or("not a closed snapshot/stage/read/restore sequence")?;
     let mut table = Vec::with_capacity(n);
     for i in 0..n {
-        let [snapshot, stage, read, restore] = std::array::from_fn(|k| &checked[k * n + i]);
-        let Some(MemLocation { region: MemRegion::Tree, width: 1, offset: MemOffset::Const(offset) }) =
-            snapshot.mem_loc
-        else {
-            return Err("expected scalar tree snapshots".into());
-        };
+        let [_, stage, read, _] = std::array::from_fn(|k| &checked[k * n + i]);
         let payload = stage.srcs.get(1).and_then(|o| o.as_vreg()).ok_or("missing staged payload")?;
-        let saved = snapshot.dest.ok_or("missing snapshot result")?;
         let output = read.dest.ok_or("missing staged result")?;
-        if !original.insert(offset)
-            || [snapshot.opcode, stage.opcode, read.opcode, restore.opcode]
-                != [Opcode::Load, Opcode::Store, Opcode::Load, Opcode::Store]
-            || [stage, read, restore].iter().any(|op| op.mem_loc != snapshot.mem_loc)
-            || [snapshot, stage, read, restore].iter().any(|op| op.keep_live.is_some() || op.live_out)
-            || !restore.srcs.get(1).is_some_and(|o| o.as_vreg() == Some(saved))
-            || !(Some(payload) == program.zero_vreg || graph.def_index(payload).is_some_and(|j| j < span.start))
-        {
+        if !(Some(payload) == program.zero_vreg || graph.def_index(payload).is_some_and(|j| j < span.start)) {
             return Err("not a closed snapshot/stage/read/restore sequence".into());
         }
         table.push((payload, output));
@@ -287,16 +419,172 @@ mod tests {
     use super::*;
     use crate::cpsat_scheduler::alt_groups::apply_resolution;
     use crate::cpsat_scheduler::{schedule_ssa_cpsat, ConstChoiceMode, CpsatObjective, CpsatTuning, SsaCpsatHints};
+    use crate::kernel_builder::config::{CachedSelect, IndexForm, KernelConfig};
     use crate::kernel_builder::memory_contract::benchmark;
     use crate::kernel_builder::pipeline::passes::{AssignAddressesPass, LowerToOpsPass};
     use crate::kernel_builder::pipeline::{CpSatPipelineConfig, PipelineConfig, PipelineContext};
     use crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture;
-    use crate::kernel_builder::SsaEmitContext;
+    use crate::kernel_builder::{SsaEmitContext, SsaTickTockKernelBuilder};
 
     const NODES: usize = 127;
     const BATCH: usize = 32;
     const OLD: [i64; 2] = [5, 13];
     const NEW: [i64; 2] = [37, 45];
+
+    const SOURCE_OLD: [i64; 2] = [37, 38];
+    const SOURCE_NEW: [i64; 2] = [7, 8];
+
+    #[test]
+    fn joint_table_discovers_only_supported_source_shapes() {
+        let config = KernelConfig::default();
+        let regions = BenchmarkRegions { n_nodes: config.spec.n_nodes, batch_size: config.spec.batch_size };
+        let source = SsaTickTockKernelBuilder::new(config.clone()).build_checked().unwrap();
+        let ordinary = discover(&source, &regions);
+        assert_eq!(ordinary, Discovery::default());
+        eprintln!("ordinary full source ops={} {ordinary:?}", source.ops.len());
+
+        let mut config = KernelConfig::new(9, 1023, 256, 9);
+        config.spec.index_form = IndexForm::Mirrored;
+        config.spec.tree_reduce_max_depth = 2;
+        config.spec.cached_select = CachedSelect::Bits;
+        config.spec.packet_records = serde_json::from_str(
+            r#"[
+                {"depth":3,"offset":0,"fields":[2,0,1],"tree_resident":7,"tree_resident_restore":true},
+                {"depth":5,"offset":384,"fields":[0,2,3],"lease_values":true,"lookbehind":true,
+                    "anchor":{"field":1,"target_depth":7}},
+                {"depth":7,"offset":0,"fields":[2,0,1],"lease_values":true}
+            ]"#,
+        )
+        .unwrap();
+        config.spec.packet_address_reuse_prefix = Some(vec![0, 0, 0, 0, 0, 32, 0, 32, 0]);
+        config.spec.packet_strided_selects =
+            [4, 6, 8].into_iter().flat_map(|r| (0..32).map(move |g| [r, g, 2])).collect();
+        config.spec.check_access_plan().unwrap();
+        let packet_regions = BenchmarkRegions { n_nodes: config.spec.n_nodes, batch_size: config.spec.batch_size };
+        let restored = SsaTickTockKernelBuilder::new(config).build_checked().unwrap();
+        let packet = discover(&restored, &packet_regions);
+        assert_eq!(packet.tree_stores, 6);
+        assert_eq!(packet.vector_snapshot_stores, 3);
+        assert_eq!(packet.scalar_spans, 0);
+        assert!(packet.candidates.is_empty());
+        eprintln!("restored full source ops={} {packet:?}", restored.ops.len());
+
+        let (mut cut, span) = source_control();
+        let reduced = discover(&cut, &regions);
+        assert_eq!(reduced.scalar_spans, 1);
+        assert_eq!(reduced.scalar_snapshot_stores, 2);
+        let target = reduced.candidates.first().expect("source-derived scalar placement");
+        assert_eq!(target.span, span);
+        assert_eq!(target.alternate, SOURCE_NEW);
+        assert_eq!(target.reused_load_addresses, 2);
+        offer(&mut cut, target.placement(), &benchmark::frame_preserving(), &regions).unwrap();
+        eprintln!("source producer cut {reduced:?}");
+    }
+
+    fn source_control() -> (SsaProgram, Range<usize>) {
+        let source = SsaTickTockKernelBuilder::new(KernelConfig::default()).build_checked().unwrap();
+        let graph = SsaGraph::new(&source.ops, &source.vector_group_lanes);
+        let last = source.ops.iter().position(|op| op.writes_memory()).unwrap();
+        let prefix = &source.ops[..last];
+        let first_constant = constant_producers(&graph);
+        let mut needed = BTreeSet::new();
+        let mut root = |region, offset| {
+            let (index, op) = prefix
+                .iter()
+                .enumerate()
+                .find(|(_, op)| op.opcode == Opcode::Load && op.mem_loc == Some(MemLocation::word(region, offset)))
+                .unwrap();
+            needed.insert(index);
+            op.dest.unwrap()
+        };
+        let tree = root(MemRegion::Header, 4);
+        let values = root(MemRegion::Header, 6);
+        let [raw0, raw1, payload0, payload1] = [7, 8, 9, 10].map(|offset| root(MemRegion::Tree, offset));
+        for index in (0..last).rev() {
+            if needed.contains(&index) {
+                let op = &prefix[index];
+                assert!(op.dest.unwrap().is_scalar());
+                assert!(matches!(
+                    op.opcode,
+                    Opcode::Const | Opcode::ConstChoice | Opcode::Add | Opcode::AddImm | Opcode::Load
+                ));
+                for reg in op.reads().filter(|&reg| Some(reg) != source.zero_vreg) {
+                    let def = graph.def_index(reg).unwrap();
+                    assert!(def < index);
+                    needed.insert(def);
+                }
+                // Constant choices name their scalar producers by value instead
+                // of including them in the op's ordinary SSA reads.
+                for word in op.const_alternatives.iter().flatten().flat_map(ConstEncoding::dependencies) {
+                    if let Some(&supplier) = first_constant.get(&word) {
+                        let def = graph.def_index(supplier.dest.unwrap()).unwrap();
+                        assert!(def < index);
+                        needed.insert(def);
+                    } else {
+                        assert_eq!(word, 0);
+                    }
+                }
+            }
+        }
+        let mut e = SsaEmitContext::new();
+        assert_eq!(Some(e.reserve_zero_vreg()), source.zero_vreg);
+        for index in needed {
+            let mut op = prefix[index].clone();
+            op.id = e.ops.len();
+            e.vreg_def.insert(op.dest.unwrap(), op.id);
+            e.next_vreg_id = e.next_vreg_id.max(op.dest.unwrap().id + 1);
+            e.ops.push(op);
+        }
+        e.next_op_id = e.ops.len();
+        let addr = SOURCE_OLD.map(|offset| e.emit_add_imm(tree, offset));
+        let (span, output) = append_table(&mut e, SOURCE_OLD, addr, [payload0, payload1]);
+        for (i, (output, raw)) in output.into_iter().zip([raw0, raw1]).enumerate() {
+            let value = e.emit_alu(Opcode::Xor, output, raw);
+            let offset = 10 + i as i64;
+            let address = e.emit_add_imm(values, offset);
+            e.set_next_mem_loc(MemLocation::word(MemRegion::Values, offset));
+            e.emit_store(address, value);
+        }
+        (finish(e), span)
+    }
+
+    fn append_table(
+        e: &mut SsaEmitContext,
+        words: [i64; 2],
+        addr: [VReg; 2],
+        payload: [VReg; 2],
+    ) -> (Range<usize>, [VReg; 2]) {
+        let first = e.ops.len();
+        let snapshot = std::array::from_fn::<_, 2, _>(|i| {
+            e.set_next_mem_loc(MemLocation::word(MemRegion::Tree, words[i]));
+            e.emit_load(addr[i])
+        });
+        for i in 0..2 {
+            e.set_next_mem_loc(MemLocation::word(MemRegion::Tree, words[i]));
+            e.emit_store(addr[i], payload[i]);
+        }
+        let output = std::array::from_fn(|i| {
+            e.set_next_mem_loc(MemLocation::word(MemRegion::Tree, words[i]));
+            e.emit_load(addr[i])
+        });
+        for i in 0..2 {
+            e.set_next_mem_loc(MemLocation::word(MemRegion::Tree, words[i]));
+            e.emit_store(addr[i], snapshot[i]);
+        }
+        (first..e.ops.len(), output)
+    }
+
+    fn finish(mut e: SsaEmitContext) -> SsaProgram {
+        compute_ssa_dependencies(&mut e.ops, &e.vreg_def, e.zero_vreg, Some(&e.vector_group_lanes));
+        SsaProgram {
+            ops: e.ops,
+            vreg_def: e.vreg_def,
+            vreg_count: e.next_vreg_id,
+            const_alternatives: e.const_alternatives,
+            zero_vreg: e.zero_vreg,
+            vector_group_lanes: e.vector_group_lanes,
+        }
+    }
 
     fn input(warm: bool) -> (SsaProgram, Range<usize>) {
         input_with_literal(warm, None)
@@ -348,24 +636,7 @@ mod tests {
         } else {
             OLD.map(|offset| e.emit_add_imm(tree, offset))
         };
-        let first = e.ops.len();
-        let snapshot = std::array::from_fn::<_, 2, _>(|i| {
-            e.set_next_mem_loc(MemLocation::word(MemRegion::Tree, OLD[i]));
-            e.emit_load(addr[i])
-        });
-        for i in 0..2 {
-            e.set_next_mem_loc(MemLocation::word(MemRegion::Tree, OLD[i]));
-            e.emit_store(addr[i], payload[i]);
-        }
-        let output = std::array::from_fn::<_, 2, _>(|i| {
-            e.set_next_mem_loc(MemLocation::word(MemRegion::Tree, OLD[i]));
-            e.emit_load(addr[i])
-        });
-        for i in 0..2 {
-            e.set_next_mem_loc(MemLocation::word(MemRegion::Tree, OLD[i]));
-            e.emit_store(addr[i], snapshot[i]);
-        }
-        let span = first..e.ops.len();
+        let (span, output) = append_table(&mut e, OLD, addr, payload);
         for (i, output) in output.into_iter().enumerate() {
             let value = if let Some(raw) = raw { e.emit_alu(Opcode::Xor, output, raw[i]) } else { output };
             let offset = 10 + i as i64;
@@ -378,18 +649,7 @@ mod tests {
             e.set_next_mem_loc(MemLocation::word(MemRegion::Values, 12));
             e.emit_store(address, work);
         }
-        compute_ssa_dependencies(&mut e.ops, &e.vreg_def, e.zero_vreg, Some(&e.vector_group_lanes));
-        (
-            SsaProgram {
-                ops: e.ops,
-                vreg_def: e.vreg_def,
-                vreg_count: e.next_vreg_id,
-                const_alternatives: e.const_alternatives,
-                zero_vreg: e.zero_vreg,
-                vector_group_lanes: e.vector_group_lanes,
-            },
-            span,
-        )
+        (finish(e), span)
     }
 
     #[test]
@@ -399,12 +659,14 @@ mod tests {
         for delta in [8, -8] {
             let (mut program, span) = input_with_literal(true, Some((delta, false)));
             let original_count = program.ops.len();
+            assert!(discover(&program, &regions).candidates.is_empty());
             let error =
                 offer(&mut program, JointTablePlacement { span, alternate: &NEW }, &contract, &regions).unwrap_err();
             assert_eq!(error, "table placement cannot prove all constant encodings and tagged suppliers");
             assert_eq!(program.ops.len(), original_count);
 
             let (mut program, span) = input_with_literal(true, Some((delta, true)));
+            assert!(discover(&program, &regions).candidates.iter().any(|candidate| candidate.alternate == NEW));
             assert!(offer(&mut program, JointTablePlacement { span, alternate: &NEW }, &contract, &regions).is_ok());
         }
     }
@@ -525,19 +787,39 @@ mod tests {
     #[test]
     #[ignore = "small native CP-SAT comparison; run under the solver slot"]
     fn joint_table_original_forced_and_open() {
-        let regions = BenchmarkRegions { n_nodes: NODES, batch_size: BATCH };
         let contract = benchmark::frame_preserving();
-        for (warm, delta) in [(false, None), (true, None), (true, Some(8)), (true, Some(-8))] {
+        for (fixture, warm, delta) in [
+            ("synthetic-cold", false, None),
+            ("synthetic-warm", true, None),
+            ("synthetic-positive-literal", true, Some(8)),
+            ("synthetic-negative-literal", true, Some(-8)),
+            ("ordinary-source-cut", true, None),
+        ] {
+            let source_cut = fixture == "ordinary-source-cut";
+            let (nodes, batch) = if source_cut {
+                let spec = KernelConfig::default().spec;
+                (spec.n_nodes, spec.batch_size)
+            } else {
+                (NODES, BATCH)
+            };
+            let regions = BenchmarkRegions { n_nodes: nodes, batch_size: batch };
             for (name, open, selected) in [
                 ("original", false, None),
                 ("forced-original", true, Some([0])),
                 ("forced-relocated", true, Some([1])),
                 ("open", true, None),
             ] {
-                let (mut program, span) = input_with_literal(warm, delta.map(|n| (n, true)));
+                let (mut program, span) =
+                    if source_cut { source_control() } else { input_with_literal(warm, delta.map(|n| (n, true))) };
                 let group = if open {
-                    let group = offer(&mut program, JointTablePlacement { span, alternate: &NEW }, &contract, &regions)
-                        .unwrap();
+                    let candidate;
+                    let placement = if source_cut {
+                        candidate = discover(&program, &regions).candidates.into_iter().next().unwrap();
+                        candidate.placement()
+                    } else {
+                        JointTablePlacement { span, alternate: &NEW }
+                    };
+                    let group = offer(&mut program, placement, &contract, &regions).unwrap();
                     let ops = &group.implementations[1].ops;
                     assert_eq!(ops.iter().filter(|op| op.opcode == Opcode::AddImm).count(), if warm { 0 } else { 2 });
                     assert_eq!(ops.iter().filter(|op| op.engine == Engine::Store).count(), 4);
@@ -608,16 +890,19 @@ mod tests {
                 let tape = ctx.lowered_ops.unwrap();
                 for header in [7, 8] {
                     for seed in [1u32, 123, 9241] {
-                        let values = header + NODES + BATCH;
+                        let values = header + nodes + batch;
                         let mut memory: Vec<_> =
-                            (0..values + BATCH).map(|i| (i as u32 + seed).wrapping_mul(0xA51233C9)).collect();
+                            (0..values + batch).map(|i| (i as u32 + seed).wrapping_mul(0xA51233C9)).collect();
                         memory[4] = header as u32;
-                        memory[5] = (header + NODES) as u32;
+                        memory[5] = (header + nodes) as u32;
                         memory[6] = values as u32;
                         let mut expected = memory.clone();
                         for i in 0..2 {
-                            expected[values + 10 + i] =
-                                memory[values + i] ^ if warm { memory[header + NEW[i] as usize] } else { 0 };
+                            expected[values + 10 + i] = if source_cut {
+                                memory[header + 9 + i] ^ memory[header + SOURCE_NEW[i] as usize]
+                            } else {
+                                memory[values + i] ^ if warm { memory[header + NEW[i] as usize] } else { 0 }
+                            };
                         }
                         if !warm {
                             expected[values + 12] = memory[values + 2] ^ memory[values + 3];
@@ -627,7 +912,7 @@ mod tests {
                     }
                 }
                 eprintln!(
-                    "joint table warm={warm} delta={delta:?} arm={name} chosen={chosen:?} cycles={} bound={:?} status={:?} dtime={}",
+                    "joint table fixture={fixture} arm={name} chosen={chosen:?} cycles={} bound={:?} status={:?} dtime={}",
                     solve.makespan,
                     solve.lb_cycles,
                     solve.status,
