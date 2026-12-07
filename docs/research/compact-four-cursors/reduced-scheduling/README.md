@@ -15,7 +15,7 @@ The routing mask chooses which of two groups uses the bank. Each arm is separate
 | 2 | 622 | 381 | 366 | 0.295480871 |
 | 3 | 622 | 382 | 365 | 0.263153055 |
 
-Both fixed controls also reproduced their corresponding new incumbents at one requested deterministic unit. All four exports are identical after clearing the solution hint field. Both complete hints for every arm pass every original row, including scratch and memory. They preserve the schedules' value and memory contracts under both ABIs. The register and bank choice moves the matched incumbent by one cycle, while changing the hint moves it by roughly 240 cycles.
+Both fixed controls also reproduced their corresponding new incumbents at one requested deterministic unit. For each mask, the original and overlap exports are identical after clearing the solution hint field. Both complete hints for every arm pass every original row, including scratch and memory. They preserve the schedules' value and memory contracts under both ABIs. The register and bank choice moves the matched incumbent by one cycle, while changing the hint moves it by roughly 240 cycles.
 
 ## Certified lower bound
 
