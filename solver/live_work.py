@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
 from math import isfinite
-from typing import Mapping
+from typing import Hashable, Iterable, Mapping
 
 
 def reach(starts, parents, stops):
@@ -183,8 +183,8 @@ def project_word_dependencies(order, inputs, outputs, replacements, *, check_pat
 class WorkChoice:
     """Dependencies at the group's ports and unconditional costs of this arm."""
 
-    dependencies: Mapping
-    work: Mapping
+    dependencies: Mapping[Hashable, Iterable[Hashable]]
+    work: Mapping[str, int]
 
 
 def minimum_resource_choices(parents, roots, weights, groups, capacities, budget, *, fixed_choices=None):
@@ -362,7 +362,7 @@ def minimum_resource_choices(parents, roots, weights, groups, capacities, budget
             "issued": {resource: actual[resource] for resource in capacities},
             "replacement": {resource: arm_work[resource] for resource in capacities},
             "total": total,
-            "live_issues": len(reached),
+            "live_nodes": len(reached),
         },
     )
     return result

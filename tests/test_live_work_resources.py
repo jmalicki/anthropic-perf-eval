@@ -77,7 +77,7 @@ def exercise():
         selected = tuple(witness["changes"].get(g, "source") for g in groups)
         issued, replacement, live = feasible[selected]
         assert witness["issued"] == issued and witness["replacement"] == replacement
-        assert witness["live_issues"] == live
+        assert witness["live_nodes"] == live
         assert witness["total"] == {r: issued[r] + replacement[r] for r in caps}
 
     caps = dict.fromkeys(("ALU", "LOAD", "FLOW"), 100)
