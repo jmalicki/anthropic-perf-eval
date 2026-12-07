@@ -95,7 +95,9 @@ impl Plan {
         }
         let empty = HashMap::new();
         let certified = crate::kernel_builder::transform::vector_constants::broadcast_literals(
-            ops, vector_group_lanes.unwrap_or(&empty), true,
+            ops,
+            vector_group_lanes.unwrap_or(&empty),
+            true,
         );
         let mut vector_of = BTreeMap::new();
         for (&idx, &(_, value)) in &certified {
@@ -150,22 +152,38 @@ impl Plan {
         // or a materialized external value. Real scalar reads by the
         // offering broadcast are the only ordinary edges removed with it.
         let broadcast_edges: HashSet<_> = sites.iter().map(|site| (ops[site.idx].id, ops[site.root].id)).collect();
-        let protected: HashSet<_> = ops.iter().flat_map(|reader| {
-            reader.dep_ids.iter().filter(|id| !broadcast_edges.contains(&(reader.id, **id)))
-                .chain(&reader.fma_only_deps).chain(&reader.vselect_only_deps)
-                .chain(reader.mem_deps.iter().map(|(id,_)| id)).copied()
-        }).collect();
+        let protected: HashSet<_> = ops
+            .iter()
+            .flat_map(|reader| {
+                reader
+                    .dep_ids
+                    .iter()
+                    .filter(|id| !broadcast_edges.contains(&(reader.id, **id)))
+                    .chain(&reader.fma_only_deps)
+                    .chain(&reader.vselect_only_deps)
+                    .chain(reader.mem_deps.iter().map(|(id, _)| id))
+                    .copied()
+            })
+            .collect();
         for root in roots {
             let op = &ops[root];
             let Some(dest) = op.dest else { continue };
-            if op.opcode != Opcode::ConstChoice || op.keep_live.is_some() || lanes.contains(&dest) || op.live_out
-                || !op.dep_ids.is_empty() || !op.mem_deps.is_empty() || !op.fma_only_deps.is_empty()
-                || !op.vselect_only_deps.is_empty() || protected.contains(&op.id) {
+            if op.opcode != Opcode::ConstChoice
+                || op.keep_live.is_some()
+                || lanes.contains(&dest)
+                || op.live_out
+                || !op.dep_ids.is_empty()
+                || !op.mem_deps.is_empty()
+                || !op.fma_only_deps.is_empty()
+                || !op.vselect_only_deps.is_empty()
+                || protected.contains(&op.id)
+            {
                 continue;
             }
             let rs = readers.get(&dest).map_or(&[] as &[usize], Vec::as_slice);
             let positions: Option<Vec<usize>> = rs.iter().map(|r| site_pos.get(r).copied()).collect();
-            if let Some(positions) = positions.filter(|p| !p.is_empty() && p.iter().all(|&pos| sites[pos].root == root)) {
+            if let Some(positions) = positions.filter(|p| !p.is_empty() && p.iter().all(|&pos| sites[pos].root == root))
+            {
                 optional_roots.insert(root, positions);
             }
         }
@@ -392,7 +410,12 @@ pub fn resolve(ops: Vec<SsaOp>, resolution: &Resolution, zero: Option<VReg>) -> 
     resolve_program(&ops, resolution, zero, None)
 }
 
-fn resolve_program(ops: &[SsaOp], resolution: &Resolution, zero: Option<VReg>, lanes: Option<&HashMap<VReg, Vec<VReg>>>) -> Result<Vec<SsaOp>, String> {
+fn resolve_program(
+    ops: &[SsaOp],
+    resolution: &Resolution,
+    zero: Option<VReg>,
+    lanes: Option<&HashMap<VReg, Vec<VReg>>>,
+) -> Result<Vec<SsaOp>, String> {
     let taken_ones = Plan::find(ops, lanes, true, false)?
         .sites
         .iter()
@@ -549,12 +572,14 @@ mod tests {
         let out = VReg::vector(5);
         let mut c1 = SsaOp::new(1, Engine::Load, Opcode::ConstChoice, Some(s1), vec![Operand::Imm(1)]);
         c1.produces_constant = Some(1);
-        c1.const_alternatives=Some(vec![crate::types::ConstEncoding::Load,crate::types::ConstEncoding::AddImm{value:1}]);
+        c1.const_alternatives =
+            Some(vec![crate::types::ConstEncoding::Load, crate::types::ConstEncoding::AddImm { value: 1 }]);
         let mut b1 = vb(2, v1, s1);
         b1.vector_const_alternatives = Some(vec![VecConstEncoding::Broadcast, VecConstEncoding::Ones]);
         let mut c2 = SsaOp::new(3, Engine::Load, Opcode::ConstChoice, Some(s2), vec![Operand::Imm(2)]);
         c2.produces_constant = Some(2);
-        c2.const_alternatives=Some(vec![crate::types::ConstEncoding::Load,crate::types::ConstEncoding::AddImm{value:2}]);
+        c2.const_alternatives =
+            Some(vec![crate::types::ConstEncoding::Load, crate::types::ConstEncoding::AddImm { value: 2 }]);
         let mut b2 = vb(4, v2, s2);
         b2.vector_const_alternatives = Some(vec![
             VecConstEncoding::Broadcast,
@@ -576,16 +601,25 @@ mod tests {
         supplier.produces_constant = Some(2);
         ops.insert(0, supplier);
         ops[1].const_alternatives.as_mut().unwrap().push(ConstEncoding::Add { a_value: 2, b_value: 2 });
-        let encoding = ConstChoiceEncoding::AluDerive(AluDeriveInfo { left_op_id: 0, right_op_id: 0, opcode: Opcode::Add });
+        let encoding =
+            ConstChoiceEncoding::AluDerive(AluDeriveInfo { left_op_id: 0, right_op_id: 0, opcode: Opcode::Add });
         let lowered = lower_ssa_ops_with_shift(&LoweringContext {
             ssa_ops: &ops,
             vreg_to_addr: &[(two, 8), (VReg::scalar(1), 9), (VReg::vector(2), 16)].into(),
-            shifted_ops: &Default::default(), const_choice_encoding: &[(1, encoding)].into(),
-            select_choice_encoding: &Default::default(), shifted_alu_cycles: &Default::default(),
-            eliminated_vbroadcast_ops: &Default::default(), eliminated_vb_to_scalar_producer: &Default::default(),
-            cse_groups: None, cse_group_results: None,
-        }).unwrap();
-        assert_eq!(lowered[1].slot.as_slice(), &[SlotVal::Str("+".into()), SlotVal::Int(9), SlotVal::Int(8), SlotVal::Int(8)]);
+            shifted_ops: &Default::default(),
+            const_choice_encoding: &[(1, encoding)].into(),
+            select_choice_encoding: &Default::default(),
+            shifted_alu_cycles: &Default::default(),
+            eliminated_vbroadcast_ops: &Default::default(),
+            eliminated_vb_to_scalar_producer: &Default::default(),
+            cse_groups: None,
+            cse_group_results: None,
+        })
+        .unwrap();
+        assert_eq!(
+            lowered[1].slot.as_slice(),
+            &[SlotVal::Str("+".into()), SlotVal::Int(9), SlotVal::Int(8), SlotVal::Int(8)]
+        );
         assert!(Plan::find(&ops, None, true, true).unwrap().sites.is_empty());
         let choice = Resolution { alternative_taken: [2].into(), absent_roots: Default::default() };
         assert!(resolve(ops, &choice, Some(zero)).is_err());
@@ -754,8 +788,16 @@ mod cpsat_tests {
             op.cycle = c;
         }
         let mut constraints = b.schedule_constraints;
-        apply_resolution(&mut solved, &mut HashMap::new(), &b.vector_const_resolution, zero, None, &mut [], &mut constraints)
-            .unwrap();
+        apply_resolution(
+            &mut solved,
+            &mut HashMap::new(),
+            &b.vector_const_resolution,
+            zero,
+            None,
+            &mut [],
+            &mut constraints,
+        )
+        .unwrap();
         assert!(solved.iter().all(|op| op.opcode != Opcode::ConstChoice));
         assert!(solved.iter().any(|op| op.opcode == Opcode::Eq));
         assert_eq!(
@@ -829,7 +871,8 @@ mod cpsat_tests {
         let mut config = SsaCpsatConfig::default();
         config.tuning.makespan_lower_bound =
             Some(CertifiedLowerBound { value: 3, certificate_sha256: None, ssa_sha256: None });
-        let error = schedule_ssa_cpsat(&ops, config, SsaCpsatHints { zero_reserved: true, ..Default::default() }, None).unwrap_err();
+        let error = schedule_ssa_cpsat(&ops, config, SsaCpsatHints { zero_reserved: true, ..Default::default() }, None)
+            .unwrap_err();
         assert!(error.contains("certified makespan lower bound cannot be used with vector-constant alternatives"));
     }
 
@@ -853,7 +896,11 @@ mod cpsat_tests {
         // Pin the branch which retires the scalar. An unrestricted optimum may instead
         // broadcast its scalar at the same makespan.
         let mut config = SsaCpsatConfig::default();
-        config.tuning.choice_restrictions.fix_not.insert(second_root.to_string(), vec!["load".into(), "add_imm".into()]);
+        config
+            .tuning
+            .choice_restrictions
+            .fix_not
+            .insert(second_root.to_string(), vec!["load".into(), "add_imm".into()]);
         let result = solve_with_options(&ops, config, SsaCpsatHints::default());
         assert_eq!(result.makespan, 3);
         assert!(result.vector_const_resolution.alternative_taken.contains(&derived));

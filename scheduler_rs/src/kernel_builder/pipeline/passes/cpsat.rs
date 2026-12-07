@@ -296,13 +296,12 @@ impl Pass for CpSatSchedulePass {
 
         // Capture CP-SAT-specific extra results
         // Reindex cycles when a choice changed the program's operation list.
-        let ssa_cycle_assignments: Vec<i32> = if cpsat_result.alt_resolution.is_some()
-            || !cpsat_result.vector_const_resolution.absent_roots.is_empty()
-        {
-            ctx.ops.iter().map(|op| op.cycle).collect()
-        } else {
-            cpsat_result.cycle_assignments.clone()
-        };
+        let ssa_cycle_assignments: Vec<i32> =
+            if cpsat_result.alt_resolution.is_some() || !cpsat_result.vector_const_resolution.absent_roots.is_empty() {
+                ctx.ops.iter().map(|op| op.cycle).collect()
+            } else {
+                cpsat_result.cycle_assignments.clone()
+            };
         let ssa_ops_bulk_move: Vec<(usize, Vec<usize>)> = ctx
             .ops
             .iter()

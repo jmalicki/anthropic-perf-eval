@@ -205,20 +205,32 @@ pub(crate) fn broadcast_literals(
     zero_reserved: bool,
 ) -> BTreeMap<usize, (usize, i64)> {
     let graph = SsaGraph::new(ops, lanes);
-    let aliases: HashSet<_> = lanes.iter().flat_map(|(v, members)| std::iter::once(v).chain(members)).copied().collect();
+    let aliases: HashSet<_> =
+        lanes.iter().flat_map(|(v, members)| std::iter::once(v).chain(members)).copied().collect();
     let (known, _) = super::values::safe_literals(&graph, zero_reserved, &HashSet::new());
-    ops.iter().enumerate().filter_map(|(idx, op)| {
-        let [Operand::VReg(scalar)] = op.srcs.as_slice() else { return None };
-        let dest = op.dest?;
-        if op.engine != Engine::Valu || op.opcode != Opcode::Vbroadcast || !dest.is_vector()
-            || !scalar.is_scalar() || graph.is_redefined(dest) || aliases.contains(&dest) || aliases.contains(scalar)
-            || op.keep_live.is_some() || op.trace_id.is_some() || op.mem_loc.is_some()
-            || !op.vselect_only_deps.is_empty() || !op.fma_only_deps.is_empty()
-        {
-            return None;
-        }
-        Some((idx, (graph.def_index(*scalar)?, i64::from(*known.get(scalar)?))))
-    }).collect()
+    ops.iter()
+        .enumerate()
+        .filter_map(|(idx, op)| {
+            let [Operand::VReg(scalar)] = op.srcs.as_slice() else { return None };
+            let dest = op.dest?;
+            if op.engine != Engine::Valu
+                || op.opcode != Opcode::Vbroadcast
+                || !dest.is_vector()
+                || !scalar.is_scalar()
+                || graph.is_redefined(dest)
+                || aliases.contains(&dest)
+                || aliases.contains(scalar)
+                || op.keep_live.is_some()
+                || op.trace_id.is_some()
+                || op.mem_loc.is_some()
+                || !op.vselect_only_deps.is_empty()
+                || !op.fma_only_deps.is_empty()
+            {
+                return None;
+            }
+            Some((idx, (graph.def_index(*scalar)?, i64::from(*known.get(scalar)?))))
+        })
+        .collect()
 }
 
 pub(crate) fn encoding_of(value: i64) -> Option<crate::types::VecConstEncoding> {
@@ -227,7 +239,7 @@ pub(crate) fn encoding_of(value: i64) -> Option<crate::types::VecConstEncoding> 
     Some(if opcode == Opcode::Eq {
         VecConstEncoding::Ones
     } else {
-        VecConstEncoding::Derive {opcode, operands: inputs.to_vec()}
+        VecConstEncoding::Derive { opcode, operands: inputs.to_vec() }
     })
 }
 
@@ -249,19 +261,24 @@ pub(crate) fn apply_vector_constant_offers(mut program: SsaProgram) -> Result<(S
     }
     let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
     let live = graph.live();
-    let zero_reserved = program.zero_vreg.is_some_and(|zero| zero.is_scalar() && graph.def_index(zero).is_none()
-        && !program.vector_group_lanes.iter().any(|(vector, lanes)| *vector == zero || lanes.contains(&zero)));
+    let zero_reserved = program.zero_vreg.is_some_and(|zero| {
+        zero.is_scalar()
+            && graph.def_index(zero).is_none()
+            && !program.vector_group_lanes.iter().any(|(vector, lanes)| *vector == zero || lanes.contains(&zero))
+    });
     if !zero_reserved {
         return Ok((program, report));
     }
     let sites: Vec<_> = broadcast_literals(&program.ops, &program.vector_group_lanes, zero_reserved)
-        .into_iter().filter(|(idx, (_, value))| live[*idx] && derivation(*value).is_some())
-        .map(|(idx, (_, value))| (idx, value)).collect();
+        .into_iter()
+        .filter(|(idx, (_, value))| live[*idx] && derivation(*value).is_some())
+        .map(|(idx, (_, value))| (idx, value))
+        .collect();
     let present: std::collections::BTreeSet<i64> = sites.iter().map(|&(_, v)| v).collect();
     let mut offered = 0;
     for &(i, v) in &sites {
         let alt = encoding_of(v).filter(|encoding| match encoding {
-            VecConstEncoding::Derive {operands, ..} => operands.iter().all(|s| present.contains(s)),
+            VecConstEncoding::Derive { operands, .. } => operands.iter().all(|s| present.contains(s)),
             _ => true,
         });
         if let Some(alt) = alt {
