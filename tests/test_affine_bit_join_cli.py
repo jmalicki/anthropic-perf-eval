@@ -11,6 +11,8 @@ def test_affine_bit_join_flag_and_default():
     add_kernel_build_args(parser)
     default = args_to_build_kwargs(parser.parse_args([]), use_git_sha=False)
     assert default["cpsat_tuning_json"] is None
+    forced = args_to_build_kwargs(parser.parse_args(["--transform", "affine-bit-join"]), use_git_sha=False)
+    assert forced["transform"] == ["affine-bit-join"]
     enabled = args_to_build_kwargs(parser.parse_args(["--cpsat-affine-bit-join"]), use_git_sha=False)
     assert json.loads(enabled["cpsat_tuning_json"])["affine_bit_join"] is True
     disabled = args_to_build_kwargs(parser.parse_args(["--no-cpsat-affine-bit-join"]), use_git_sha=False)

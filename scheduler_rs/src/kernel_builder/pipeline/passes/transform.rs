@@ -225,6 +225,7 @@ pub fn apply_transform_with(
             let (program, report, _) = apply_two_bit_path(program, layout()?, None)?;
             rule_outcome((program, report))
         }
+        TransformKind::AffineBitJoin => rule_outcome(crate::kernel_builder::transform::affine_bit_join::force(program)?),
         TransformKind::AffinePacketAddress => rule_outcome(apply_affine_packet_address(program, layout()?, None, false, None)?),
         TransformKind::TreeAccess => {
             return Err("transform tree-access needs the emitter's instantiation record: it runs only in \
@@ -288,7 +289,7 @@ impl Pass for TransformPass {
         let late_cse = transforms.contains(&TransformKind::LatePureCse);
         // These consumers need the live addresses selected by the deferred packet pass.
         let after_addresses = |kind: &TransformKind| matches!(
-            kind, TransformKind::ParallelMuxFma | TransformKind::ParallelMuxDelta | TransformKind::AddressCse | TransformKind::ResidentVectorLiteral | TransformKind::PacketAddressMixed | TransformKind::UnitScaleFma
+            kind, TransformKind::ParallelMuxFma | TransformKind::ParallelMuxDelta | TransformKind::AddressCse | TransformKind::ResidentVectorLiteral | TransformKind::PacketAddressMixed | TransformKind::UnitScaleFma | TransformKind::AffineBitJoin
         );
         if transforms.contains(&TransformKind::ResidentVectorLiteral) {
             if !ctx.config.forced_shift_ids().is_empty() {
@@ -299,6 +300,17 @@ impl Pass for TransformPass {
                 !config.tuning.choice_restrictions.is_empty() || config.tuning.makespan_lower_bound.is_some()
             }) {
                 return Err("resident-vector-literal requires scheduling certificates for the transformed graph".into());
+            }
+        }
+        if transforms.contains(&TransformKind::AffineBitJoin) {
+            if !ctx.config.forced_shift_ids().is_empty() {
+                return Err("affine-bit-join cannot reuse forced shift IDs from the original graph".into());
+            }
+            #[cfg(feature = "cpsat")]
+            if ctx.config.cpsat.as_ref().is_some_and(|config| {
+                !config.tuning.choice_restrictions.is_empty() || config.tuning.makespan_lower_bound.is_some()
+            }) {
+                return Err("affine-bit-join requires scheduling certificates for the transformed graph".into());
             }
         }
         if transforms.contains(&TransformKind::PacketAddressMixed) {
@@ -548,6 +560,7 @@ impl Pass for TransformPass {
                         ) => String::new(),
                         (None, TransformKind::TwoBitPath) => " (no live proven two-bit index update)".into(),
                         (None, TransformKind::AffinePacketAddress) => " (no exclusive three-bit packet address)".into(),
+                        (None, TransformKind::AffineBitJoin) => " (no private Boolean join with a live palette)".into(),
                         (None, TransformKind::FusedLoadWindow) => " (needs a proved depth 8–10 mirrored gather feeding an XOR)".into(),
                         (None, TransformKind::EarlyBranchBit) => " (no qualifying branch bit for a selected load address)".into(),
                         (None, TransformKind::EarlySelectBit) => " (no qualifying branch bit for a live cached select predicate)".into(),

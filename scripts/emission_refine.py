@@ -38,6 +38,9 @@ def main(argv=None):
     parser.add_argument("--seed-plan", help="start from an existing access plan and its recorded rewrite choices")
     parser.add_argument("--max-changed-rounds", type=int, default=1, help="number of rounds a local solve can change")
     parser.add_argument("--budget", type=int, default=40, help="maximum local CP-SAT proposals")
+    parser.add_argument("--batch-size", type=int, default=256,
+                        help="batch size (a multiple of 8; height 10 and 16 rounds are fixed); reduced batches are "
+                             "for the reduced ladder (scripts/reduced_ladder.py)")
     parser.add_argument("--out", required=True, help="winning, validated emission plan")
     parser.add_argument("--capacity-only", action="store_true", help="ablate feedback of measured engine demand")
     parser.add_argument("--save-kernel", help="also write the verified winning kernel")
@@ -107,7 +110,9 @@ def main(argv=None):
         parser.error("--budget must be nonnegative")
     if args.max_changed_rounds < 1:
         parser.error("--max-changed-rounds must be positive")
-    ctx = es.Context(select_bit_source="path", values_only=args.values_only)
+    if args.batch_size < es.VLEN or args.batch_size % es.VLEN:
+        parser.error(f"--batch-size must be a positive multiple of {es.VLEN}")
+    ctx = es.Context(select_bit_source="path", values_only=args.values_only, batch_size=args.batch_size)
     replay_only = (args.seed_plan and not any((args.budget, args.place, args.rewrites, args.packet_budget,
                     args.tree_prefix_budget, args.memory_budget, args.bank_pointer_budget,
                     args.two_bit_budget, args.packet_address_budget)))
@@ -119,6 +124,8 @@ def main(argv=None):
     else:
         table, _ = es.derive_table(ctx)
     options = pinned.PRIO | pinned.ALL3 | {"select_bit_source": "path", "values_only": ctx.values_only}
+    if ctx.batch_size != 256:
+        options["batch_size"] = ctx.batch_size
     seed = load_plan(args.seed_plan) if args.seed_plan else None
     contract = args.execution_contract or (seed or {}).get("build_options", {}).get("execution_contract")
     if contract is not None:
