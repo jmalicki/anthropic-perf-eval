@@ -33,7 +33,7 @@ fn scalar_affine(op: &SsaOp, dest: VReg, form: impl Fn(VReg) -> Affine) -> Affin
     }
 }
 
-fn boolean_definition(op: &SsaOp, is_bit: impl Fn(VReg) -> bool) -> bool {
+pub(super) fn boolean_definition(op: &SsaOp, is_bit: impl Fn(VReg) -> bool) -> bool {
     match (op.engine, op.opcode, op.srcs.as_slice()) {
         (
             Engine::Alu | Engine::Valu,

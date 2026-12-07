@@ -1,0 +1,324 @@
+{
+  "graded": {
+    "mutable-relocate-0": {
+      "cycles": 887,
+      "issued": {
+        "load": 1707,
+        "flow": 850,
+        "valu": 5296,
+        "alu": 10371,
+        "store": 95
+      },
+      "arithmetic": 52739,
+      "loads": {
+        "6": 0,
+        "7": 256,
+        "8": 0,
+        "9": 256
+      },
+      "samples": [
+        [
+          8,
+          123,
+          887,
+          384
+        ],
+        [
+          8,
+          9241,
+          887,
+          384
+        ],
+        [
+          7,
+          123,
+          887,
+          384
+        ],
+        [
+          7,
+          9241,
+          887,
+          384
+        ]
+      ],
+      "peak": 1217
+    },
+    "mutable-reg-8": {
+      "cycles": 892,
+      "issued": {
+        "load": 1702,
+        "flow": 859,
+        "valu": 5323,
+        "alu": 10441,
+        "store": 111
+      },
+      "arithmetic": 53025,
+      "loads": {
+        "6": 0,
+        "7": 256,
+        "8": 0,
+        "9": 256
+      },
+      "samples": [
+        [
+          8,
+          123,
+          892,
+          384
+        ],
+        [
+          8,
+          9241,
+          892,
+          384
+        ],
+        [
+          7,
+          123,
+          892,
+          384
+        ],
+        [
+          7,
+          9241,
+          892,
+          384
+        ]
+      ],
+      "peak": 1309
+    },
+    "bank-mutable-8": {
+      "cycles": 1051,
+      "issued": {
+        "load": 1726,
+        "flow": 858,
+        "valu": 5583,
+        "alu": 8289,
+        "store": 399
+      },
+      "arithmetic": 52953,
+      "loads": {
+        "6": 8,
+        "7": 264,
+        "8": 0,
+        "9": 256
+      },
+      "samples": [
+        [
+          8,
+          123,
+          1051,
+          384
+        ],
+        [
+          8,
+          9241,
+          1051,
+          384
+        ],
+        [
+          7,
+          123,
+          1051,
+          384
+        ],
+        [
+          7,
+          9241,
+          1051,
+          384
+        ]
+      ],
+      "peak": 1310
+    },
+    "mutable-reg-32": {
+      "cycles": 917,
+      "issued": {
+        "load": 1699,
+        "flow": 907,
+        "valu": 5429,
+        "alu": 9948,
+        "store": 111
+      },
+      "arithmetic": 53380,
+      "loads": {
+        "6": 0,
+        "7": 256,
+        "8": 0,
+        "9": 256
+      },
+      "samples": [
+        [
+          8,
+          123,
+          917,
+          384
+        ],
+        [
+          8,
+          9241,
+          917,
+          384
+        ],
+        [
+          7,
+          123,
+          917,
+          384
+        ],
+        [
+          7,
+          9241,
+          917,
+          384
+        ]
+      ],
+      "peak": 1259
+    }
+  },
+  "restored_reduced": [
+    "reg 320 Counter({'alu': 1646, 'valu': 988, 'load': 249, 'flow': 116, 'store': 42})",
+    "bank 347 Counter({'alu': 1527, 'valu': 995, 'load': 274, 'flow': 133, 'store': 114})"
+  ],
+  "portfolio": {
+    "register": {
+      "workload": "anchored",
+      "routed": 0,
+      "separate": false,
+      "demanded_views": true,
+      "cycles": 621,
+      "tape_sha256": "0230a3b0667884df0c0e133447be792fea068493f19b9388bf750e1afc852b52",
+      "engines": {
+        "flow": 186,
+        "load": 603,
+        "alu": 1906,
+        "valu": 2506,
+        "store": 42
+      },
+      "arithmetic": 21954,
+      "scratch": 1294,
+      "solver": {
+        "cpsat_status": "Feasible",
+        "cpsat_stop": "deterministic budget",
+        "cpsat_deterministic_time": 1.0679911442879406,
+        "cpsat_issue_hint": null
+      }
+    },
+    "bank": {
+      "workload": "anchored",
+      "routed": 3,
+      "separate": false,
+      "demanded_views": true,
+      "cycles": 622,
+      "tape_sha256": "a6b5db5b686301c7dec481b62fdd606134a80f81aa31fa517652404f6f7ab568",
+      "engines": {
+        "flow": 187,
+        "load": 612,
+        "alu": 1787,
+        "valu": 2513,
+        "store": 114
+      },
+      "arithmetic": 21891,
+      "scratch": 1301,
+      "solver": {
+        "cpsat_status": "Feasible",
+        "cpsat_stop": "deterministic budget",
+        "cpsat_deterministic_time": 1.0628245722860714,
+        "cpsat_issue_hint": null
+      }
+    },
+    "open-0": {
+      "workload": "anchored",
+      "routed": 0,
+      "separate": false,
+      "demanded_views": true,
+      "cycles": 621,
+      "tape_sha256": "0230a3b0667884df0c0e133447be792fea068493f19b9388bf750e1afc852b52",
+      "engines": {
+        "flow": 186,
+        "load": 603,
+        "alu": 1906,
+        "valu": 2506,
+        "store": 42
+      },
+      "arithmetic": 21954,
+      "scratch": 1294,
+      "solver": {
+        "cpsat_status": "Feasible",
+        "cpsat_stop": "deterministic budget",
+        "cpsat_deterministic_time": 0.29791212199449213,
+        "cpsat_issue_hint": null
+      }
+    },
+    "open-1": {
+      "workload": "anchored",
+      "routed": 1,
+      "separate": false,
+      "demanded_views": true,
+      "cycles": 622,
+      "tape_sha256": "be364e9aca5cfbbb490b1a1659d6be248dbb18d1b4e96c7070cf0e1086c1a13e",
+      "engines": {
+        "flow": 186,
+        "load": 611,
+        "alu": 1827,
+        "valu": 2513,
+        "store": 78
+      },
+      "arithmetic": 21931,
+      "scratch": 1269,
+      "solver": {
+        "cpsat_status": "Feasible",
+        "cpsat_stop": "deterministic budget",
+        "cpsat_deterministic_time": 0.29349605499443626,
+        "cpsat_issue_hint": null
+      }
+    },
+    "open-2": {
+      "workload": "anchored",
+      "routed": 2,
+      "separate": false,
+      "demanded_views": true,
+      "cycles": 622,
+      "tape_sha256": "f11d7d7275cd3873cd21144e61ed65eeafbf7f9889b75cdd42abde4d287c6208",
+      "engines": {
+        "flow": 186,
+        "load": 611,
+        "alu": 1819,
+        "valu": 2514,
+        "store": 78
+      },
+      "arithmetic": 21931,
+      "scratch": 1269,
+      "solver": {
+        "cpsat_status": "Feasible",
+        "cpsat_stop": "deterministic budget",
+        "cpsat_deterministic_time": 0.2954808709944114,
+        "cpsat_issue_hint": null
+      }
+    },
+    "open-3": {
+      "workload": "anchored",
+      "routed": 3,
+      "separate": false,
+      "demanded_views": true,
+      "cycles": 622,
+      "tape_sha256": "a6b5db5b686301c7dec481b62fdd606134a80f81aa31fa517652404f6f7ab568",
+      "engines": {
+        "flow": 187,
+        "load": 612,
+        "alu": 1787,
+        "valu": 2513,
+        "store": 114
+      },
+      "arithmetic": 21891,
+      "scratch": 1301,
+      "solver": {
+        "cpsat_status": "Feasible",
+        "cpsat_stop": "deterministic budget",
+        "cpsat_deterministic_time": 0.26315305499473457,
+        "cpsat_issue_hint": null
+      }
+    }
+  }
+}
