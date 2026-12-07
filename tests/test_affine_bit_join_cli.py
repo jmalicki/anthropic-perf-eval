@@ -32,7 +32,8 @@ def test_pooled_issue_flow_weight_is_optional_and_nonnegative():
 
     parser = argparse.ArgumentParser()
     add_kernel_build_args(parser)
-    assert "pooled_issue_flow_weight" not in json.loads(scheduler_rs.resolve_cpsat_tuning(None))
+    assert json.loads(scheduler_rs.resolve_cpsat_tuning(None))["pooled_issue_flow_weight"] is None
+    assert args_to_build_kwargs(parser.parse_args([]), use_git_sha=False)["cpsat_tuning_json"] is None
     for weight in [0, 3]:
         args = parser.parse_args(["--cpsat-makespan-rows", "floor", "--cpsat-pooled-issue-flow-weight", str(weight)])
         config = args_to_build_kwargs(args, use_git_sha=False)

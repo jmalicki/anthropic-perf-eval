@@ -406,7 +406,6 @@ pub struct CpsatTuning {
     pub makespan_rows: MakespanRows,
     /// Add pooled exact issue work. Zero pools only ALU and VALU.
     /// A positive price also adds a row with the weighted FLOW work.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub pooled_issue_flow_weight: Option<i64>,
     /// Add redundant guarded pairwise precedence rows for optimized select latency.
     pub select_precedence_pairs: bool,
