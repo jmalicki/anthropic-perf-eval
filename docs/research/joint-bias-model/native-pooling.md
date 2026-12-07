@@ -72,7 +72,8 @@ overflow. The CLI regression checks the optional default and rejects
 negative prices in both argument parsing and native tuning.
 
 Use the repository solver lease and the native extension for these
-commands. Supply new output paths.
+commands. Use the `expanded` input from the [source export commands](../r5-joint-bias.md#reproduction),
+and supply new output paths.
 
 ```sh
 study=docs/research/joint-bias-model

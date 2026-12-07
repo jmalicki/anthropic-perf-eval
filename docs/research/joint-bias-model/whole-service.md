@@ -43,7 +43,7 @@ The independent two-menu control enumerates exact horizons 4, 3, 3 and 5. Its so
 
 ## Reproduce
 
-Use a native module that emits the named source digests with `build.py`. Run the solve and native replay commands in separate Python processes. The checker validates the source hash and authenticates all coordinates of its embedded feasible 883 hint, including fixed coordinates omitted from hint storage. It checks each resulting solver assignment against the original native constraints.
+Use a native module that emits the named source digests with `build.py`. Set `OUT` to the scratch directory used by the [source export commands](../r5-joint-bias.md#reproduction), which create `expanded` and `compact`. Run the solve and native replay commands in separate Python processes. The checker validates the source hash and authenticates all coordinates of its embedded feasible 883 hint, including fixed coordinates omitted from hint storage. It checks each resulting solver assignment against the original native constraints.
 
 ```sh
 study=docs/research/joint-bias-model
@@ -57,7 +57,7 @@ python "$study/whole_service.py" "$OUT/expanded/model.pb" "$OUT/raw-work" --old-
   --expected-sha d18cb23640169f5bce454d630966a63b0b5c992f36ca86cb1d3f68ded8860713
 python "$study/whole_service.py" "$OUT/expanded/model.pb" "$OUT/enhanced-expanded" --old-count 62 --budget 4 --full \
   --expected-sha d18cb23640169f5bce454d630966a63b0b5c992f36ca86cb1d3f68ded8860713
-python "$study/whole_service.py" "$OUT/shallow/model.pb" "$OUT/enhanced-compact" --old-count 62 --budget 4 --full \
+python "$study/whole_service.py" "$OUT/compact/model.pb" "$OUT/enhanced-compact" --old-count 62 --budget 4 --full \
   --expected-sha ad492b3032ef1fe35345615070aa4e64c7e7ba7b062ead72ea32b2bdbee62203
 ```
 
@@ -82,7 +82,17 @@ python "$study/whole_service.py" "$INPUT/model.pb" "$OUT/transfer" \
   --witness "$INPUT/solution.json" \
   --expected-witness-sha a61b65c86bea06a3ab7897a0646c6ffafb67ca467a3cb060a45599fc78a59da3 \
   --compare-pooled --cover-consumers --old-count 95 --budget 2
+python "$study/whole_service.py" "$INPUT/model.pb" "$OUT/transfer-raw" \
+  --expected-sha 99a18625007052f2ebd596c0c7986eb6332df547357ef4cf0f67fa8b2f4968f7 \
+  --witness "$INPUT/solution.json" \
+  --expected-witness-sha a61b65c86bea06a3ab7897a0646c6ffafb67ca467a3cb060a45599fc78a59da3 \
+  --raw-work --cover-consumers --old-count 95 --budget .25
 ```
+
+The raw-work command uses the verified source assignment to authenticate
+interval coverage, then solves the Boolean projection with all 95 menus open.
+The projected minimum is 56,177 at 0.003686638 deterministic units.
+A separate cutoff at or below 56,176 is infeasible at 0.001429975 units.
 
 ## Disjoint endpoint service on the expanded source
 

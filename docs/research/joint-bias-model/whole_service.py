@@ -271,7 +271,7 @@ def main():
     p.add_argument("model", type=Path)
     p.add_argument("out", type=Path)
     p.add_argument("--expected-sha", required=True)
-    p.add_argument("--witness", type=Path, help="checked full assignment for --compare-pooled")
+    p.add_argument("--witness", type=Path, help="checked full assignment for --compare-pooled or --raw-work")
     p.add_argument("--expected-witness-sha")
     p.add_argument("--old-count", type=int, required=True)
     mode = p.add_mutually_exclusive_group()
@@ -289,16 +289,17 @@ def main():
     raw = a.model.read_bytes()
     assert sha256(raw).hexdigest() == a.expected_sha
     source = cp_model_pb2.CpModelProto.FromString(raw)
-    if a.compare_pooled:
+    external_witness = a.witness is not None or a.expected_witness_sha is not None
+    if external_witness and not (a.compare_pooled or a.raw_work):
+        p.error("a supplied witness is only used for --compare-pooled or --raw-work")
+    if a.compare_pooled or external_witness:
         if a.witness is None or a.expected_witness_sha is None:
-            p.error("--compare-pooled requires --witness and --expected-witness-sha")
+            p.error("an external witness requires --witness and --expected-witness-sha")
         assignment_data = a.witness.read_bytes()
         if sha256(assignment_data).hexdigest() != a.expected_witness_sha:
             raise ValueError("witness file does not match the expected SHA256")
         witness = json.loads(assignment_data)
     else:
-        if a.witness is not None or a.expected_witness_sha is not None:
-            p.error("a supplied witness is only used for --compare-pooled")
         witness = hint_values(source)
     assert_witness(source, witness)
     makespan, intervals, omitted = actual_intervals(source, witness, cover_consumers=a.cover_consumers)
@@ -320,6 +321,8 @@ def main():
         "witness": witness[makespan],
         "consumer_cover": a.cover_consumers,
     }
+    if external_witness:
+        report["witness_sha256"] = a.expected_witness_sha
     a.out.mkdir()
     if a.check_only:
         full = load_model(source)
@@ -342,7 +345,6 @@ def main():
             print(name, row, flush=True)
     elif a.compare_pooled:
         pooled_row = whole_row(intervals, POOLED_WEIGHT)
-        report["witness_sha256"] = a.expected_witness_sha
         report["pooled_row_sha256"] = sha256(json.dumps(pooled_row).encode()).hexdigest()
         report["transfer"] = compare_pooled(source, pooled_row, makespan, witness, a.budget)
     elif a.raw_work:

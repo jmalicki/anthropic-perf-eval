@@ -96,7 +96,8 @@ source, with a different proof model from the current 88-site source.
 
 ## Reproduction
 
-Use the native CP-SAT extension for the build and replay commands. Run
+Run the build and replay commands from the project root with the native CP-SAT
+extension and the project root on Python's module path. Run
 `fix_groups.py` and `audit.py` in a separate Python process with
 OR-Tools 9.15.6755 and `packages/cpsat_lab` on `PYTHONPATH`.
 Use the repository's solver lease for each solver run. Each output
