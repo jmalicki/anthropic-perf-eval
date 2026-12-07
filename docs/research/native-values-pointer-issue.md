@@ -43,6 +43,10 @@ The control, two- and four-site immediate cases, Index-only case and composition
 passed the strict vendored grader and frame-preserving replay on both layouts.
 Temporal SSA proved the four changed schedules preserved final memory on both
 layouts. Nineteen focused Rust tests and 80 Python tests passed.
+A separate Stage 1 `refine --budget 0` run preserved both fields at the plan
+root and in `build_options`. Its own address defaults gave a 897-cycle tape.
+Repeating refinement from the saved plan reproduced instruction digest
+`c317e778dcdfb5d93d33c45cce9b2e1314b2e966e3587511a303cf28ebd07673`.
 
 ## Historical pinned 16-round comparison
 
