@@ -4,9 +4,8 @@ A shared scalar intercept can absorb a per-group vector translation. In wrapping
 
 - `--transform affine-displacement` applies the rewrite before scheduling.
 - `--cpsat-affine-displacement-choice` offers the original and folded implementations to the same whole-kernel solve. Use `--no-valu-shift` to admit sites where a translation could otherwise use the CP-SAT scheduler's scalar shift alternative. The scheduler currently needs a translation to remain unconditional to offer that encoding.
-- Omit the two options for the original compiler behavior.
 
-The folded implementation keeps the original execution when it cannot prove a lane-uniform displacement and multiplier, or cannot preserve independent ordering and observations. Its use on any particular workload depends on where the translation lies in the dependency graph and which readers share setup.
+Admission checks scalar and vector operand widths, lane-uniform displacements and multipliers, independent issue edges and observable effects. Every reused literal and its selectable encodings must agree under the model's actual first named suppliers. An uncertified bias literal is materialized afresh when the rest of the rewrite is proved. An uncertified factor leaves the original arithmetic in place. The open choice currently requires a whole-kernel model without shared-subtraction groups.
 
 ## Reduced comparisons
 
@@ -25,7 +24,7 @@ uv run python docs/research/affine_displacement_probe.py
 ./scripts/test.sh rust-shallow affine_displacement -- --nocapture
 ```
 
-## Native compiler comparison
+## Native compiler comparison at `06624aaf`
 
 The focused Rust run used one worker, seed zero and a 0.5 deterministic-time budget. Every arm lowered and replayed at allocated scratch addresses on three inputs. The runtime-scale control offered zero sites. [Hosted native test and solver logs](https://github.com/jmalicki/anthropic-perf-eval/actions/runs/47576205233)
 

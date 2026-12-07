@@ -1,0 +1,834 @@
+{
+  "anchor": {
+    "aliases": [],
+    "arm": "anchor",
+    "budget_exceeded": false,
+    "cold": false,
+    "cycles": 1058,
+    "instruction_counts": {
+      "alu": 9855,
+      "flow": 983,
+      "load": 1651,
+      "store": 96,
+      "valu": 5947
+    },
+    "kernel_sha256": "5364f08a746c1693e3ab8962d2c6c45e2bf328e108ebc276f9565290b25c5a9e",
+    "lb_scope": null,
+    "lower_bound": null,
+    "peak_scratch": 1489,
+    "replays": 8,
+    "scratch_words_used": 1488
+  },
+  "canonical-anchor": {
+    "aliases": [],
+    "arm": "canonical-anchor",
+    "budget_exceeded": false,
+    "cold": false,
+    "cycles": 930,
+    "instruction_counts": {
+      "alu": 9883,
+      "flow": 735,
+      "load": 1712,
+      "store": 105,
+      "valu": 5448
+    },
+    "kernel_sha256": "1b781f3ad8a0a641bfeb1588a8c004294cfac6a1b0cdec0a1e86b445602debd3",
+    "lb_scope": null,
+    "lower_bound": null,
+    "peak_scratch": 1326,
+    "replays": 8,
+    "scratch_words_used": 1355
+  },
+  "canonical-ordinary": {
+    "aliases": [],
+    "arm": "canonical-ordinary",
+    "budget_exceeded": false,
+    "cold": false,
+    "cycles": 883,
+    "instruction_counts": {
+      "alu": 10471,
+      "flow": 861,
+      "load": 1655,
+      "store": 95,
+      "valu": 5273
+    },
+    "kernel_sha256": "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b",
+    "lb_scope": null,
+    "lower_bound": null,
+    "peak_scratch": 1224,
+    "replays": 8,
+    "scratch_words_used": 1301
+  },
+  "canonical-shared": {
+    "aliases": [
+      [
+        593,
+        241
+      ],
+      [
+        622,
+        253
+      ],
+      [
+        651,
+        265
+      ],
+      [
+        680,
+        277
+      ],
+      [
+        709,
+        289
+      ],
+      [
+        738,
+        301
+      ],
+      [
+        767,
+        313
+      ],
+      [
+        796,
+        325
+      ],
+      [
+        825,
+        337
+      ],
+      [
+        854,
+        349
+      ],
+      [
+        883,
+        361
+      ],
+      [
+        912,
+        373
+      ],
+      [
+        941,
+        386
+      ],
+      [
+        970,
+        399
+      ]
+    ],
+    "arm": "canonical-shared",
+    "budget_exceeded": false,
+    "cold": false,
+    "cycles": 929,
+    "instruction_counts": {
+      "alu": 9901,
+      "flow": 735,
+      "load": 1711,
+      "store": 105,
+      "valu": 5444
+    },
+    "kernel_sha256": "9f112b2096d5850c9cc6ba875936876800c159c9cd6d27516dac9d13454a30fa",
+    "lb_scope": null,
+    "lower_bound": null,
+    "peak_scratch": 1344,
+    "replays": 8,
+    "scratch_words_used": 1522
+  },
+  "canonical-shared-chain": {
+    "aliases": [
+      [
+        574,
+        234
+      ],
+      [
+        603,
+        245
+      ],
+      [
+        632,
+        257
+      ],
+      [
+        661,
+        268
+      ],
+      [
+        690,
+        279
+      ],
+      [
+        719,
+        290
+      ],
+      [
+        748,
+        302
+      ],
+      [
+        777,
+        313
+      ],
+      [
+        806,
+        324
+      ],
+      [
+        835,
+        335
+      ],
+      [
+        864,
+        346
+      ],
+      [
+        893,
+        356
+      ],
+      [
+        922,
+        367
+      ],
+      [
+        951,
+        378
+      ]
+    ],
+    "arm": "canonical-shared-chain",
+    "budget_exceeded": false,
+    "cold": false,
+    "cycles": 920,
+    "instruction_counts": {
+      "alu": 10013,
+      "flow": 733,
+      "load": 1693,
+      "store": 105,
+      "valu": 5430
+    },
+    "kernel_sha256": "b7f2d00227647999460459f7f270f8465c7a0f550cb8fb986b0bc163355f9aec",
+    "lb_scope": null,
+    "lower_bound": null,
+    "peak_scratch": 1331,
+    "replays": 8,
+    "scratch_words_used": 1484
+  },
+  "canonical-shared-chain-digit": {
+    "aliases": [
+      [
+        574,
+        234
+      ],
+      [
+        603,
+        245
+      ],
+      [
+        632,
+        257
+      ],
+      [
+        661,
+        268
+      ],
+      [
+        690,
+        279
+      ],
+      [
+        719,
+        290
+      ],
+      [
+        748,
+        302
+      ],
+      [
+        777,
+        313
+      ],
+      [
+        806,
+        324
+      ],
+      [
+        835,
+        335
+      ],
+      [
+        864,
+        346
+      ],
+      [
+        893,
+        356
+      ],
+      [
+        922,
+        367
+      ],
+      [
+        951,
+        378
+      ]
+    ],
+    "arm": "canonical-shared-chain-digit",
+    "budget_exceeded": false,
+    "cold": false,
+    "cycles": 947,
+    "instruction_counts": {
+      "alu": 9133,
+      "flow": 797,
+      "load": 1693,
+      "store": 105,
+      "valu": 5508
+    },
+    "kernel_sha256": "ea45342efc3efd7e52fb4e1803e7dce2afcf16f42cf114355d8c97a5d5ca8d64",
+    "lb_scope": null,
+    "lower_bound": null,
+    "peak_scratch": 1273,
+    "replays": 8,
+    "scratch_words_used": 1336
+  },
+  "canonical-shared-digit": {
+    "aliases": [
+      [
+        593,
+        241
+      ],
+      [
+        622,
+        253
+      ],
+      [
+        651,
+        265
+      ],
+      [
+        680,
+        277
+      ],
+      [
+        709,
+        289
+      ],
+      [
+        738,
+        301
+      ],
+      [
+        767,
+        313
+      ],
+      [
+        796,
+        325
+      ],
+      [
+        825,
+        337
+      ],
+      [
+        854,
+        349
+      ],
+      [
+        883,
+        361
+      ],
+      [
+        912,
+        373
+      ],
+      [
+        941,
+        386
+      ],
+      [
+        970,
+        399
+      ]
+    ],
+    "arm": "canonical-shared-digit",
+    "budget_exceeded": false,
+    "cold": false,
+    "cycles": 949,
+    "instruction_counts": {
+      "alu": 8949,
+      "flow": 799,
+      "load": 1711,
+      "store": 105,
+      "valu": 5531
+    },
+    "kernel_sha256": "c8b6adc17e3e59392db033f9464e0762d203e070e06c5fd9495e9c99baa6afa4",
+    "lb_scope": null,
+    "lower_bound": null,
+    "peak_scratch": 1275,
+    "replays": 8,
+    "scratch_words_used": 1335
+  },
+  "mirrored": {
+    "aliases": [],
+    "arm": "mirrored",
+    "budget_exceeded": false,
+    "cold": false,
+    "cycles": 1056,
+    "instruction_counts": {
+      "alu": 9440,
+      "flow": 983,
+      "load": 1651,
+      "store": 96,
+      "valu": 5936
+    },
+    "kernel_sha256": "461f8b8af459d39567060cd135656362e25aa162a5c77839afbe34d00c9c1be9",
+    "lb_scope": null,
+    "lower_bound": null,
+    "peak_scratch": 1481,
+    "replays": 8,
+    "scratch_words_used": 1480
+  },
+  "ordinary": {
+    "aliases": [],
+    "arm": "ordinary",
+    "budget_exceeded": false,
+    "cold": false,
+    "cycles": 1037,
+    "instruction_counts": {
+      "alu": 8153,
+      "flow": 919,
+      "load": 2052,
+      "store": 32,
+      "valu": 6082
+    },
+    "kernel_sha256": "9b79215d5f91ddc9a304c07bc0fa05105e6a344a5efc8949899a6337ac4ebb9f",
+    "lb_scope": null,
+    "lower_bound": null,
+    "peak_scratch": 1265,
+    "replays": 8,
+    "scratch_words_used": 1264
+  },
+  "shared": {
+    "aliases": [
+      [
+        716,
+        405
+      ],
+      [
+        745,
+        416
+      ],
+      [
+        774,
+        427
+      ],
+      [
+        803,
+        438
+      ],
+      [
+        832,
+        449
+      ],
+      [
+        861,
+        461
+      ],
+      [
+        890,
+        473
+      ],
+      [
+        919,
+        485
+      ],
+      [
+        948,
+        497
+      ],
+      [
+        977,
+        509
+      ],
+      [
+        1006,
+        521
+      ],
+      [
+        1037,
+        533
+      ],
+      [
+        1068,
+        545
+      ],
+      [
+        1099,
+        557
+      ],
+      [
+        1130,
+        569
+      ],
+      [
+        1161,
+        581
+      ]
+    ],
+    "arm": "shared",
+    "budget_exceeded": false,
+    "cold": false,
+    "cycles": 1058,
+    "instruction_counts": {
+      "alu": 9839,
+      "flow": 983,
+      "load": 1651,
+      "store": 96,
+      "valu": 5947
+    },
+    "kernel_sha256": "86d403590b75cec2ef0140c1777e43075f81bf2d1eea9e5f5720ffa15a0423da",
+    "lb_scope": null,
+    "lower_bound": null,
+    "peak_scratch": 1489,
+    "replays": 8,
+    "scratch_words_used": 1488
+  },
+  "shared-digit": {
+    "aliases": [
+      [
+        716,
+        405
+      ],
+      [
+        745,
+        416
+      ],
+      [
+        774,
+        427
+      ],
+      [
+        803,
+        438
+      ],
+      [
+        832,
+        449
+      ],
+      [
+        861,
+        461
+      ],
+      [
+        890,
+        473
+      ],
+      [
+        919,
+        485
+      ],
+      [
+        948,
+        497
+      ],
+      [
+        977,
+        509
+      ],
+      [
+        1006,
+        521
+      ],
+      [
+        1037,
+        533
+      ],
+      [
+        1068,
+        545
+      ],
+      [
+        1099,
+        557
+      ],
+      [
+        1130,
+        569
+      ],
+      [
+        1161,
+        581
+      ]
+    ],
+    "arm": "shared-digit",
+    "budget_exceeded": false,
+    "cold": false,
+    "cycles": 1058,
+    "instruction_counts": {
+      "alu": 9103,
+      "flow": 1047,
+      "load": 1651,
+      "store": 96,
+      "valu": 6008
+    },
+    "kernel_sha256": "9fba6e11f40b2f8f18219899708e81661deb14e9ad86bebd3b9d7d1c487afccb",
+    "lb_scope": null,
+    "lower_bound": null,
+    "peak_scratch": 1497,
+    "replays": 8,
+    "scratch_words_used": 1496
+  },
+  "split": {
+    "aliases": [],
+    "arm": "split",
+    "budget_exceeded": false,
+    "cold": false,
+    "cycles": 1131,
+    "instruction_counts": {
+      "alu": 7999,
+      "flow": 983,
+      "load": 1666,
+      "store": 128,
+      "valu": 6196
+    },
+    "kernel_sha256": "4c8d828c1bb189874aa406f5fbf3a881e7431584b6da00af648cc51cfb783903",
+    "lb_scope": null,
+    "lower_bound": null,
+    "peak_scratch": 1505,
+    "replays": 8,
+    "scratch_words_used": 1504
+  },
+  "split-shared": {
+    "aliases": [
+      [
+        700,
+        404
+      ],
+      [
+        719,
+        404
+      ],
+      [
+        738,
+        414
+      ],
+      [
+        757,
+        414
+      ],
+      [
+        776,
+        424
+      ],
+      [
+        795,
+        424
+      ],
+      [
+        814,
+        434
+      ],
+      [
+        833,
+        434
+      ],
+      [
+        852,
+        446
+      ],
+      [
+        871,
+        446
+      ],
+      [
+        890,
+        458
+      ],
+      [
+        909,
+        458
+      ],
+      [
+        928,
+        470
+      ],
+      [
+        947,
+        470
+      ],
+      [
+        966,
+        482
+      ],
+      [
+        985,
+        482
+      ],
+      [
+        1005,
+        494
+      ],
+      [
+        1025,
+        494
+      ],
+      [
+        1045,
+        506
+      ],
+      [
+        1065,
+        506
+      ],
+      [
+        1085,
+        518
+      ],
+      [
+        1105,
+        518
+      ],
+      [
+        1125,
+        530
+      ],
+      [
+        1145,
+        530
+      ]
+    ],
+    "arm": "split-shared",
+    "budget_exceeded": false,
+    "cold": false,
+    "cycles": 1131,
+    "instruction_counts": {
+      "alu": 7975,
+      "flow": 983,
+      "load": 1666,
+      "store": 128,
+      "valu": 6196
+    },
+    "kernel_sha256": "869803da2fe582f02cf4b255ebf8b2e2d6347b6b84e27158713a3abd047c292b",
+    "lb_scope": null,
+    "lower_bound": null,
+    "peak_scratch": 1505,
+    "replays": 8,
+    "scratch_words_used": 1504
+  },
+  "split-shared-digit": {
+    "aliases": [
+      [
+        700,
+        404
+      ],
+      [
+        719,
+        404
+      ],
+      [
+        738,
+        414
+      ],
+      [
+        757,
+        414
+      ],
+      [
+        776,
+        424
+      ],
+      [
+        795,
+        424
+      ],
+      [
+        814,
+        434
+      ],
+      [
+        833,
+        434
+      ],
+      [
+        852,
+        446
+      ],
+      [
+        871,
+        446
+      ],
+      [
+        890,
+        458
+      ],
+      [
+        909,
+        458
+      ],
+      [
+        928,
+        470
+      ],
+      [
+        947,
+        470
+      ],
+      [
+        966,
+        482
+      ],
+      [
+        985,
+        482
+      ],
+      [
+        1005,
+        494
+      ],
+      [
+        1025,
+        494
+      ],
+      [
+        1045,
+        506
+      ],
+      [
+        1065,
+        506
+      ],
+      [
+        1085,
+        518
+      ],
+      [
+        1105,
+        518
+      ],
+      [
+        1125,
+        530
+      ],
+      [
+        1145,
+        530
+      ]
+    ],
+    "arm": "split-shared-digit",
+    "budget_exceeded": false,
+    "cold": false,
+    "cycles": 1140,
+    "instruction_counts": {
+      "alu": 7663,
+      "flow": 1047,
+      "load": 1666,
+      "store": 128,
+      "valu": 6204
+    },
+    "kernel_sha256": "c934fd40b406b825b14b5354ecde9632e2465528936984278cd5a6edeba75a74",
+    "lb_scope": null,
+    "lower_bound": null,
+    "peak_scratch": 1521,
+    "replays": 8,
+    "scratch_words_used": 1520
+  }
+}

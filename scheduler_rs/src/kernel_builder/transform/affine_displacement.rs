@@ -4,15 +4,13 @@
 //! `x * k + (b + d * k)`. A select with both arms shifted by the same
 //! amount has its result shifted by that amount, for any predicate.
 
-use std::collections::HashMap;
-#[cfg(feature = "cpsat")]
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::kernel_builder::SsaProgram;
 use crate::types::{Engine, Opcode, Operand, SsaOp, VReg};
 
 use super::graph::SsaGraph;
-use super::values::{MemoryLayout, ValueFacts};
+use super::values::{safe_literals, ValueFacts};
 use super::{RuleReport, Stamp, Surgery};
 
 #[derive(Clone, Copy)]
@@ -39,6 +37,7 @@ struct Discovery {
     sites: Vec<Site>,
     bias: HashMap<VReg, (usize, Bias)>,
     literals: HashMap<u32, (usize, VReg)>,
+    named_suppliers: HashSet<usize>,
 }
 
 fn reg_args<const N: usize>(op: &SsaOp, vector: bool) -> Option<[VReg; N]> {
@@ -60,7 +59,8 @@ fn preserve_operation(op: &SsaOp) -> bool {
 
 impl Discovery {
     fn new(ops: &[SsaOp], lanes: &HashMap<VReg, Vec<VReg>>, zero: Option<VReg>) -> Self {
-        let mut out = Self { sites: Vec::new(), bias: HashMap::new(), literals: HashMap::new() };
+        let mut out =
+            Self { sites: Vec::new(), bias: HashMap::new(), literals: HashMap::new(), named_suppliers: HashSet::new() };
         let graph = SsaGraph::new(ops, lanes);
         if !graph.redefined().is_empty()
             || zero.is_some_and(|v| graph.def_index(v).is_some())
@@ -68,30 +68,47 @@ impl Discovery {
         {
             return out;
         }
-        let facts = ValueFacts::compute(&graph, zero, &MemoryLayout::problem(0), &[]);
+        let zero_reserved = zero.is_some_and(|reg| {
+            reg.is_scalar() && !lanes.iter().any(|(group, members)| *group == reg || members.contains(&reg))
+        });
+        if zero.is_some() && !zero_reserved {
+            return out;
+        }
+        let mut ordered = HashSet::new();
+        for (index, op) in ops.iter().enumerate() {
+            let producers = graph.producers(index);
+            for &dep in &op.dep_ids {
+                if !producers.iter().any(|&producer| ops[producer].id == dep) {
+                    ordered.extend([dep, op.id]);
+                }
+            }
+            for &dep in op.fma_only_deps.iter().chain(&op.vselect_only_deps) {
+                ordered.extend([dep, op.id]);
+            }
+            for &(dep, _) in &op.mem_deps {
+                ordered.extend([dep, op.id]);
+            }
+        }
+        let (certified_literals, named_suppliers) = safe_literals(&graph, zero_reserved, &ordered);
+        out.named_suppliers = named_suppliers;
+        let facts = ValueFacts::uniform_words(&graph, zero);
         let word = |v| facts.value(&graph, v).map(|k| k as u32);
         let mut translations = HashMap::new();
         let mut pure_words: HashMap<VReg, u32> = zero.into_iter().map(|reg| (reg, 0)).collect();
         for (index, op) in ops.iter().enumerate() {
             let Some(dest) = op.dest else { continue };
-            if preserve_operation(op) || !op.mem_deps.is_empty() || op.packet_address_alternative {
+            if preserve_operation(op)
+                || ordered.contains(&op.id)
+                || op.mem_loc.is_some()
+                || op.packet_address_alternative
+                || op.vector_const_alternatives.is_some()
+                || op.select_choice_parent.is_some()
+                || op.delta_vreg.is_some()
+                || op.sub_temp_vreg.is_some()
+            {
                 continue;
             }
-            if !op.dep_ids.is_empty() {
-                let producers = graph.producers(index);
-                if op.dep_ids.iter().any(|id| !producers.iter().any(|&i| ops[i].id == *id)) {
-                    continue;
-                }
-            }
-            let literal = match (op.engine, op.opcode, op.srcs.as_slice()) {
-                (Engine::Load, Opcode::Const, [Operand::Imm(value)])
-                    if dest.is_scalar() && op.produces_constant.is_none_or(|known| known == *value) =>
-                {
-                    Some(*value as u32)
-                }
-                (Engine::Load, Opcode::ConstChoice, [Operand::Imm(_)]) if dest.is_scalar() => word(dest),
-                _ => None,
-            };
+            let literal = certified_literals.get(&dest).copied();
             // The displacement is bypassed completely. Prove its constant
             // from effect-free inputs even when general constant propagation
             // would also infer it from an absorbing zero and an unknown input.
@@ -151,13 +168,13 @@ impl Discovery {
                 }
                 Opcode::MultiplyAdd => {
                     let Some([a, b, bias]) = reg_args(op, true) else { continue };
-                    if !graph.is_live(index) || !out.bias.contains_key(&bias) {
+                    if !graph.is_live(index) || out.named_suppliers.contains(&op.id) || !out.bias.contains_key(&bias) {
                         continue;
                     }
                     let Some((input_slot, base, correction)) =
                         [(a, b), (b, a)].into_iter().enumerate().find_map(|(slot, (input, factor))| {
                             let &(base, shift) = translations.get(&input)?;
-                            let factor = pure_words.get(&factor).copied().or_else(|| word(factor))?;
+                            let factor = *pure_words.get(&factor)?;
                             Some((slot, base, shift.wrapping_mul(factor)))
                         })
                     else {
@@ -273,6 +290,12 @@ impl Builder<'_> {
 
 pub(crate) fn apply(program: SsaProgram) -> Result<(SsaProgram, RuleReport), String> {
     let mut report = RuleReport { rule: "affine-displacement", ..Default::default() };
+    if program.ops.iter().any(|op| !op.fma_only_deps.is_empty() || !op.vselect_only_deps.is_empty()) {
+        // The editor renumbers operation IDs. Conditional ordering sets are
+        // owned by the scheduler and the editor does not remap them.
+        report.refused = Some("the editor cannot remap conditional issue-order edges".into());
+        return Ok((program, report));
+    }
     let discovery = Discovery::new(&program.ops, &program.vector_group_lanes, program.zero_vreg);
     if discovery.sites.is_empty() {
         return Ok((program, report));
@@ -310,7 +333,8 @@ pub(crate) fn apply(program: SsaProgram) -> Result<(SsaProgram, RuleReport), Str
             surgery.insert_before(index, op, &stamp);
         }
     }
-    match surgery.finish_protecting(preserve_operation)? {
+    let protects_named_supplier = |op: &SsaOp| preserve_operation(op) || discovery.named_suppliers.contains(&op.id);
+    match surgery.finish_protecting(protects_named_supplier)? {
         super::surgery::Finished::Refused(program, reason) => {
             report.refused = Some(reason);
             Ok((program, report))
@@ -413,8 +437,6 @@ pub(crate) fn offer(
             .zip(originals)
             .filter_map(|(presence, op)| (presence.is_some() && !previously_optional.contains(&op.id)).then_some(op.id))
             .collect();
-        let first_literal_producers =
-            originals.iter().filter_map(|op| Some((op.produces_constant?, op.id))).rev().collect::<HashMap<_, _>>();
         let graph = SsaGraph::new(originals, &ctx.vector_group_lanes);
         originals.iter().enumerate().all(|(index, op)| {
             let optional = optional_ids.contains(&op.id);
@@ -430,16 +452,16 @@ pub(crate) fn offer(
             {
                 return false;
             }
-            if op
-                .const_alternatives
-                .iter()
-                .flatten()
-                .flat_map(|encoding| encoding.dependencies())
-                .any(|word| first_literal_producers.get(&word).is_some_and(|id| optional_ids.contains(id)))
-            {
+            if optional && discovery.named_suppliers.contains(&op.id) {
                 return false;
             }
-            if op.mem_deps.iter().any(|(dep, _)| optional || optional_ids.contains(dep)) {
+            if op.mem_deps.iter().any(|(dep, _)| optional || optional_ids.contains(dep))
+                || op
+                    .fma_only_deps
+                    .iter()
+                    .chain(&op.vselect_only_deps)
+                    .any(|dep| optional || optional_ids.contains(dep))
+            {
                 return false;
             }
             // Ordinary register edges follow replacement outputs automatically.
@@ -603,6 +625,166 @@ mod tests {
         assert_eq!(unchanged.ops.len(), n_ops);
     }
 
+    fn choice_menu(op: &mut SsaOp, word: i64, invalid_sum: bool) {
+        use crate::types::ConstEncoding;
+
+        op.opcode = Opcode::ConstChoice;
+        op.produces_constant = Some(word);
+        let mut encodings = vec![ConstEncoding::Load, ConstEncoding::AddImm { value: word }];
+        if invalid_sum {
+            encodings.push(ConstEncoding::Add { a_value: 27, b_value: 27 });
+        }
+        op.const_alternatives = Some(encodings);
+    }
+
+    fn with_factor_menu(invalid_sum: bool) -> SsaProgram {
+        let mut program = fixture(false, false, 0);
+        let factor =
+            program.ops.iter_mut().find(|op| op.opcode == Opcode::Const && op.srcs == [Operand::Imm(-11)]).unwrap();
+        choice_menu(factor, -11, invalid_sum);
+        program
+    }
+
+    #[test]
+    fn const_choice_factor_requires_every_encoding_to_agree() {
+        let (original, refused) = apply(with_factor_menu(true)).unwrap();
+        assert_eq!(refused.n_sites(), 0);
+        assert!(original.ops.iter().any(|op| op.opcode == Opcode::ConstChoice && op.srcs == [Operand::Imm(-11)]));
+        let (_, valid) = apply(with_factor_menu(false)).unwrap();
+        assert_eq!(valid.n_sites(), GROUPS);
+
+        #[cfg(feature = "cpsat")]
+        {
+            use crate::kernel_builder::pipeline::{PipelineConfig, PipelineContext};
+            let mut ctx = PipelineContext::new(with_factor_menu(true), PipelineConfig::default());
+            ctx.run_unplaced_pipeline(false).unwrap();
+            assert_eq!(offer(&mut ctx, 0).unwrap(), 0);
+        }
+    }
+
+    #[test]
+    fn correctly_valued_menu_with_faulting_first_supplier_is_uncertified() {
+        use crate::types::ConstEncoding;
+
+        let mut program = fixture(false, false, 0);
+        let slot = program.ops.iter().position(|op| op.srcs == [Operand::Imm(-11)]).unwrap();
+        let argument = program.ops.iter().find(|op| op.opcode == Opcode::Load).unwrap().dest.unwrap();
+        let numerator = program.ops.iter().find(|op| op.srcs == [Operand::Imm(2)]).unwrap().dest.unwrap();
+        let zero = program.zero_vreg.unwrap();
+        let mut inserted = Vec::new();
+        let first_id = program.ops.iter().map(|op| op.id).max().unwrap() + 1;
+        let mut emit = |engine, opcode, srcs, tag| {
+            let dest = VReg::scalar(program.vreg_count);
+            program.vreg_count += 1;
+            let id = first_id + inserted.len();
+            let mut op = SsaOp::new(id, engine, opcode, Some(dest), srcs);
+            op.produces_constant = tag;
+            inserted.push(op);
+            program.vreg_def.insert(dest, id);
+            dest
+        };
+        let constant = emit(Engine::Load, Opcode::Const, vec![Operand::Imm(8)], None);
+        let trapped = emit(Engine::Alu, Opcode::Div, vec![Operand::VReg(numerator), Operand::VReg(argument)], None);
+        let masked = emit(Engine::Alu, Opcode::And, vec![Operand::VReg(trapped), Operand::VReg(zero)], None);
+        emit(Engine::Alu, Opcode::Add, vec![Operand::VReg(masked), Operand::VReg(constant)], Some(8));
+        emit(Engine::Load, Opcode::Const, vec![Operand::Imm(8)], Some(8));
+        let factor = &mut program.ops[slot];
+        choice_menu(factor, -11, false);
+        factor.const_alternatives.as_mut().unwrap().push(ConstEncoding::Add { a_value: -19, b_value: 8 });
+        program.ops.splice(slot..slot, inserted);
+        let (_, result) = apply(program).unwrap();
+        assert_eq!(result.n_sites(), 0);
+    }
+
+    #[test]
+    fn constant_factor_cannot_depend_on_invalid_vector_operand_roles() {
+        for immediate in [false, true] {
+            let mut program = fixture(false, false, 0);
+            let scale = program.ops.iter().find(|op| op.srcs == [Operand::Imm(-11)]).unwrap().dest.unwrap();
+            let zero = program.zero_vreg.unwrap();
+            let vector = program
+                .ops
+                .iter_mut()
+                .find(|op| op.opcode == Opcode::Vbroadcast && op.srcs == [Operand::VReg(scale)])
+                .unwrap();
+            vector.opcode = Opcode::Add;
+            vector.srcs = vec![Operand::VReg(scale), if immediate { Operand::Imm(0) } else { Operand::VReg(zero) }];
+            #[cfg(feature = "cpsat")]
+            {
+                use crate::kernel_builder::pipeline::{PipelineConfig, PipelineContext};
+                use crate::kernel_builder::transform::tests::clone_program;
+                let mut ctx = PipelineContext::new(clone_program(&program), PipelineConfig::default());
+                assert_eq!(offer(&mut ctx, 0).unwrap(), 0);
+            }
+            let (_, result) = apply(program).unwrap();
+            assert_eq!(result.n_sites(), 0);
+        }
+    }
+
+    #[test]
+    fn fixed_fold_keeps_conditional_order_outside_the_match() {
+        for fma in [false, true] {
+            let mut program = fixture(false, true, 0);
+            let source = program.ops.iter().find(|op| op.opcode == Opcode::Load).unwrap().id;
+            let target = program.ops.iter_mut().rev().find(|op| op.opcode == Opcode::Vstore).unwrap();
+            if fma {
+                target.fma_only_deps.insert(source);
+            } else {
+                target.vselect_only_deps.insert(source);
+            }
+            let target = target.id;
+            let (retained, result) = apply(program).unwrap();
+            assert_eq!(result.n_sites(), 0);
+            let op = retained.ops.iter().find(|op| op.id == target).unwrap();
+            assert!(if fma { op.fma_only_deps.contains(&source) } else { op.vselect_only_deps.contains(&source) });
+        }
+    }
+
+    fn with_uncertified_output() -> (SsaProgram, VReg) {
+        // The even group's folded select bias needs the literal -3 + 297.
+        // The third old encoding for that candidate would actually produce 54.
+        let mut program = fixture(false, true, 0);
+        let extra = VReg::scalar(program.vreg_count);
+        program.vreg_count += 1;
+        let id = program.ops.iter().map(|op| op.id).max().unwrap() + 1;
+        let mut bad = SsaOp::new(id, Engine::Load, Opcode::ConstChoice, Some(extra), vec![Operand::Imm(294)]);
+        choice_menu(&mut bad, 294, true);
+        let cut = program.ops.iter().position(|op| op.opcode == Opcode::MultiplyAdd).unwrap();
+        program.ops.insert(cut, bad);
+        program.vreg_def.insert(extra, id);
+        (program, extra)
+    }
+
+    #[test]
+    fn replacement_does_not_reuse_an_uncertified_literal_output() {
+        let (program, unsafe_reg) = with_uncertified_output();
+        let (rewritten, report) = apply(program).unwrap();
+        assert_eq!(report.n_sites(), GROUPS, "{report:?}");
+        assert!(rewritten.ops.iter().any(|op| op.opcode == Opcode::Const && op.srcs == [Operand::Imm(294)]));
+        assert!(rewritten.ops.iter().all(|op| !op.reads().any(|reg| reg == unsafe_reg)));
+        for mut given in memories() {
+            let mut expected = given.clone();
+            interp::run(&fixture(false, true, 0), &mut expected).unwrap();
+            interp::run(&rewritten, &mut given).unwrap();
+            assert_eq!(given, expected);
+        }
+
+        #[cfg(feature = "cpsat")]
+        {
+            use crate::kernel_builder::pipeline::{PipelineConfig, PipelineContext};
+            let (program, unsafe_reg) = with_uncertified_output();
+            let mut config = PipelineConfig::default();
+            config.compiler.enable_valu_shift = false;
+            let mut ctx = PipelineContext::new(program, config);
+            ctx.run_unplaced_pipeline(false).unwrap();
+            let old = ctx.ops.len();
+            assert_eq!(offer(&mut ctx, 0).unwrap(), GROUPS);
+            assert!(ctx.ops[old..].iter().any(|op| op.opcode == Opcode::Const && op.srcs == [Operand::Imm(294)]));
+            let alternates = ctx.alt_groups.iter().flat_map(|group| &group.implementations).flat_map(|arm| &arm.ops);
+            assert!(ctx.ops[old..].iter().chain(alternates).all(|op| !op.reads().any(|reg| reg == unsafe_reg)));
+        }
+    }
+
     #[cfg(feature = "cpsat")]
     #[test]
     fn only_unordered_displacements_share_conditional_setup() {
@@ -656,7 +838,17 @@ mod tests {
                     },
                     ..Default::default()
                 });
-                let mut ctx = PipelineContext::new(fixture(dynamic_factor, true, coordinate_tail), cfg);
+                let program = fixture(dynamic_factor, true, coordinate_tail);
+                let discovery = Discovery::new(&program.ops, &program.vector_group_lanes, program.zero_vreg);
+                let expected_inputs: Vec<_> = discovery
+                    .sites
+                    .iter()
+                    .map(|site| {
+                        let operation = &program.ops[site.index];
+                        (operation.dest, site.input_slot, operation.srcs[site.input_slot].clone(), site.base)
+                    })
+                    .collect();
+                let mut ctx = PipelineContext::new(program, cfg);
                 ctx.run_cpsat_pipeline(true).unwrap();
                 if forced || open {
                     let rule = if forced { "affine-displacement" } else { "affine-displacement-choice" };
@@ -673,10 +865,23 @@ mod tests {
                         "{mode} with dynamic_factor={dynamic_factor}, coordinate_tail={coordinate_tail}"
                     );
                 }
+                let mut folded = 0;
+                for (dest, slot, original, base) in expected_inputs {
+                    let operation = ctx.ops.iter().find(|op| op.dest == dest).unwrap();
+                    let actual = &operation.srcs[slot];
+                    if *actual == Operand::VReg(base) {
+                        folded += 1;
+                    } else {
+                        assert_eq!(actual, &original);
+                    }
+                }
+                if !open {
+                    assert_eq!(folded, if forced && !dynamic_factor { GROUPS } else { 0 });
+                }
                 let metrics = ctx.cpsat_extra.as_ref().unwrap();
                 let (stats, status) = metrics.solve.as_ref().unwrap();
                 eprintln!(
-                    "affine displacement {mode} dynamic_factor={dynamic_factor} coordinate_tail={coordinate_tail} cycles={} bound={:?} status={status:?} deterministic_time={:.9}",
+                    "affine displacement {mode} dynamic_factor={dynamic_factor} coordinate_tail={coordinate_tail} folded={folded} cycles={} bound={:?} status={status:?} deterministic_time={:.9}",
                     ctx.final_metrics.cycles, metrics.lb_cycles, stats.deterministic_time
                 );
             }

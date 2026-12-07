@@ -1,0 +1,273 @@
+{
+  "mutable-reg-8": {
+    "2": {
+      "solver": {
+        "status": "OPTIMAL",
+        "objective": 892.0,
+        "bound": 892.0,
+        "deterministic_time": 0.014523269999971715,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 892,
+        "encoding": "fixed",
+        "model_variables": 18437,
+        "model_constraints": 139840,
+        "branches": 0,
+        "critical_path": 866
+      },
+      "sha256": "61c8eef930dbec44415a8372e9c0a7a66f6c5a0d6980dfa8397cf9d4b84dea03",
+      "memory": false,
+      "critical_path": 866,
+      "edges": 121394,
+      "window": {
+        "bound": 892,
+        "target": 891,
+        "engine": "valu",
+        "first_tick": 385,
+        "last_tick": 866,
+        "capacity": 6,
+        "available_slots": 2892,
+        "required_issues": 2893,
+        "examples": [
+          [
+            385,
+            [
+              "multiply_add",
+              937,
+              217,
+              153,
+              737
+            ]
+          ],
+          [
+            385,
+            [
+              "multiply_add",
+              393,
+              393,
+              49,
+              41
+            ]
+          ],
+          [
+            385,
+            [
+              "multiply_add",
+              217,
+              593,
+              89,
+              145
+            ]
+          ]
+        ],
+        "opcode_counts": {
+          "multiply_add": 1284,
+          "^": 988,
+          ">>": 430,
+          "&": 191
+        },
+        "propagation": []
+      }
+    },
+    "16": {
+      "solver": {
+        "status": "OPTIMAL",
+        "objective": 892.0,
+        "bound": 892.0,
+        "deterministic_time": 0.014523269999971715,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 892,
+        "encoding": "fixed",
+        "model_variables": 18437,
+        "model_constraints": 139840,
+        "branches": 0,
+        "critical_path": 866
+      },
+      "sha256": "61c8eef930dbec44415a8372e9c0a7a66f6c5a0d6980dfa8397cf9d4b84dea03",
+      "memory": false,
+      "critical_path": 866,
+      "edges": 121394,
+      "window": {
+        "bound": 892,
+        "target": 891,
+        "engine": "valu",
+        "first_tick": 385,
+        "last_tick": 866,
+        "capacity": 6,
+        "available_slots": 2892,
+        "required_issues": 2893,
+        "examples": [
+          [
+            385,
+            [
+              "multiply_add",
+              937,
+              217,
+              153,
+              737
+            ]
+          ],
+          [
+            385,
+            [
+              "multiply_add",
+              393,
+              393,
+              49,
+              41
+            ]
+          ],
+          [
+            385,
+            [
+              "multiply_add",
+              217,
+              593,
+              89,
+              145
+            ]
+          ]
+        ],
+        "opcode_counts": {
+          "multiply_add": 1284,
+          "^": 988,
+          ">>": 430,
+          "&": 191
+        },
+        "propagation": []
+      }
+    },
+    "memory_superset": {
+      "critical_path": 866,
+      "memory_edges": 40016
+    }
+  },
+  "bank-mutable-8": {
+    "2": {
+      "solver": {
+        "status": "UNKNOWN",
+        "bound": 0.0,
+        "deterministic_time": 2.0282000435302803,
+        "hit_wall_clock": false,
+        "stop": "dtime",
+        "horizon": 1051,
+        "encoding": "fixed",
+        "model_variables": 16856,
+        "model_constraints": 116517,
+        "branches": 0,
+        "critical_path": 1047
+      },
+      "sha256": "10ae3002a4e65513c784e9545166714fe240cb299267f552eea9adf3d6216355",
+      "memory": false,
+      "critical_path": 1047,
+      "edges": 99631,
+      "window": {
+        "bound": 1051,
+        "target": 1050,
+        "engine": "flow",
+        "first_tick": 820,
+        "last_tick": 820,
+        "capacity": 1,
+        "available_slots": 1,
+        "required_issues": 2,
+        "examples": [
+          [
+            820,
+            [
+              "vselect",
+              777,
+              385,
+              905,
+              225
+            ]
+          ],
+          [
+            821,
+            [
+              "vselect",
+              905,
+              385,
+              905,
+              937
+            ]
+          ]
+        ],
+        "opcode_counts": {
+          "vselect": 2
+        },
+        "propagation": [
+          {
+            "windows": 2138,
+            "cuts": 88266
+          }
+        ]
+      }
+    },
+    "16": {
+      "solver": {
+        "status": "OPTIMAL",
+        "objective": 1051.0,
+        "bound": 1051.0,
+        "deterministic_time": 4.391056509768937,
+        "hit_wall_clock": false,
+        "stop": "proof",
+        "horizon": 1051,
+        "encoding": "fixed",
+        "model_variables": 16856,
+        "model_constraints": 116517,
+        "branches": 0,
+        "critical_path": 1047
+      },
+      "sha256": "10ae3002a4e65513c784e9545166714fe240cb299267f552eea9adf3d6216355",
+      "memory": false,
+      "critical_path": 1047,
+      "edges": 99631,
+      "window": {
+        "bound": 1051,
+        "target": 1050,
+        "engine": "flow",
+        "first_tick": 820,
+        "last_tick": 820,
+        "capacity": 1,
+        "available_slots": 1,
+        "required_issues": 2,
+        "examples": [
+          [
+            820,
+            [
+              "vselect",
+              777,
+              385,
+              905,
+              225
+            ]
+          ],
+          [
+            821,
+            [
+              "vselect",
+              905,
+              385,
+              905,
+              937
+            ]
+          ]
+        ],
+        "opcode_counts": {
+          "vselect": 2
+        },
+        "propagation": [
+          {
+            "windows": 2138,
+            "cuts": 88266
+          }
+        ]
+      }
+    },
+    "memory_superset": {
+      "critical_path": 1047,
+      "memory_edges": 99552
+    }
+  }
+}

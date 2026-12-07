@@ -1,0 +1,194 @@
+{
+  "ssa_sha256": "570fc444bdcb4525f70d55f2a1eeab62ce66e75ceae71f0536091045a1afe93a",
+  "kernel_sha256": "772aca7cc1426869aa4c49f37277aeca5dcbe6d212abb94c0d0c5dcce2ee589a",
+  "target": 860,
+  "arithmetic_lanes_per_tick": 60,
+  "solver_budget": 2,
+  "discovered_by_round": {
+    "3": 32,
+    "14": 32
+  },
+  "address_groups_by_round": {
+    "5": 32,
+    "7": 0,
+    "9": 32
+  },
+  "memory": [
+    {
+      "header_pointers": [
+        8,
+        2055,
+        2311
+      ],
+      "fixed_store_word_events": 856,
+      "disjoint_conditional_store_word_events": 864,
+      "rejected": {
+        "address does not depend on three direct Boolean keys": 128
+      }
+    },
+    {
+      "header_pointers": [
+        7,
+        2054,
+        2310
+      ],
+      "fixed_store_word_events": 856,
+      "disjoint_conditional_store_word_events": 864,
+      "rejected": {
+        "address does not depend on three direct Boolean keys": 128
+      }
+    }
+  ],
+  "scopes": [
+    {
+      "free_shallow": false,
+      "free_address_rounds": [],
+      "lanes": 52859,
+      "floor": 881,
+      "replacement_lane_budget": -1259,
+      "live_issues": {
+        "alu": 10515,
+        "flow": 844,
+        "load": 1671,
+        "store": 1279,
+        "valu": 5293
+      }
+    },
+    {
+      "free_shallow": false,
+      "free_address_rounds": [
+        5
+      ],
+      "lanes": 52056,
+      "floor": 868,
+      "replacement_lane_budget": -456,
+      "live_issues": {
+        "alu": 10464,
+        "flow": 811,
+        "load": 1668,
+        "store": 1279,
+        "valu": 5199
+      }
+    },
+    {
+      "free_shallow": false,
+      "free_address_rounds": [
+        9
+      ],
+      "lanes": 52347,
+      "floor": 873,
+      "replacement_lane_budget": -747,
+      "live_issues": {
+        "alu": 10467,
+        "flow": 812,
+        "load": 1671,
+        "store": 1279,
+        "valu": 5235
+      }
+    },
+    {
+      "free_shallow": false,
+      "free_address_rounds": [
+        5,
+        9
+      ],
+      "lanes": 51544,
+      "floor": 860,
+      "replacement_lane_budget": 56,
+      "live_issues": {
+        "alu": 10416,
+        "flow": 779,
+        "load": 1668,
+        "store": 1279,
+        "valu": 5141
+      }
+    },
+    {
+      "free_shallow": true,
+      "free_address_rounds": [],
+      "lanes": 52091,
+      "floor": 869,
+      "replacement_lane_budget": -491,
+      "live_issues": {
+        "alu": 10003,
+        "flow": 620,
+        "load": 1159,
+        "store": 1279,
+        "valu": 5261
+      }
+    },
+    {
+      "free_shallow": true,
+      "free_address_rounds": [
+        5
+      ],
+      "lanes": 50972,
+      "floor": 850,
+      "replacement_lane_budget": 628,
+      "live_issues": {
+        "alu": 9948,
+        "flow": 490,
+        "load": 1156,
+        "store": 1279,
+        "valu": 5128
+      }
+    },
+    {
+      "free_shallow": true,
+      "free_address_rounds": [
+        9
+      ],
+      "lanes": 51579,
+      "floor": 860,
+      "replacement_lane_budget": 21,
+      "live_issues": {
+        "alu": 9955,
+        "flow": 588,
+        "load": 1159,
+        "store": 1279,
+        "valu": 5203
+      }
+    },
+    {
+      "free_shallow": true,
+      "free_address_rounds": [
+        5,
+        9
+      ],
+      "lanes": 50460,
+      "floor": 841,
+      "replacement_lane_budget": 1140,
+      "live_issues": {
+        "alu": 9900,
+        "flow": 458,
+        "load": 1156,
+        "store": 1279,
+        "valu": 5070
+      }
+    }
+  ],
+  "frontiers": [
+    {
+      "other_free_rounds": [
+        9
+      ],
+      "round": 5,
+      "status": "OPTIMAL",
+      "minimum_groups": 0,
+      "witness": [],
+      "remaining_lanes": 51579,
+      "deterministic_time": 5.77e-06
+    },
+    {
+      "other_free_rounds": [
+        5
+      ],
+      "round": 9,
+      "status": "OPTIMAL",
+      "minimum_groups": 0,
+      "witness": [],
+      "remaining_lanes": 50972,
+      "deterministic_time": 1e-08
+    }
+  ]
+}

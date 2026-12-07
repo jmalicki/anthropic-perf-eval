@@ -87,6 +87,10 @@ impl Pass for CpSatSchedulePass {
 
         let enable_cse = cpsat_pipeline_config.enable_cse_groups;
         let mut cse_groups = if enable_cse { build_cse_groups(&ctx.ops) } else { vec![] };
+        if ctx.subprogram.is_none() && ctx.ops.iter().any(|op| op.parallel_mux_choice) {
+            let reserved = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+            crate::kernel_builder::transform::collected_field_select::offer_groups(ctx, reserved);
+        }
         if ctx.subprogram.is_none() && cse_groups.is_empty() {
             crate::kernel_builder::transform::rematerialize::offer(
                 &ctx.ops,
@@ -101,9 +105,63 @@ impl Pass for CpSatSchedulePass {
             let count = crate::kernel_builder::transform::loaded_address_field::offer_loaded_address_field(ctx)?;
             ctx.transform_sites.push(("loaded-address-field-choice".into(), count));
         }
-        if cpsat_config.tuning.affine_displacement_choice && ctx.subprogram.is_none() {
+        if let Some(ordinal) = cpsat_config.tuning.packed_xor_choice {
+            if ctx.subprogram.is_none() {
+                crate::kernel_builder::transform::packed_xor_choice::offer(
+                    ctx,
+                    ordinal,
+                    &mut cse_groups,
+                    cpsat_config.select_choice_mode,
+                )?;
+                ctx.transform_sites.push(("packed-xor-choice".into(), 1));
+            }
+        }
+        if let Some(ordinal) = cpsat_config.tuning.packet_payload_choice {
+            if ctx.subprogram.is_none() {
+                let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+                crate::kernel_builder::transform::packet_payload_choice::offer(ctx, ordinal, first_vreg)?;
+                ctx.transform_sites.push(("packet-payload-choice".into(), 1));
+            }
+        }
+        if cpsat_config.tuning.unit_fma_choice && ctx.subprogram.is_none() {
             let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
-            let count = crate::kernel_builder::transform::affine_displacement::offer(ctx, first_vreg)?;
+            let count = crate::kernel_builder::transform::unit_fma::offer_unit_fma(ctx, first_vreg)?;
+            ctx.transform_sites.push(("unit-fma-choice".into(), count));
+        }
+        if cpsat_config.tuning.carrier_rebias && ctx.subprogram.is_none() {
+            let count = crate::kernel_builder::transform::carrier_rebias::offer(ctx, &cse_groups, shift_hints)?;
+            ctx.transform_sites.push(("carrier-rebias".into(), count));
+        }
+        if cpsat_config.tuning.supplied_affine_select && ctx.subprogram.is_none() {
+            let count = crate::kernel_builder::transform::supplied_affine_select::offer(ctx, &cse_groups, shift_hints)?;
+            ctx.transform_sites.push(("supplied-affine-select".into(), count));
+        }
+        if cpsat_config.tuning.cursor_mask_choice && ctx.subprogram.is_none() {
+            let count = crate::kernel_builder::transform::supplied_affine_select::offer_cursor_masks(
+                ctx,
+                &cse_groups,
+                shift_hints,
+            )?;
+            ctx.transform_sites.push(("cursor-mask-choice".into(), count));
+        }
+        if cpsat_config.tuning.compact_child_staging && ctx.subprogram.is_none() && cse_groups.is_empty() {
+            let count = crate::kernel_builder::transform::child_staging::offer(ctx);
+            ctx.transform_sites.push(("compact-child-staging-choice".into(), count));
+        }
+        if cpsat_config.tuning.resident_scalar_const
+            && ctx.subprogram.is_none()
+            && cse_groups.is_empty()
+            && cpsat_config.const_choice_mode == crate::cpsat_scheduler::ConstChoiceMode::Optimize
+        {
+            let count = crate::kernel_builder::transform::resident_scalar_const::offer(ctx, &greedy_hints)?;
+            ctx.transform_sites.push(("resident-scalar-const".into(), count));
+        }
+        if cpsat_config.tuning.affine_displacement_choice && ctx.subprogram.is_none() {
+            let count = if cse_groups.is_empty() {
+                crate::kernel_builder::transform::affine_displacement::offer(ctx, 0)?
+            } else {
+                0
+            };
             ctx.transform_sites.push(("affine-displacement-choice".into(), count));
         }
         let cpsat_pipeline_config = ctx.config.cpsat.as_ref().expect("CP-SAT config");
@@ -257,6 +315,7 @@ impl Pass for CpSatSchedulePass {
             ssa_cycle_assignments,
             ssa_ops_bulk_move,
             lb_cycles: cpsat_result.lb_cycles,
+            lb_scope: cpsat_result.lb_cycles.map(|_| cpsat_result.lb_scope),
             cpsat_scratch_budget: Some(scratch_budget),
             solve: cpsat_result.solve_stats.clone().map(|stats| (stats, cpsat_result.status)),
         });

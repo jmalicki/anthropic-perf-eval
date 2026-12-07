@@ -204,19 +204,15 @@ pub(super) fn recompute_alternatives(ops: &[SsaOp], zero: bool, foreign: impl Fn
 
 /// Which ops dead code elimination keeps, by index.
 ///
-/// A value named in a kept op's `keep_live` or `delta_vreg` is kept too (with what it reads):
-/// the emitter's dead code elimination follows `srcs` only, so on this private copy those
-/// entries are appended to `srcs`.
-fn dce_live(ops: &[SsaOp], program: &SsaProgram) -> Vec<bool> {
+/// A value named in a kept op's `keep_live` is kept too (with what it reads).
+/// The private copy appends those entries to `srcs` for the common DCE walk.
+pub(super) fn dce_live(ops: &[SsaOp], program: &SsaProgram) -> Vec<bool> {
     let mut ops: Vec<SsaOp> = ops.to_vec();
     let mut vreg_def: HashMap<VReg, usize> = HashMap::new();
     for (i, op) in ops.iter_mut().enumerate() {
         op.id = i;
         if let Some(keep) = op.keep_live.clone() {
             op.srcs.extend(keep.into_iter().map(Operand::VReg));
-        }
-        if let Some(delta) = op.delta_vreg {
-            op.srcs.push(Operand::VReg(delta));
         }
         if let Some(d) = op.dest {
             vreg_def.entry(d).or_insert(i);
@@ -238,6 +234,13 @@ fn dce_live(ops: &[SsaOp], program: &SsaProgram) -> Vec<bool> {
     live
 }
 
+fn ignores_store_lane(op: &SsaOp, vector: VReg, lane: usize) -> bool {
+    op.opcode == Opcode::Vstore
+        && op.srcs.get(1) == Some(&Operand::VReg(vector))
+        && lane < u8::BITS as usize
+        && op.vstore_padding & (1 << lane) != 0
+}
+
 /// Check that every VReg an op reads (or keeps live) is defined by an earlier op: the zero
 /// register, a vector group alias whose lanes are all defined, or a lane of a defined vector.
 ///
@@ -256,7 +259,9 @@ fn check_def_before_use(ops: &[SsaOp], program: &SsaProgram) -> Result<(), Strin
                 continue;
             }
             let ok = defined.contains(&v)
-                || graph.group_lanes(v).map_or(false, |ls| ls.iter().all(|l| defined.contains(l)))
+                || graph.group_lanes(v).is_some_and(|ls| ls.iter().enumerate().all(|(lane, l)| {
+                    defined.contains(l) || ignores_store_lane(op, v, lane)
+                }))
                 || graph.element_of(v).map_or(false, |(vec, _)| defined.contains(&vec));
             if !ok {
                 return Err(match graph.def_index(v) {
@@ -285,11 +290,17 @@ impl Surgery {
     /// # Returns
     /// Why it cannot be edited, if so.
     pub fn check(program: &SsaProgram) -> Result<(), String> {
+        Self::check_graph(program, false)
+    }
+
+    pub(super) fn check_graph(program: &SsaProgram, allow_dependencies: bool) -> Result<(), String> {
         if !program.const_alternatives.is_empty() {
             return Err("legacy dual-op constants (emit_const) are not supported".into());
         }
-        if let Some(op) = program.ops.iter().find(|o| !o.dep_ids.is_empty() || !o.mem_deps.is_empty()) {
-            return Err(format!("op {} already has dependencies: run transforms before ComputeDependencies", op.id));
+        if !allow_dependencies {
+            if let Some(op) = program.ops.iter().find(|o| !o.dep_ids.is_empty() || !o.mem_deps.is_empty()) {
+                return Err(format!("op {} already has dependencies: run transforms before ComputeDependencies", op.id));
+            }
         }
         let mut defined: HashSet<VReg> = HashSet::new();
         for (i, op) in program.ops.iter().enumerate() {
@@ -842,7 +853,11 @@ impl Surgery {
                             continue;
                         }
                         if let Some(lanes) = graph.group_lanes(v) {
-                            if let Some(l) = lanes.iter().find(|&&l| Some(l) != program.zero_vreg && graph.def_index(l).is_none()) {
+                            if let Some((_, l)) = lanes.iter().enumerate().find(|&(lane, &l)| {
+                                Some(l) != program.zero_vreg
+                                    && graph.def_index(l).is_none()
+                                    && !ignores_store_lane(op, v, lane)
+                            }) {
                                 why = Some(format!(
                                     "the edit would drop lane {:?} of {:?}, which op {} reads as a vector group",
                                     l, v, op.id
