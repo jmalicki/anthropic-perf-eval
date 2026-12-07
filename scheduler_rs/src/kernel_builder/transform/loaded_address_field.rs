@@ -122,10 +122,14 @@ fn find_address_pack(program: &SsaProgram, layout: MemoryLayout) -> Result<Optio
     // Address equality must hold for every physical constant implementation.
     // A nominal tag alone cannot establish the word loaded into the field.
     let (literals, _) = super::values::safe_literals(&graph, program.zero_vreg.is_some(), &Default::default());
+    let uniform = ValueFacts::uniform_words(&graph, program.zero_vreg);
     if program.ops.iter().any(|op| {
         op.vector_const_alternatives.is_some()
-            || ((matches!(op.opcode, Opcode::Const | Opcode::ConstChoice) || op.produces_constant.is_some())
+            || (matches!(op.opcode, Opcode::Const | Opcode::ConstChoice)
                 && op.dest.is_none_or(|dest| !literals.contains_key(&dest)))
+            || op.produces_constant.is_some_and(|tag| {
+                op.dest.and_then(|dest| uniform.value(&graph, dest)).map(|value| value as u32) != Some(tag as u32)
+            })
     }) {
         return Err("cannot authenticate physical literal suppliers for loaded address equality".into());
     }
