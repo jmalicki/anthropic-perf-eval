@@ -179,6 +179,9 @@ pub struct PacketAnchor {
     /// Store all four target addresses in ordinary child order.
     #[serde(default)]
     pub per_descendant: bool,
+    /// Keep the four scalar fields in each loaded record for a late two-bit select.
+    #[serde(default)]
+    pub scalar_descendant_select: bool,
     /// Store the right child's address for each of the two first-bit arms.
     #[serde(default)]
     pub half_anchors: bool,
