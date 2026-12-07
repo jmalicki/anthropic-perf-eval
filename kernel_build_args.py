@@ -160,13 +160,18 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_cursor_mask_choice", "cursor_mask_choice"),
     ("cpsat_supplied_affine_select", "supplied_affine_select"),
     ("cpsat_carrier_rebias", "carrier_rebias"),
+    ("cpsat_compact_child_staging", "compact_child_staging"),
     ("cpsat_affine_bit_join", "affine_bit_join"),
     ("cpsat_loaded_address_field_choice", "loaded_address_field_choice"),
     ("cpsat_unit_fma_choice", "unit_fma_choice"),
+    ("cpsat_packed_xor_choice", "packed_xor_choice"),
+    ("cpsat_packet_payload_choice", "packet_payload_choice"),
     ("cpsat_resident_scalar_const", "resident_scalar_const"),
     ("cpsat_constant_materialization", "constant_materialization"),
+    ("cpsat_shared_constant_dag", "shared_constant_dag"),
     ("cpsat_select_precedence_pairs", "select_precedence_pairs"),
     ("cpsat_flow_pair_bound", "flow_pair_bound"),
+    ("cpsat_guarded_flow_service", "guarded_flow_service"),
     ("cpsat_terminal_store_bound", "terminal_store_bound"),
     ("cpsat_fork_join_lags", "fork_join_lags"),
     ("cpsat_issue_hint_target", "issue_hint_target"),
@@ -359,8 +364,8 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "early-select-bit", "tree-access",
                    "memory-forward", "loaded-address-field", "collected-field-select-delta", "parallel-mux-delta", "parallel-mux-fma", "collected-field-select-fma",
                    "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "snapshot-table", "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "address-cse", "observed-vload-lanes", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "header-load-forward", "pointer-increments", "dead-vstore-padding",
-                   "vector-constants", "vector-constants-choice", "hash-tail-fold"]
+                   "snapshot-table", "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "address-cse", "observed-vload-lanes", "resident-vector-literal", "pack-xor", "pack-xor-strided", "cancel-xor-masks", "packet-grandchild-bank", "shared-route", "header-read", "header-load-forward", "pointer-increments", "dead-vstore-padding",
+                   "compact-child-staging", "vector-constants", "vector-constants-choice", "hash-tail-fold"]
 
 
 _SITE_KEY = re.compile(r"r([0-9]+)\.g([0-9]+)")
@@ -493,6 +498,10 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "forest_height, up to and including the first wrap round (the chain to the first gather). Proof: R18-select-xor-pushdown")
     group.add_argument("--shallow-packet-groups", type=int, nargs="*", default=None, metavar="N",
                        help="depth-3/4 packet group prefixes, one count per complete visit")
+    group.add_argument("--auto-xor-masks", action="store_true",
+                       help="Compare the original and common-XOR-mask cancellation before scheduling the selected emission")
+    group.add_argument("--auto-packet-band", action="store_true",
+                       help="Place legal native sibling and descendant packet layouts, keeping the fastest ordinary or packet arm")
     group.add_argument("--packet-groups", type=int, default=None, metavar="N",
                        help="fetch a consecutive band starting at tree depth 5 with subtree packets for the first N vector groups "
                             "(overrides packet_groups in the emission plan; default 0)")
@@ -680,7 +689,7 @@ def emission_options(get) -> dict:
     if "values-only" in (options["transform"] or []) and get("values_only", None) is None:
         options["values_only"] = False
     terminal_transform = next(
-        (name for name in reversed(options["transform"] or ()) if name not in ("late-pure-cse", "address-cse", "observed-vload-lanes")), None
+        (name for name in reversed(options["transform"] or ()) if name not in ("late-pure-cse", "address-cse", "observed-vload-lanes", "resident-vector-literal")), None
     )
     missing = object()
     route_site = get("route_lane_site", missing)
@@ -1065,6 +1074,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Add implied mandatory unit-job fork/join capacity lags (default: off).")
     group.add_argument("--cpsat-terminal-store-bound", action=argparse.BooleanOptionalAction, default=None,
                        help="Tighten the makespan floor when stores limit terminal arithmetic (default: off).")
+    group.add_argument("--cpsat-guarded-flow-service", action=argparse.BooleanOptionalAction, default=None,
+                       help="Bound each native implementation by the FLOW work compulsory in that arm.")
     group.add_argument("--cpsat-flow-pair-bound", action=argparse.BooleanOptionalAction, default=None,
                        help="Discover a makespan lower bound from optional unit FLOW pairs (default: off).")
     group.add_argument("--cpsat-boolean-select-fma", action=argparse.BooleanOptionalAction, default=None,
@@ -1076,16 +1087,24 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Offer equivalent FMA and FLOW implementations for Boolean affine expressions with supplied operands.")
     group.add_argument("--cpsat-carrier-rebias", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer shared palette rebiasing for a translated vector gather and affine users.")
+    group.add_argument("--cpsat-compact-child-staging", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer compact child-only staging and keep the original memory arm in joint CP-SAT.")
     group.add_argument("--cpsat-affine-bit-join", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer Boolean affine address joins as whole-kernel CP-SAT alternatives.")
     group.add_argument("--cpsat-loaded-address-field-choice", action=argparse.BooleanOptionalAction, default=None,
                        help="Let whole-kernel CP-SAT choose proven loaded address fields while retaining arithmetic.")
     group.add_argument("--cpsat-resident-scalar-const", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer scalar constant sums of existing typed words as CP-SAT alternatives.")
+    group.add_argument("--cpsat-packed-xor-choice", type=_non_negative_int, default=None, metavar="ORDINAL",
+                       help="Offer packed and register-assembled XOR alternatives for this eligible select.")
+    group.add_argument("--cpsat-packet-payload-choice", type=_non_negative_int, default=None, metavar="ORDINAL",
+                       help="Offer bank, direct-register and copied-vector implementations for this eligible packet bank.")
     group.add_argument("--cpsat-unit-fma-choice", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer subtraction in place of vector multiply-add by minus one in whole-kernel CP-SAT.")
     group.add_argument("--cpsat-constant-materialization", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer alternate SSA scalar constants and broadcasts from proven header lanes.")
+    group.add_argument("--cpsat-shared-constant-dag", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer bounded shared scalar and vector constant DAGs during native whole-kernel scheduling.")
     group.add_argument("--cpsat-makespan-rows", choices=["none", "floor", "static", "factored_static", "bucketed", "engine_load"], default=None,
                        help="Extra makespan lower-bound rows (default: none). floor: one proved constant head/tail bound. "
                             "static: the floor plus per-engine head/tail "
@@ -1559,6 +1578,13 @@ def args_to_build_kwargs(
     }
     git_sha = _get_git_sha() if use_git_sha else None
     enable_cse = False if get("no_cse_groups", False) else None
+    if get("auto_packet_band") and get("auto_xor_masks"):
+        raise ValueError("select one automatic emission policy")
+    auto_emission = get("auto_packet_band") or get("auto_xor_masks")
+    if cpsat_tuning.get("choice_restrictions") and auto_emission:
+        raise ValueError("automatic emission cannot use choice restrictions from another emission")
+    if cpsat_tuning.get("makespan_lower_bound") and auto_emission:
+        raise ValueError("automatic emission cannot use a makespan certificate from another emission")
     if cert_model_options:
         diff = {k: (v, run_options.get(k)) for k, v in cert_model_options.items() if run_options.get(k) != v}
         if diff:
@@ -1655,4 +1681,16 @@ def build_kernel_with_args(
 
     kwargs = args_to_build_kwargs(args, output_json=output_json, use_git_sha=use_git_sha, **overrides)
     kwargs["verbose"] = verbose
+    if overrides.get("auto_packet_band", getattr(args, "auto_packet_band", False)):
+        from solver.ordinary_packet_layout import choose
+
+        kwargs, receipt = choose(kwargs)
+        if verbose:
+            print(f"Packet layout choice: {receipt['selected']} ({receipt['legal_layouts']} legal layouts)", flush=True)
+    if overrides.get("auto_xor_masks", getattr(args, "auto_xor_masks", False)):
+        from solver.ordinary_packet_layout import choose_xor_masks
+
+        kwargs, receipt = choose_xor_masks(kwargs)
+        if verbose:
+            print(f"XOR mask choice: {receipt['selected']}", flush=True)
     return scheduler_rs.build_tick_tock_kernel_ssa(**kwargs)

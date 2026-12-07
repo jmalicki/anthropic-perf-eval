@@ -659,6 +659,19 @@ impl std::fmt::Display for KernelBuilderError {
 
 impl std::error::Error for KernelBuilderError {}
 
+impl KernelBuilderError {
+    pub(crate) fn is_scratch_window_failure(&self) -> bool {
+        matches!(
+            self,
+            Self::Other(reason)
+                if reason
+                    .strip_prefix("no ")
+                    .and_then(|detail| detail.split_once("-word scratch window for VReg "))
+                    .is_some_and(|(width, _)| width.parse::<usize>().is_ok())
+        )
+    }
+}
+
 /// Export partial schedule result to JSON on error for debugging/reproduction.
 ///
 /// This function attempts to write a partial `SsaScheduleResult` to JSON even when
@@ -671,8 +684,9 @@ pub fn export_partial_result_on_error(
     ctx: &super::pipeline::PipelineContext,
     error: &KernelBuilderError,
 ) -> Option<String> {
-    let export_disabled = std::env::var("SCHEDULER_NO_EXPORT_ON_ERROR").is_ok();
-    if export_disabled {
+    let export_disabled = crate::speculative_build::SpeculativeBuild::active()
+        || std::env::var("SCHEDULER_NO_EXPORT_ON_ERROR").is_ok();
+    if export_disabled || !ctx.config.compiler.export_error_json {
         return None;
     }
 
@@ -1899,7 +1913,7 @@ impl SsaTickTockKernelBuilder {
         } else {
             vec![]
         };
-        let cse_groups_ref = if cse_groups.is_empty() { None } else { Some(cse_groups.as_slice()) };
+
 
         // Window optimality probe (analysis only; CPSAT_WINDOW_PROBE=spec.json): instead of the
         // whole-program solve, re-optimise windows of the warm start with everything outside
@@ -1947,6 +1961,21 @@ impl SsaTickTockKernelBuilder {
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("loaded-address-field-choice".into(), count));
         }
+        if let Some(ordinal) = cpsat_config.tuning.packed_xor_choice {
+            if window_probe_spec.is_none() {
+                crate::kernel_builder::transform::packed_xor_choice::offer(&mut ctx, ordinal, &mut cse_groups, cpsat_config.select_choice_mode).map_err(KernelBuilderError::Other)?;
+                ctx.transform_sites.push(("packed-xor-choice".into(), 1));
+            }
+        }
+        if let Some(ordinal) = cpsat_config.tuning.packet_payload_choice {
+            if window_probe_spec.is_none() {
+                let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+                crate::kernel_builder::transform::packet_payload_choice::offer(&mut ctx, ordinal, first_vreg)
+                    .map_err(KernelBuilderError::Other)?;
+                ctx.transform_sites.push(("packet-payload-choice".into(), 1));
+            }
+        }
+        let cse_groups_ref = if cse_groups.is_empty() { None } else { Some(cse_groups.as_slice()) };
         if cpsat_config.tuning.unit_fma_choice && window_probe_spec.is_none() {
             let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
             let count = crate::kernel_builder::transform::unit_fma::offer_unit_fma(&mut ctx, first_vreg)
@@ -1978,6 +2007,10 @@ impl SsaTickTockKernelBuilder {
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("cursor-mask-choice".into(), count));
         }
+        if cpsat_config.tuning.compact_child_staging && window_probe_spec.is_none() && cse_groups.is_empty() {
+            let count = crate::kernel_builder::transform::child_staging::offer(&mut ctx);
+            ctx.transform_sites.push(("compact-child-staging-choice".into(), count));
+        }
         if cpsat_config.tuning.resident_scalar_const
             && window_probe_spec.is_none()
             && cse_groups.is_empty()
@@ -1988,17 +2021,23 @@ impl SsaTickTockKernelBuilder {
             ctx.transform_sites.push(("resident-scalar-const".into(), count));
         }
 
-        if cpsat_config.tuning.constant_materialization && window_probe_spec.is_none() {
+        if (cpsat_config.tuning.constant_materialization || cpsat_config.tuning.shared_constant_dag) && window_probe_spec.is_none() {
             let spec = &self.config.spec;
             let mut header = [None; crate::types::VLEN];
             for (word, value) in [spec.rounds, spec.n_nodes, spec.batch_size, spec.forest_height].into_iter().enumerate() {
                 header[word] = u32::try_from(value).ok();
             }
             let layout = super::transform::values::MemoryLayout::problem_with_tree(spec.n_nodes, spec.batch_size);
-            let count = super::transform::constant_materialization::offer(
-                &mut ctx, &header, layout, &cse_groups, shift_hints,
-            )
-                .map_err(KernelBuilderError::Other)?;
+            let count = if cpsat_config.tuning.shared_constant_dag {
+                super::transform::constant_materialization::offer_shared(
+                    &mut ctx, &header, layout, &cse_groups, shift_hints, const_add_imm_hints,
+                )
+            } else {
+                super::transform::constant_materialization::offer(
+                    &mut ctx, &header, layout, &cse_groups, shift_hints,
+                )
+            }
+            .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("constant-materialization".into(), count));
         }
 

@@ -377,7 +377,17 @@ fn lower(
             select_payload_pair(edit, &site, &stamp, &predicates, &lanes, pair);
             lanes
         });
-        write_and_reload(edit, at, &stamp, pair, shared.bank, [shared.bank_lanes, second], payloads, Some(site.dest));
+        write_and_reload(
+            edit,
+            at,
+            &stamp,
+            pair,
+            shared.bank,
+            [shared.bank_lanes, second],
+            payloads,
+            Some(site.dest),
+            None,
+        );
         for index in site.removed {
             edit.remove(index);
         }
@@ -397,6 +407,7 @@ fn lower(
         [shared.bank_lanes, first, second, both],
         site.payloads,
         Some(site.dest),
+        Some((site.first, site.second)),
     );
     for index in site.removed {
         edit.remove(index);
@@ -414,6 +425,7 @@ fn write_and_reload<const N: usize>(
     targets: [VReg; N],
     payloads: [Vec<VReg>; N],
     dest: Option<VReg>,
+    predicates: Option<(VReg, VReg)>,
 ) -> VReg {
     let region = pair.bank.location.region;
     let bank = pair.bank.location.word_range().0;
@@ -434,6 +446,7 @@ fn write_and_reload<const N: usize>(
     let dest = dest.unwrap_or_else(|| edit.fresh(true));
     let mut read = SsaOp::new(0, Engine::Load, Opcode::Vload, Some(dest), vec![Operand::VReg(bank_pointer)]);
     read.mem_loc = Some(pair.bank.location);
+    read.packet_bank_predicates = predicates;
     edit.insert_before(at, read, stamp);
     dest
 }
@@ -556,8 +569,17 @@ fn lower_child(edit: &mut Surgery, site: ChildChoice, pair: BankPair, shared: &A
         &stamp,
     );
     let reload_dest = site.incoming.is_none().then_some(site.select.dest);
-    let node =
-        write_and_reload(edit, at, &stamp, pair, shared.bank, [shared.bank_lanes, routed], site.payloads, reload_dest);
+    let node = write_and_reload(
+        edit,
+        at,
+        &stamp,
+        pair,
+        shared.bank,
+        [shared.bank_lanes, routed],
+        site.payloads,
+        reload_dest,
+        None,
+    );
     if let Some(incoming) = site.incoming {
         edit.insert_before(
             at,

@@ -1450,6 +1450,8 @@ pub struct SsaOp {
     /// Internally emitted equal packet address pending late substitution.
     /// Its defining VReg is the sole keep_live entry on this address op.
     pub(crate) packet_address_alternative: bool,
+    /// Authenticated predicates of an emitted four-field bank reload.
+    pub(crate) packet_bank_predicates: Option<(VReg, VReg)>,
 
     /// Main-memory words this op reads or writes, set by the emitter on every op that touches
     /// main memory (`load`, `vload`, `load_offset`, `store`, `vstore`). `None` on every other
@@ -1826,6 +1828,7 @@ impl SsaOp {
             trace_id: None,
             keep_live: None,
             packet_address_alternative: false,
+            packet_bank_predicates: None,
             vstore_padding: 0,
             mem_loc: None,
             vstore_view: None,
