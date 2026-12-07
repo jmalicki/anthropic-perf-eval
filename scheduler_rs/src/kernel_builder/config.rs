@@ -2429,6 +2429,8 @@ pub enum TransformKind {
     LatePureCse,
     /// Canonicalize equal scalar addresses after all memory lowering.
     AddressCse,
+    /// Order VLOADs only against stores that can affect demanded lanes.
+    ObservedVloadLanes,
     PackXor,
     PacketGrandchildBank,
     SharedRoute,
@@ -2449,7 +2451,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 42] = [
+    pub const ALL: [TransformKind; 43] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2482,6 +2484,7 @@ impl TransformKind {
         TransformKind::PureCse,
         TransformKind::LatePureCse,
         TransformKind::AddressCse,
+        TransformKind::ObservedVloadLanes,
         TransformKind::PackXor,
         TransformKind::PacketGrandchildBank,
         TransformKind::SharedRoute,
@@ -2544,6 +2547,7 @@ impl TransformKind {
             TransformKind::PureCse => "pure-cse",
             TransformKind::LatePureCse => "late-pure-cse",
             TransformKind::AddressCse => "address-cse",
+            TransformKind::ObservedVloadLanes => "observed-vload-lanes",
             TransformKind::PacketGrandchildBank => "packet-grandchild-bank",
             TransformKind::PackXor => "pack-xor",
             TransformKind::SharedRoute => "shared-route",
@@ -2856,7 +2860,7 @@ impl KernelConfig {
         // PackXor is scratch-only when no child-arm bank is requested.
         let changes_memory = !self.compiler.child_arm_banks.is_empty()
             || self.compiler.transforms.iter().any(|kind| !matches!(kind,
-                TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::ParallelMuxDelta | TransformKind::ParallelMuxFma | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
+                TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::ObservedVloadLanes | TransformKind::ParallelMuxDelta | TransformKind::ParallelMuxFma | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
                     | TransformKind::PackXor | TransformKind::RouteLanesScratchOne | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank
                     | TransformKind::HeaderRead | TransformKind::HeaderLoadForward | TransformKind::PointerIncrements
                     | TransformKind::HashTailFold | TransformKind::VectorConstants | TransformKind::EarlySelectBit));
@@ -2876,7 +2880,7 @@ impl KernelConfig {
         }
 
         if let Some(sites) = &self.compiler.route_lane_sites {
-            let terminal = self.compiler.transforms.iter().rfind(|&&kind| !matches!(kind, TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::ParallelMuxDelta | TransformKind::ParallelMuxFma));
+            let terminal = self.compiler.transforms.iter().rfind(|&&kind| !matches!(kind, TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::ObservedVloadLanes | TransformKind::ParallelMuxDelta | TransformKind::ParallelMuxFma));
             if self.compiler.route_lane_site.is_some() || terminal != Some(&TransformKind::RouteLanesScratchOne) {
                 return Err("route_lane_sites requires terminal route-lanes-scratch-one without route_lane_site".into());
             }
