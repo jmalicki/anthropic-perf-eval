@@ -1931,7 +1931,8 @@ impl SsaTickTockKernelBuilder {
             let reserved = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
             crate::kernel_builder::transform::collected_field_select::offer_groups(&mut ctx, reserved);
         }
-        if cpsat_config.tuning.boolean_select_fma {
+        let factored_shallow = cpsat_config.tuning.factored_shallow_addresses;
+        if cpsat_config.tuning.boolean_select_fma || factored_shallow {
             if window_probe_spec.is_some() {
                 return Err(KernelBuilderError::Other(
                     "Boolean select FMA offers require a whole-kernel solve without a window probe".into(),
@@ -1939,12 +1940,13 @@ impl SsaTickTockKernelBuilder {
             }
             let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
             let count = crate::kernel_builder::transform::boolean_select_fma::offer_boolean_select_fma(
-                &mut ctx, first_vreg,
+                &mut ctx, first_vreg, cpsat_config.tuning.boolean_select_fma, factored_shallow, &cse_groups,
             ).map_err(KernelBuilderError::Other)?;
             if verbose {
                 eprintln!("  Boolean select FMA: {count} alternative sites");
             }
-            ctx.transform_sites.push(("boolean-select-fma".into(), count));
+            let name = if factored_shallow { "factored-shallow-addresses" } else { "boolean-select-fma" };
+            ctx.transform_sites.push((name.into(), count));
         }
         if window_probe_spec.is_none() && cse_groups.is_empty() {
             crate::kernel_builder::transform::rematerialize::offer(

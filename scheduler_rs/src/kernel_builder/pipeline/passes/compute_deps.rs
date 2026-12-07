@@ -58,6 +58,7 @@ impl Pass for ComputeDependenciesPass {
             let tuning = &config.tuning;
             !(tuning.affine_bit_join
                 || tuning.boolean_select_fma
+                || tuning.factored_shallow_addresses
                 || tuning.carrier_rebias
                 || tuning.cursor_mask_choice
                 || tuning.compact_child_staging
