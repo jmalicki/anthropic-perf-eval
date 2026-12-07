@@ -509,13 +509,14 @@ impl PipelineContext {
     ///   → [Per-section feasibility] → Barriers → CP-SAT → Filter → Addresses → Lower
     #[cfg(feature = "cpsat")]
     pub fn run_cpsat_pipeline(&mut self, enable_dce: bool) -> Result<(), String> {
-        self.run_unplaced_pipeline(enable_dce)?;
-        self.run_cpsat_after_unplaced()
-    }
-
-    /// Continue ordinary CP-SAT scheduling after a validated unplaced rewrite.
-    #[cfg(feature = "cpsat")]
-    pub fn run_cpsat_after_unplaced(&mut self) -> Result<(), String> {
+        if self.config.compiler.has_transforms() {
+            self.run_pass(&TransformPass)?;
+        }
+        self.run_pass(&ComputeDependenciesPass)?;
+        if enable_dce {
+            self.run_pass(&DcePass)?;
+            self.run_pass(&ComputeDependenciesPass)?;
+        }
         self.run_pass(&ComputeBoundsPass)?;
         self.run_pass(&GreedySchedulePass)?;
 
