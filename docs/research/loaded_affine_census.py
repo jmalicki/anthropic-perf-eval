@@ -1,10 +1,11 @@
 """Inspect the pinned full native SSA's nested VSELECT input representations."""
 
+import argparse
 from collections import Counter
+import gzip
 from hashlib import sha256
 import json
 from pathlib import Path
-import sys
 
 SOURCE = "84b67184f2f5983588e585be863c43c7d9969cec7283f91088943a5c341cf43b"
 
@@ -22,9 +23,10 @@ def dest(op):
     return int(number), {"s": "scalar", "v": "vector"}[width]
 
 
-def main(path):
-    raw = path.read_bytes()
-    if sha256(raw).hexdigest() != SOURCE:
+def main(path, expected_sha256=SOURCE):
+    raw = gzip.decompress(path.read_bytes()) if path.suffix == ".gz" else path.read_bytes()
+    digest = sha256(raw).hexdigest()
+    if digest != expected_sha256:
         raise ValueError("unexpected native SSA digest")
     ops = json.loads(raw)["ssa_ops"]
     definitions = {}
@@ -62,7 +64,7 @@ def main(path):
     print(
         json.dumps(
             dict(
-                source_sha256=SOURCE,
+                source_sha256=digest,
                 op_count=len(ops),
                 nested_vselects=sum(rounds.values()),
                 by_round=rounds,
@@ -76,4 +78,8 @@ def main(path):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("--expected-sha256", default=SOURCE, help="SHA-256 of the uncompressed SSA")
+    args = parser.parse_args()
+    main(args.source, args.expected_sha256)

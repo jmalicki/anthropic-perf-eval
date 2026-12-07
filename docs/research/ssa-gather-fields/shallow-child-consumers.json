@@ -1,0 +1,328 @@
+{
+  "census": {
+    "example_groups": {
+      "14": {
+        "group": 0,
+        "loads": [
+          11408,
+          11410,
+          11412,
+          11414,
+          11416,
+          11418,
+          11420,
+          11422
+        ],
+        "mux": 12495,
+        "pairs": [
+          [
+            12479,
+            12487,
+            11409
+          ],
+          [
+            12480,
+            12488,
+            11411
+          ],
+          [
+            12481,
+            12489,
+            11413
+          ],
+          [
+            12482,
+            12490,
+            11415
+          ],
+          [
+            12483,
+            12491,
+            11417
+          ],
+          [
+            12484,
+            12492,
+            11419
+          ],
+          [
+            12485,
+            12493,
+            11421
+          ],
+          [
+            12486,
+            12494,
+            11423
+          ]
+        ]
+      },
+      "3": {
+        "group": 1,
+        "loads": [
+          1837,
+          1839,
+          1841,
+          1843,
+          1845,
+          1847,
+          1849,
+          1851
+        ],
+        "mux": 2905,
+        "pairs": [
+          [
+            2889,
+            2897,
+            1838
+          ],
+          [
+            2890,
+            2898,
+            1840
+          ],
+          [
+            2891,
+            2899,
+            1842
+          ],
+          [
+            2892,
+            2900,
+            1844
+          ],
+          [
+            2893,
+            2901,
+            1846
+          ],
+          [
+            2894,
+            2902,
+            1848
+          ],
+          [
+            2895,
+            2903,
+            1850
+          ],
+          [
+            2896,
+            2904,
+            1852
+          ]
+        ]
+      }
+    },
+    "header_checks": [
+      {
+        "both_factored_arms_verified": 384,
+        "header_words": 8
+      },
+      {
+        "both_factored_arms_verified": 384,
+        "header_words": 7
+      }
+    ],
+    "known_by_round": {
+      "14": 8,
+      "3": 8
+    },
+    "original_store_slots": 1279,
+    "pre_xor_mux_counts": {
+      "child_arm_xor": 768,
+      "root_xor": 384,
+      "vload": 384,
+      "vselect": 48
+    },
+    "pre_xor_mux_groups": {
+      "14": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23
+      ],
+      "3": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        22,
+        23,
+        25,
+        27,
+        28
+      ]
+    },
+    "raw_arm_pairs_packed_for_one_mux": 0,
+    "raw_child_fields_live_at_mux": 247,
+    "scratch_reachable_stores": {
+      "store": 1024,
+      "vstore": 28
+    }
+  },
+  "check": {
+    "arm_swap": {
+      "counterexamples": [
+        {
+          "abi": "problem",
+          "changed_value_lanes": [
+            0,
+            2,
+            4,
+            6
+          ],
+          "seed": 123
+        },
+        {
+          "abi": "problem",
+          "changed_value_lanes": [
+            0,
+            2,
+            4,
+            6
+          ],
+          "seed": 9241
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "changed_value_lanes": [
+            0,
+            2,
+            4,
+            6
+          ],
+          "seed": 123
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "changed_value_lanes": [
+            0,
+            2,
+            4,
+            6
+          ],
+          "seed": 9241
+        }
+      ],
+      "engine": "flow",
+      "slot": 0,
+      "ssa_id": 12392,
+      "tick": 284
+    },
+    "control": {
+      "arithmetic": 52983,
+      "cycles": 891,
+      "issues": {
+        "alu": 10487,
+        "flow": 862,
+        "load": 1672,
+        "store": 1279,
+        "valu": 5312
+      }
+    },
+    "control_instruction_sha256": "2ab83df579a2e8cb0a333868b6c0cd7eede5d2c33d54bbb271c7d15de935b37f",
+    "control_ssa_sha256": "e7cf27030e9ce827cfc58f9e7988463e9e666564c52d0ad055e6c1220c717476",
+    "ordered_memory": [
+      {
+        "conditional_store_words": 864,
+        "header_words": 8,
+        "load_word_addresses": 14889,
+        "store_word_address_values": 1720
+      },
+      {
+        "conditional_store_words": 864,
+        "header_words": 7,
+        "load_word_addresses": 14889,
+        "store_word_address_values": 1720
+      }
+    ],
+    "physical": {
+      "cycles": 891,
+      "samples": [
+        {
+          "cycles": 891,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 891,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 891,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 891,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst"
+    },
+    "source": {
+      "arithmetic": 52999,
+      "cycles": 888,
+      "issues": {
+        "alu": 10575,
+        "flow": 860,
+        "load": 1672,
+        "store": 1279,
+        "valu": 5303
+      }
+    },
+    "temporal": [
+      {
+        "header_words": 7,
+        "proved_words": 512,
+        "z3_queries": 0
+      },
+      {
+        "header_words": 8,
+        "proved_words": 512,
+        "z3_queries": 0
+      }
+    ]
+  },
+  "native_compiler": "572ebbfbe4a11943220659a3910bcae004178de1",
+  "source_kernel_sha256": "60f8f2cc2f33750e479681a719ea42aba96dbcf7424dbde320a8732b5b2782de",
+  "source_ssa_sha256": "223cdc2f2ba31b22ae06508f7117579a18b08062ff258d45afabf5d746bb4e10"
+}

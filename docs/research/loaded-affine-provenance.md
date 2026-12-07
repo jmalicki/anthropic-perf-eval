@@ -15,24 +15,58 @@ input broadcasts are `[33-x, 30-x, 27-x, 24-x]` for the same scalar SSA value
 scalar-affine opportunity, not evidence that four loaded table fields have
 those values. Introducing the needed weight vectors must be modeled and priced.
 
-`AddressBounds::loaded_fields_difference` is a conservative proof primitive
-under development. It enumerates every possible bounded record address and
-compares the two stored-field values on each row modulo 2³². It refuses unknown
-or uncovered words and does not infer a row relationship from independent
-interval hulls. It requires typed straight-line SSA, an immutable zero,
-validated ConstChoice encodings and supplier chains, assumption-free facts,
-and every fully materialized memory edge in the actual scheduler input. The
-last condition intentionally rejects graphs that omitted an edge as implied;
-a future path proof could safely recover those cases. An opt-in
-`--cpsat-affine-select-loaded` path now attempts this proof for four private
-lane packs whose corresponding fields come from the same packet in each lane.
-All lanes must prove the same two differences, and both weight vectors must
-already be live; otherwise the original program remains. Every defined vector
-must have eight unique scalar lanes with no scalar definer or other defined
-vector owner; read-only assembled vectors remain allowed. This conservative
-guard applies to the whole proof graph, including upstream value provenance.
+## Native choice
 
-The emitter-constructed typed-table fixture was checked by the hosted Rust
+`--cpsat-affine-select-loaded` extends the common-base affine select pass
+with a staged-record case. It leaves a three-VSELECT Boolean tree available
+and offers two vector FMAs when the compiler proves the four arm packs
+affine. For each output lane, it follows the private copies back to four
+fields of one VLOAD and reuses `AddressBounds::loaded_field_displacement`.
+All possible row addresses must be bounded, every row must have exact stored
+values for the queried fields, and the two increments must agree across
+lanes. The diagonal must equal the sum of those increments modulo 2³².
+Both weight vectors must already be live proven constants. CP-SAT charges
+the actual FMA issues and weight lifetimes.
+
+The proof checks actual operand types, constant menus and all first-tag
+suppliers. It validates that the memory accesses are in bounds and cannot
+change the ABI pointers. It also requires every fully materialized alias
+edge already present in the actual scheduler input. This conservative check
+can decline a graph whose edges were pruned as implied. It covers recursive
+address and value facts that can depend on loads other than the final packet.
+Defined vector lanes must be unique and free of competing scalar definitions.
+Read-only assembled packs remain valid. Scratch store views and their
+unobserved padding are outside the proof.
+
+## Matched native control
+
+The same emitter fixture uses an Index-relative staged row and two Boolean
+predicates from Values. It retains its original constant encoding menus.
+These four native CP-SAT runs use one worker, seed zero, a deterministic
+budget of two per arm and the makespan objective. The control fixes the
+constant and select encoding modes to direct LOAD and VSELECT; the structural
+FMA alternative remains available in the expanded arms.
+
+| Model | Incumbent | Bound | Selected implementation | Scratch peak | Deterministic time consumed |
+|---|---:|---:|---|---:|---:|
+| Unexpanded original | 12 | 12 | Three VSELECTs | 70 | 0.104211071 |
+| Expanded, fixed original | 12 | 12 | Three VSELECTs | 78 | 0.173910289 |
+| Expanded, fixed affine | 10 | 10 | Two FMAs | 44 | 0.022331999 |
+| Expanded, open | 10 | 10 | Two FMAs | 44 | 0.364351700 |
+
+Each schedule passed engine-capacity checks, native scratch allocation and
+physical lowering. The simulator then matched the original SSA program's
+complete memory on both header ABIs and four input seeds per arm. Three
+cases confirm that the compiler declines a non-affine row, missing memory
+order and ambiguous lane ownership. Run the focused Rust tests with the
+native CP-SAT feature:
+
+```sh
+cargo test --manifest-path scheduler_rs/Cargo.toml --features cpsat \
+  kernel_builder::transform::affine_select::tests -- --nocapture
+```
+
+The archived typed-table fixture was checked by the hosted Rust
 job at source `7cd3206c`, using the native CP-SAT scheduler, one worker, seed
 zero and a two-unit deterministic budget per arm. The original, forced affine,
 and open arms proved 12, 10 and 10 cycles respectively, with matching bounds;
@@ -44,11 +78,18 @@ stores and their memory ordering; it is not the full native export. The
 contains the three solver receipts. No full-kernel transfer or physical replay
 claim follows from this fixture.
 
-The immutable-zero condition is required even for a Load-only ConstChoice:
-the optimizing scheduler can introduce an AddImm encoding. The edge check is
-global because address and stored-value proofs can recursively consult other
-loads; checking only edges incident to the final packet is insufficient.
+The historical census command accepts the raw historical SSA and checks the
+digest above:
 
-Reproduce the census with `python docs/research/loaded_affine_census.py
-PATH_TO_NATIVE_SSA_JSON`. The script rejects any different source digest; the
-archived output is `loaded-affine-census.json`.
+```sh
+python docs/research/loaded_affine_census.py PATH_TO_NATIVE_SSA_JSON
+```
+
+The same report was independently reproduced on regenerated SSA
+`27c2c5f4974d2b4bcddfcea0ec7dd10f05a26c937335c4132cb807aa63be3de5`.
+Its raw SSA bytes differ. It lowers to all 883 original physical bundles
+in the same slot order. The regenerated census differs from
+`loaded-affine-census.json` only in that recorded digest. Follow the
+[pinned ordinary compiler invocation](scatter-packet-consumers/joint-r5.md#reproduction)
+and pass `--expected-sha256` with the regenerated hash. The checker also
+accepts gzip input and verifies the uncompressed digest.

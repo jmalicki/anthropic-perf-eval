@@ -224,6 +224,10 @@ def cut(d, t0, t1, name=None, target="window", forms=("load", "add_imm"), *, add
     if t1 <= t0:
         raise CutRefused("empty window")
     opts = d.get("run_options") or {}
+    if (opts.get("cpsat_tuning") or {}).get("vector_literal_splats") or any(
+        op.get("literal_splat_lanes") for op in d["ssa_ops"]
+    ):
+        raise CutRefused("per-lane vector literal splats are not modelled by the atomic SSA cut")
     if opts.get("greedy_split_shift") or opts.get("cpsat_split_shift_hint"):
         raise CutRefused(
             "split shifts are not modelled by the atomic SSA cut; use a witnessed physical region "
@@ -234,6 +238,8 @@ def cut(d, t0, t1, name=None, target="window", forms=("load", "add_imm"), *, add
         raise CutRefused("vbroadcast elimination (latency-0 edges) is not modelled")
     if target == "scheduler":
         # v1: refuse every scheduler-model feature Stage 1 does not relax (review S1b)
+        if any(op.get("vector_const_alternatives") for op in d["ssa_ops"]):
+            raise CutRefused("vector-constant alternatives and optional scalar roots are not modelled")
         if shift_on or opts.get("valu_shift", "optimize") == "alu":
             raise CutRefused(
                 "VALU->ALU shifting (per-lane cycles, split shifts, forced shifts) is not relaxed in v1; "

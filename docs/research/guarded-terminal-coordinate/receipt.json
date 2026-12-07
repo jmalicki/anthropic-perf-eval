@@ -1,0 +1,300 @@
+{
+  "baseline": {
+    "issues": {
+      "alu": 10471,
+      "arithmetic_lanes": 52655,
+      "flow": 861,
+      "load": 1655,
+      "store": 95,
+      "valu": 5273
+    },
+    "replays": {
+      "7": [
+        {
+          "cycles": 883,
+          "seed": 0
+        },
+        {
+          "cycles": 883,
+          "seed": 1
+        },
+        {
+          "cycles": 883,
+          "seed": 2
+        },
+        {
+          "cycles": 883,
+          "seed": 7
+        },
+        {
+          "cycles": 883,
+          "seed": 17
+        },
+        {
+          "cycles": 883,
+          "seed": 42
+        },
+        {
+          "cycles": 883,
+          "seed": 123
+        },
+        {
+          "cycles": 883,
+          "seed": 9241
+        },
+        {
+          "cycles": 883,
+          "seed": 2026
+        }
+      ],
+      "8": [
+        {
+          "cycles": 883,
+          "seed": 0
+        },
+        {
+          "cycles": 883,
+          "seed": 1
+        },
+        {
+          "cycles": 883,
+          "seed": 2
+        },
+        {
+          "cycles": 883,
+          "seed": 7
+        },
+        {
+          "cycles": 883,
+          "seed": 17
+        },
+        {
+          "cycles": 883,
+          "seed": 42
+        },
+        {
+          "cycles": 883,
+          "seed": 123
+        },
+        {
+          "cycles": 883,
+          "seed": 9241
+        },
+        {
+          "cycles": 883,
+          "seed": 2026
+        }
+      ]
+    }
+  },
+  "baseline_sha256": "cfb6c2e08b918c64122935d0be3497cf0120ec9c7c4595d99d5c83ffa3a8dac5",
+  "guarded": {
+    "7": {
+      "allocation": {
+        "checked_reads": 145528,
+        "scratch_words": 1102
+      },
+      "arm_cycles": 923,
+      "issues": {
+        "alu": 10471,
+        "arithmetic_lanes": 52639,
+        "flow": 829,
+        "load": 1655,
+        "store": 95,
+        "valu": 5271
+      },
+      "replays": [
+        {
+          "cycles": 924,
+          "seed": 0
+        },
+        {
+          "cycles": 924,
+          "seed": 1
+        },
+        {
+          "cycles": 924,
+          "seed": 2
+        },
+        {
+          "cycles": 924,
+          "seed": 7
+        },
+        {
+          "cycles": 924,
+          "seed": 17
+        },
+        {
+          "cycles": 924,
+          "seed": 42
+        },
+        {
+          "cycles": 924,
+          "seed": 123
+        },
+        {
+          "cycles": 924,
+          "seed": 9241
+        },
+        {
+          "cycles": 924,
+          "seed": 2026
+        }
+      ]
+    },
+    "8": {
+      "allocation": {
+        "checked_reads": 145528,
+        "scratch_words": 1102
+      },
+      "arm_cycles": 923,
+      "issues": {
+        "alu": 10471,
+        "arithmetic_lanes": 52639,
+        "flow": 830,
+        "load": 1655,
+        "store": 95,
+        "valu": 5271
+      },
+      "replays": [
+        {
+          "cycles": 924,
+          "seed": 0
+        },
+        {
+          "cycles": 924,
+          "seed": 1
+        },
+        {
+          "cycles": 924,
+          "seed": 2
+        },
+        {
+          "cycles": 924,
+          "seed": 7
+        },
+        {
+          "cycles": 924,
+          "seed": 17
+        },
+        {
+          "cycles": 924,
+          "seed": 42
+        },
+        {
+          "cycles": 924,
+          "seed": 123
+        },
+        {
+          "cycles": 924,
+          "seed": 9241
+        },
+        {
+          "cycles": 924,
+          "seed": 2026
+        }
+      ]
+    }
+  },
+  "guarded_sha256": "56658cc66babb2fd30e7604313e6b1578e707499eea8cad0dc0c07c89b25cd78",
+  "memory_edges_sha256": "c19cd4431605fa62ccac20b656f82521074078844b8fcc1c27740ca57e1ef441",
+  "specialized": {
+    "7": {
+      "issues": {
+        "alu": 10470,
+        "arithmetic_lanes": 52638,
+        "flow": 828,
+        "load": 1655,
+        "store": 95,
+        "valu": 5271
+      },
+      "replays": [
+        {
+          "cycles": 923,
+          "seed": 0
+        },
+        {
+          "cycles": 923,
+          "seed": 1
+        },
+        {
+          "cycles": 923,
+          "seed": 2
+        },
+        {
+          "cycles": 923,
+          "seed": 7
+        },
+        {
+          "cycles": 923,
+          "seed": 17
+        },
+        {
+          "cycles": 923,
+          "seed": 42
+        },
+        {
+          "cycles": 923,
+          "seed": 123
+        },
+        {
+          "cycles": 923,
+          "seed": 9241
+        },
+        {
+          "cycles": 923,
+          "seed": 2026
+        }
+      ]
+    },
+    "8": {
+      "issues": {
+        "alu": 10470,
+        "arithmetic_lanes": 52638,
+        "flow": 828,
+        "load": 1655,
+        "store": 95,
+        "valu": 5271
+      },
+      "replays": [
+        {
+          "cycles": 923,
+          "seed": 0
+        },
+        {
+          "cycles": 923,
+          "seed": 1
+        },
+        {
+          "cycles": 923,
+          "seed": 2
+        },
+        {
+          "cycles": 923,
+          "seed": 7
+        },
+        {
+          "cycles": 923,
+          "seed": 17
+        },
+        {
+          "cycles": 923,
+          "seed": 42
+        },
+        {
+          "cycles": 923,
+          "seed": 123
+        },
+        {
+          "cycles": 923,
+          "seed": 9241
+        },
+        {
+          "cycles": 923,
+          "seed": 2026
+        }
+      ]
+    }
+  },
+  "static_guarded_bundles": 1843
+}

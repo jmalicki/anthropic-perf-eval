@@ -15,16 +15,65 @@ into affine SSA. The full D7 packet relation is a potential client only after a
 separate source-backed proof and SSA representation expose those fields as
 equivalent affine arms.
 
-Constant choices used to prove predicates or offsets are accepted only when
-every encoding is a direct load or an exact add-immediate. ALU-derived choices
-are rejected until their potentially conditional supplier chains are proved;
-the transform never removes an original encoding to create eligibility.
+The matcher proves uniform words using typed operands. It checks every native
+constant encoding against the first tagged supplier the solver actually reads,
+including reserved zero when no tag defines it. Its effect check follows those
+actual suppliers and admits only pure scalar constant and vector broadcast
+chains. It declines a schedule alternative that would make a shared subtraction's
+definition optional.
 
-The draft includes emitter-constructed SSA fixtures, non-affine and
-non-Boolean negative cases, and full-memory interpreter comparisons of both
-implementations. The fixtures restrict their own constant encodings to direct
-loads and add-immediates; production inputs are never changed for eligibility.
-A standalone 432-case wrapping-arithmetic identity check passed.
+The native fixtures retain every encoding emitted by the builder. The
+non-affine and non-Boolean controls and malformed constant menus decline. The
+whole-program SSA interpreter compares the two implementations over complete
+memory, and the matched scheduler tests assign real scratch addresses and
+lower each returned witness through the ordinary native passes. A standalone
+432-case wrapping-arithmetic identity check passed on the earlier source.
+
+## Current native scheduling
+
+The current test runs one worker, seed zero and a configured budget of two
+deterministic units per solve. It runs the original graph by itself, then the
+same expansion fixed to the original or affine arm, and then the open model.
+The comparison uses the ordinary unedited constant menus with LOAD selected,
+and disables VALU shifting. Each of the eight returned calendars passed engine
+capacity, native scratch allocation and physical full-memory replay on four
+input samples. The test requires a witness in every arm.
+
+| Fixture | Scheduling arm | Incumbent / bound | Chosen | Peak scratch words | Consumed DT |
+| --- | --- | ---: | --- | ---: | ---: |
+| Select chain | Original graph | 8 / 8 | Original | 75 | 0.018007320 |
+| Select chain | Expansion fixed to original | 8 / 8 | Original | 67 | 0.024800958 |
+| Select chain | Expansion fixed to affine | 6 / 6 | Affine | 51 | 0.000014748 |
+| Select chain | Open expansion | 6 / 6 | Affine | 51 | 0.002697696 |
+| VALU pressure | Original graph | 29 / 27 | Original | 171 | 2.000039029 |
+| VALU pressure | Expansion fixed to original | 29 / 27 | Original | 172 | 2.001616125 |
+| VALU pressure | Expansion fixed to affine | 29 / 27 | Affine | 154 | 2.001855851 |
+| VALU pressure | Open expansion | 29 / 26 | Original | 157 | 2.000015542 |
+
+The select-chain optima are proved. The larger fixture keeps every original
+arm visible and fills all six VALU slots during its dependent Horner work.
+The open solver returned an original-arm incumbent and a lower bound of 26.
+This expansion has exactly one binary group. Both fixed arms independently
+bound their optimum at 27 or more under the same settings, so the exhaustive
+two-arm model also has a combined lower bound of 27. That inference uses the
+fixed-arm results and leaves the open solver's reported 29/26 unchanged.
+The native calendars under VALU pressure leave the winner unresolved.
+[The fixed callable below](#a-strict-original-winning-callable-block) has a
+separate scratch ABI and a proved original win.
+
+Run the scoped native tests with
+`./scripts/test.sh rust-shallow kernel_builder::transform::affine_select::tests -- --nocapture`.
+The public ordinary-input no-match control at height 5, batch 8 and five rounds
+uses the default plan, values-only output, one worker, seed zero, LOAD constants,
+VSELECTs, and disabled VALU shifting and broadcast elimination. At 1 configured
+deterministic unit, the disabled and open runs produce the same 91-cycle tape
+and lower bound of 90, each consuming 1.000017293 units. The open matcher offers
+zero sites. Both runs prove the lowered values and preserve the protected
+outside-index frame on both headers and both sampled inputs. The canonical
+kernel JSON hashes to
+`93349ac83486ded405f1d3b1579231ed8274ccecc369b14788e67839ab5a838b`.
+
+## Earlier native measurements
 
 On the first expanded SSA fixture, a matched native CP-SAT run with one worker,
 seed zero and a 2d limit proved original 8/8 at .023836d, forced affine 6/6 at
