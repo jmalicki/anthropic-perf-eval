@@ -176,6 +176,9 @@ def audit(root, window):
     original = Path(baseline["directory"])
     if any(file_digest(original / name) != expected for name, expected in baseline["files"].items()):
         raise ValueError("ordinary fallback changed after discovery")
+    expected = {f"{policy}-{label}" for policy in ("soft-window", "fixed-window") for label in ("old", "priced")}
+    if {path.parent.name for path in outcomes(root)} != expected:
+        raise ValueError("missing or unexpected matched arm")
     stamp = signature(root, profiles)
     budgets = set()
     results = {}
