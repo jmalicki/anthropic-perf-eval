@@ -1,0 +1,169 @@
+{
+  "all_eligible_results_free": {
+    "granted_gathers": 244,
+    "granted_result_or_address_words": 1952,
+    "lower_bound": 864,
+    "target_deficit": {
+      "arithmetic": 209,
+      "coupled": 128,
+      "flow": -150
+    },
+    "terms": {
+      "add_immediate": 187,
+      "arithmetic": 51588,
+      "select": 5522
+    },
+    "window": {
+      "capacity_per_tick": 60,
+      "flexible_adds": 0,
+      "head": 3,
+      "lower_bound": 864,
+      "mandatory_arithmetic": 51569,
+      "select_lanes": 5522,
+      "shortfall_at_previous_cycle": 29,
+      "tail": 1,
+      "work": 51569
+    }
+  },
+  "all_scaled_pointer_results_free": {
+    "granted_gathers": 256,
+    "granted_result_or_address_words": 2048,
+    "lower_bound": 864,
+    "target_deficit": {
+      "arithmetic": 209,
+      "coupled": 128,
+      "flow": -150
+    },
+    "terms": {
+      "add_immediate": 187,
+      "arithmetic": 51588,
+      "select": 5522
+    },
+    "window": {
+      "capacity_per_tick": 60,
+      "flexible_adds": 0,
+      "head": 3,
+      "lower_bound": 864,
+      "mandatory_arithmetic": 51569,
+      "select_lanes": 5522,
+      "shortfall_at_previous_cycle": 29,
+      "tail": 1,
+      "work": 51569
+    }
+  },
+  "downstream_address_adds": 256,
+  "downstream_address_fmas": 256,
+  "original": {
+    "granted_gathers": 0,
+    "granted_result_or_address_words": 0,
+    "lower_bound": 864,
+    "target_deficit": {
+      "arithmetic": 209,
+      "coupled": 128,
+      "flow": -150
+    },
+    "terms": {
+      "add_immediate": 187,
+      "arithmetic": 51588,
+      "select": 5522
+    },
+    "window": {
+      "capacity_per_tick": 60,
+      "flexible_adds": 0,
+      "head": 3,
+      "lower_bound": 864,
+      "mandatory_arithmetic": 51569,
+      "select_lanes": 5522,
+      "shortfall_at_previous_cycle": 29,
+      "tail": 1,
+      "work": 51569
+    }
+  },
+  "remaining_address_users": {
+    "+": 256
+  },
+  "sensitivity_only": {
+    "downstream_add_results_free": {
+      "granted_gathers": 0,
+      "granted_result_or_address_words": 256,
+      "lower_bound": 855,
+      "target_deficit": {
+        "arithmetic": -303,
+        "coupled": -480,
+        "flow": -246
+      },
+      "terms": {
+        "add_immediate": 187,
+        "arithmetic": 51076,
+        "select": 4754
+      },
+      "window": {
+        "capacity_per_tick": 60,
+        "flexible_adds": 0,
+        "head": 3,
+        "lower_bound": 855,
+        "mandatory_arithmetic": 51057,
+        "select_lanes": 4754,
+        "shortfall_at_previous_cycle": 57,
+        "tail": 1,
+        "work": 51057
+      }
+    },
+    "gathers_and_downstream_add_results_free": {
+      "granted_gathers": 256,
+      "granted_result_or_address_words": 2304,
+      "lower_bound": 845,
+      "target_deficit": {
+        "arithmetic": -943,
+        "coupled": -1136,
+        "flow": -262
+      },
+      "terms": {
+        "add_immediate": 187,
+        "arithmetic": 50436,
+        "select": 4626
+      },
+      "window": {
+        "capacity_per_tick": 60,
+        "flexible_adds": 0,
+        "head": 3,
+        "lower_bound": 845,
+        "mandatory_arithmetic": 50417,
+        "select_lanes": 4626,
+        "shortfall_at_previous_cycle": 17,
+        "tail": 1,
+        "work": 50417
+      }
+    },
+    "terminal_fma_results_free": {
+      "granted_gathers": 0,
+      "granted_result_or_address_words": 256,
+      "lower_bound": 855,
+      "target_deficit": {
+        "arithmetic": -303,
+        "coupled": -417,
+        "flow": -182
+      },
+      "terms": {
+        "add_immediate": 186,
+        "arithmetic": 51076,
+        "select": 5266
+      },
+      "window": {
+        "capacity_per_tick": 60,
+        "flexible_adds": 0,
+        "head": 3,
+        "lower_bound": 855,
+        "mandatory_arithmetic": 51057,
+        "select_lanes": 5266,
+        "shortfall_at_previous_cycle": 57,
+        "tail": 1,
+        "work": 51057
+      }
+    }
+  },
+  "source_sha256": "e3051ea5a935a437424aaebf38814e38a689d361c9530e1486bb598c28f4ccc6",
+  "terminal_fma_consumers": {
+    "load": 2048
+  }
+}

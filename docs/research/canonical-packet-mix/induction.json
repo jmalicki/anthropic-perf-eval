@@ -1,0 +1,21 @@
+{
+  "ssa_sha256": "621a41849d29dc9ae5cc35ee7cb4a28903c9d9f8929692c7504c450eac41e368",
+  "checks": [
+    {
+      "header_words": 8,
+      "lane_rounds": 4096,
+      "path_cases": 531968,
+      "outputs": 256,
+      "checked_d7_payloads": 0,
+      "checked_frame": true
+    },
+    {
+      "header_words": 7,
+      "lane_rounds": 4096,
+      "path_cases": 531968,
+      "outputs": 256,
+      "checked_d7_payloads": 0,
+      "checked_frame": true
+    }
+  ]
+}

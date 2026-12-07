@@ -39,6 +39,8 @@ def trial_options(options, trial):
     opts.pop("packet_grandchild_bank_sites", None)
     if not trial.bank_limit:
         opts.pop("packet_grandchild_reload_banks", None)
+        opts.pop("packet_grandchild_cpsat_choice", None)
+        opts.pop("packet_grandchild_cpsat_seed_bounded", None)
     prefix = None
     if trial.pointer_limit:
         prefix = [trial.pointer_limit if trial.pointer_start in (None, r) else 0 for r in range(16)]

@@ -1,0 +1,187 @@
+[
+  {
+    "arm": "original",
+    "mode": "fixed",
+    "status": "OPTIMAL",
+    "bound": 891.0,
+    "objective": 891.0,
+    "branches": 0,
+    "deterministic_time": 0.011172147999976149,
+    "deterministic_time_budget": 2.0,
+    "encoding": "fixed",
+    "critical_path": 867,
+    "hit_wall_clock": false,
+    "source_sha256": "348fe1df55e7a01a157f53e7c5c064c7a6604fd99efeb613e44ae8c7e93061c0",
+    "retimed_sha256": "348fe1df55e7a01a157f53e7c5c064c7a6604fd99efeb613e44ae8c7e93061c0",
+    "replay": [
+      {
+        "layout": "problem",
+        "seed": 123,
+        "cycles": 891
+      },
+      {
+        "layout": "problem",
+        "seed": 9241,
+        "cycles": 891
+      },
+      {
+        "layout": "upstream.tests.frozen_problem",
+        "seed": 123,
+        "cycles": 891
+      },
+      {
+        "layout": "upstream.tests.frozen_problem",
+        "seed": 9241,
+        "cycles": 891
+      }
+    ]
+  },
+  {
+    "arm": "forced",
+    "mode": "fixed",
+    "status": "FEASIBLE",
+    "bound": 981.0,
+    "objective": 983.0,
+    "branches": 24854,
+    "deterministic_time": 2.0002525695650104,
+    "deterministic_time_budget": 2.0,
+    "encoding": "fixed",
+    "critical_path": 963,
+    "hit_wall_clock": false,
+    "source_sha256": "5163a4a34700387ec295d6ca72ea3cf19a7b9c04054323a5416a1466a6bfe8fb",
+    "retimed_sha256": "5163a4a34700387ec295d6ca72ea3cf19a7b9c04054323a5416a1466a6bfe8fb",
+    "replay": [
+      {
+        "layout": "problem",
+        "seed": 123,
+        "cycles": 983
+      },
+      {
+        "layout": "problem",
+        "seed": 9241,
+        "cycles": 983
+      },
+      {
+        "layout": "upstream.tests.frozen_problem",
+        "seed": 123,
+        "cycles": 983
+      },
+      {
+        "layout": "upstream.tests.frozen_problem",
+        "seed": 9241,
+        "cycles": 983
+      }
+    ]
+  },
+  {
+    "arm": "original",
+    "mode": "arithmetic_choices",
+    "status": "FEASIBLE",
+    "bound": 889.0,
+    "objective": 891.0,
+    "branches": 11611,
+    "deterministic_time": 2.838838768487129,
+    "deterministic_time_budget": 2.0,
+    "encoding": "projected",
+    "critical_path": 867,
+    "hit_wall_clock": false,
+    "source_sha256": "348fe1df55e7a01a157f53e7c5c064c7a6604fd99efeb613e44ae8c7e93061c0",
+    "retimed_sha256": "348fe1df55e7a01a157f53e7c5c064c7a6604fd99efeb613e44ae8c7e93061c0",
+    "replay": [
+      {
+        "layout": "problem",
+        "seed": 123,
+        "cycles": 891
+      },
+      {
+        "layout": "problem",
+        "seed": 9241,
+        "cycles": 891
+      },
+      {
+        "layout": "upstream.tests.frozen_problem",
+        "seed": 123,
+        "cycles": 891
+      },
+      {
+        "layout": "upstream.tests.frozen_problem",
+        "seed": 9241,
+        "cycles": 891
+      }
+    ]
+  },
+  {
+    "arm": "forced",
+    "mode": "arithmetic_choices",
+    "status": "FEASIBLE",
+    "bound": 981.0,
+    "objective": 983.0,
+    "branches": 26751,
+    "deterministic_time": 2.0001585496760907,
+    "deterministic_time_budget": 2.0,
+    "encoding": "projected",
+    "critical_path": 963,
+    "hit_wall_clock": false,
+    "source_sha256": "5163a4a34700387ec295d6ca72ea3cf19a7b9c04054323a5416a1466a6bfe8fb",
+    "retimed_sha256": "5163a4a34700387ec295d6ca72ea3cf19a7b9c04054323a5416a1466a6bfe8fb",
+    "replay": [
+      {
+        "layout": "problem",
+        "seed": 123,
+        "cycles": 983
+      },
+      {
+        "layout": "problem",
+        "seed": 9241,
+        "cycles": 983
+      },
+      {
+        "layout": "upstream.tests.frozen_problem",
+        "seed": 123,
+        "cycles": 983
+      },
+      {
+        "layout": "upstream.tests.frozen_problem",
+        "seed": 9241,
+        "cycles": 983
+      }
+    ]
+  },
+  {
+    "arm": "forced",
+    "mode": "propagated",
+    "status": "FEASIBLE",
+    "bound": 982.0,
+    "objective": 983.0,
+    "branches": 24758,
+    "deterministic_time": 2.000073801973381,
+    "deterministic_time_budget": 2.0,
+    "encoding": "fixed",
+    "critical_path": 963,
+    "hit_wall_clock": false,
+    "source_sha256": "5163a4a34700387ec295d6ca72ea3cf19a7b9c04054323a5416a1466a6bfe8fb",
+    "retimed_sha256": "5163a4a34700387ec295d6ca72ea3cf19a7b9c04054323a5416a1466a6bfe8fb",
+    "replay": [
+      {
+        "layout": "problem",
+        "seed": 123,
+        "cycles": 983
+      },
+      {
+        "layout": "problem",
+        "seed": 9241,
+        "cycles": 983
+      },
+      {
+        "layout": "upstream.tests.frozen_problem",
+        "seed": 123,
+        "cycles": 983
+      },
+      {
+        "layout": "upstream.tests.frozen_problem",
+        "seed": 9241,
+        "cycles": 983
+      }
+    ]
+  }
+]

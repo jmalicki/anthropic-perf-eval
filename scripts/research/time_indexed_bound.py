@@ -119,6 +119,8 @@ def ops_with_alternatives(d, fma_latency=False, legacy_fma_field=False):
     encoding. Prefer the scheduler's explicit edge sets in either latency mode; for older exports
     with unconditional true-arm edges, fma_latency also enables the delta-edge relaxation."""
     ssa = {o["id"]: o for o in d.get("ssa_ops") or [] if o["engine"] != "barrier"}
+    if any(op.get("vector_const_alternatives") for op in ssa.values()):
+        raise ValueError("the time-indexed model does not represent vector-constant alternatives")
     opts = d.get("run_options") or {}
     shift_on = opts.get("enable_valu_shift", True) and opts.get("valu_shift", "optimize") != "valu"
     shiftable = {i for i, o in ssa.items() if shift_on and o["engine"] == "valu" and o["opcode"] in SHIFTABLE_OPCODES}

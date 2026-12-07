@@ -91,6 +91,8 @@ def verify_assignment(model, values):
             valid = value_of(expr.target, values) == max(value_of(x, values) for x in expr.exprs)
         elif kind == "bool_or":
             valid = any(enabled([lit], values) for lit in row.bool_or.literals)
+        elif kind == "exactly_one":
+            valid = sum(enabled([lit], values) for lit in row.exactly_one.literals) == 1
         elif kind == "no_overlap":
             active = sorted(intervals[j] for j in row.no_overlap.intervals if j in intervals)
             valid = all(b[0] >= a[1] for a, b in zip(active, active[1:]))

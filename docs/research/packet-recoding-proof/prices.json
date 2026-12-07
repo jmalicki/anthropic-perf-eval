@@ -1,0 +1,26 @@
+{
+  "dual16-887": {
+    "coissue_groups": 39402,
+    "deficit": 440,
+    "lower_bound": 873,
+    "maximum_flow": 97877,
+    "minimum_priced_work": 4271154,
+    "operations": 39402,
+    "priced_capacity": 4270714,
+    "projected_implications": 4212,
+    "status": "capacity_infeasible",
+    "varying_thresholds": 3371
+  },
+  "rebound-885": {
+    "coissue_groups": 39241,
+    "deficit": 8,
+    "lower_bound": 875,
+    "maximum_flow": 3118,
+    "minimum_priced_work": 104398,
+    "operations": 39241,
+    "priced_capacity": 104390,
+    "projected_implications": 2110,
+    "status": "capacity_infeasible",
+    "varying_thresholds": 2268
+  }
+}
