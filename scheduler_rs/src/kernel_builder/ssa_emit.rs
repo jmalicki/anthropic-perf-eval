@@ -8,7 +8,9 @@
 //! budget model counts one VReg per ConstChoice op; scratch usage is the same whether
 //! we later lower to Load or AddImm, so no extra logic is needed there.
 
-use crate::types::{EmissionPhase, MemLocation, MemOffset, MemRegion, Opcode, RegionKind, VarType, VReg, VLEN};
+use crate::types::{
+    EmissionPhase, Engine, MemLocation, MemOffset, MemRegion, Opcode, Operand, RegionKind, VarType, VReg, VLEN,
+};
 
 use super::config::{
     level_last_index, merged_hash_stage_constants, AccessEncoding, CachedSelect, DeepPointerMode, IndexForm,
@@ -1796,11 +1798,18 @@ impl SsaTickTockKernelBuilder {
         if let Some(layout) = old.shared.filter(|l| k == 4 && l.joint_digit_stride.is_some()) {
             let step = layout.joint_digit_stride.unwrap();
             let displacement = layout.starts[3] as i64 - layout.legacy_start as i64;
-            // The saved auxiliary is step * q + displacement. With zero displacement
-            // we keep q directly and use one FMA for each of the two D7 outputs.
-            let step_inverse = if displacement == 0 { 1 } else { inverse_odd_word(step as u32) };
-            let coefficient = 0u32.wrapping_sub(4u32.wrapping_mul(stride_word).wrapping_mul(step_inverse));
-            let base = bias.wrapping_sub(coefficient.wrapping_mul(displacement as u32));
+            // Decode the exact quantity saved by the first lookup. Its scale is
+            // one when the displacement has already been folded into the digit.
+            let (saved_scale, saved_offset) = if let Some(offset) = layout.signed_digit_offset() {
+                (1, offset)
+            } else if displacement == 0 {
+                (1, 0)
+            } else {
+                (step, displacement)
+            };
+            let coefficient =
+                0u32.wrapping_sub(4u32.wrapping_mul(stride_word).wrapping_mul(inverse_odd_word(saved_scale as u32)));
+            let base = bias.wrapping_sub(coefficient.wrapping_mul(saved_offset as u32));
             let low_biases = vec![adjusted_bias(base), adjusted_bias(base.wrapping_sub(2u32.wrapping_mul(stride_word)))];
             let paired = if full_bias {
                 vec![low_biases[0], adjusted_bias(base.wrapping_sub(stride_word)), low_biases[1],
@@ -1858,6 +1867,26 @@ impl SsaTickTockKernelBuilder {
             PacketCarryScale::Add => emit.emit_valu(Opcode::Add, bias, address),
             PacketCarryScale::Sub => emit.emit_valu(Opcode::Sub, bias, address),
         }
+    }
+
+    /// Produce b-2 for a Boolean lane b. When b was extracted with AND 1
+    /// the OR can directly consume its source, allowing the old AND to die.
+    fn signed_packet_bit(&mut self, bit: VReg) -> VReg {
+        let source = self.emit.vreg_def.get(&bit).and_then(|&index| self.emit.ops.get(index));
+        let input = source.and_then(|op| match (op.engine, op.opcode, op.srcs.as_slice()) {
+            (Engine::Valu, Opcode::And, [Operand::VReg(a), Operand::VReg(b)]) if op.dest == Some(bit) => {
+                if self.ctx.v_1 == Some(*a) {
+                    Some(*b)
+                } else if self.ctx.v_1 == Some(*b) {
+                    Some(*a)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }).unwrap_or(bit);
+        let mask = self.v_constant(!1i64);
+        self.emit.emit_valu(Opcode::Or, input, mask)
     }
 
     fn emit_reused_packet_address(
@@ -2282,8 +2311,11 @@ impl SsaTickTockKernelBuilder {
         if layout.uses_signed_lookup() {
             let addresses = if let Some(step) = layout.joint_digit_stride {
                 let displacement = layout.starts[3] as i64 - layout.legacy_start as i64;
-                let (digit, addr) = if displacement == 0 {
-                    let digit = self.emit.emit_fma(first_bit, self.ctx.v_2.unwrap(), second_bit);
+                let offset = layout.signed_digit_offset();
+                let (digit, addr) = if displacement == 0 || offset.is_some() {
+                    let high = if offset == Some(-4) { self.signed_packet_bit(first_bit) } else { first_bit };
+                    let low = if offset == Some(-2) { self.signed_packet_bit(second_bit) } else { second_bit };
+                    let digit = self.emit.emit_fma(high, self.ctx.v_2.unwrap(), low);
                     let factor = self.v_constant(step);
                     (digit, self.emit.emit_fma(digit, factor, address))
                 } else {
