@@ -97,6 +97,68 @@ fixed-calendar gap remains two cycles after the eight-unit budget. Exact
 consumption, bounds, chosen layouts, work counts, and tape hashes are in
 [receipt.json](receipt.json).
 
+## Timing across placements
+
+`timing.py` minimizes the charged horizon with row starts and physical issue
+times in the same CP-SAT model. It partitions the original menu into nine
+timing families. The four signed multipliers share one instruction shape,
+so their numeric choices remain free within the carry family. A selected
+bank block pays both an address FLOW and a VSTORE. A field writer precedes
+the store of its selected block. Every possible eight-word read follows
+the stores it may overlap. The earliest load in each
+stage therefore follows **every** field writer of that stage by at least
+two ticks regardless of its block. These unconditional edges give
+placement-independent earliest and latest bounds for issue counting.
+
+Another bound counts FLOW issues before the earliest read of each stage.
+Every source capture address, aligned store address, anchor, selected
+bias/base setup, and first reader's Values address in that stage's prefix
+must be issued at tick two or later and at least two ticks before the
+first read. At least one aligned block is required per eight distinct
+live words. At the 48-word lease the anchor→rank arm fills every usable
+word. Its six bank stores are therefore compulsory. A per-block lower
+bound on live words propagates this same property at other capacities.
+
+`enumerate_timing.py` provides a second route for the two 48-word families
+that end in logical rank. It enumerates their placements exhaustively
+and groups layouts by the multiset of occupied-block signatures. A
+signature records the number of copies from each of the six raw capture
+VLOADs, the number of runtime anchors, and the stages whose full reads
+touch that block. Two layouts in the same class have isomorphic issue
+graphs. The corresponding raw copies and anchor writes can exchange
+scratch destinations, and the corresponding bank blocks have identical
+consumer edges. The checker applies the existing mandatory-window
+propagation to one representative of each graph. Numeric addresses
+remain distinct in each emitted tape and go through the usual
+independent graph check and both-ABI replay.
+
+The 48-word open grammar has a certified interval of **33–34 cycles**.
+At horizon 32, the rank→rank family has 240 placements and 74 scheduling
+signatures. The window tests exclude 32 signatures and CP-SAT excludes
+the other 42. Anchor→rank has 80 placements and 20 signatures. The
+window tests exclude 16 and CP-SAT excludes four. These two sweeps consume
+30.628779 deterministic units in total. A 0.55-unit first pass is followed
+by a four-unit no-hint refinement with window escapes for any unresolved
+signature. Both anchor-bearing layouts with a second-boundary anchor
+consume at least 46 live words and exceed the 44-word usable limit.
+The five families with a signed carry have unconditional FLOW bounds of
+at least 34 cycles. At horizon 33, the same enumeration and a
+56.755236-unit sweep leave seven rank→rank signatures unresolved. All
+other families and signatures are excluded at that horizon.
+
+A rank→rank layout with starts `[40,36]`, `[33,30,27,24]`, and
+`[21,18,15,12,9,6,3,0]` reaches 34 cycles. The chosen layout's timing
+closes at 34 in 0.459050 deterministic units. It costs the same 263
+physical issues as the earlier rank→rank layout at 36 cycles and the
+earlier mixed layout at 35. Distinguishing their aligned-block
+dependencies resolves the issue-count tie. The 34-cycle tape passes the
+same 24 physical checks, with both ABIs and complete path coverage.
+
+The independent 56-word rank-only tape remains a 34-cycle upper bound
+for that larger lease. Its direct joint horizon-33 probe leaves rank→rank
+and anchor→rank unresolved. The 48-word certificate uses its smaller
+placement space.
+
 ## Reproduce
 
 ```sh
@@ -109,6 +171,24 @@ layout. Both solvers use seed zero and one worker. Each physical tape runs
 on four seeded inputs and all eight combinations of path bits on each
 header ABI. The run checks the cursor-anchor words, stored payloads,
 unchanged input prefix, complete outputs, and charged machine cycles.
+
+The reduced timing proof and its physical upper can be reproduced directly.
+
+```sh
+export PYTHONPATH=.:packages/cpsat_lab
+python docs/research/joint-cursor-synthesis/enumerate_timing.py
+python docs/research/joint-cursor-synthesis/enumerate_timing.py \
+  --horizon 32 --budget 0.55 --refine-budget 4 --output /tmp/cursor-proof32
+python docs/research/joint-cursor-synthesis/enumerate_timing.py \
+  --horizon 33 --budget 0.8 --refine-budget 4 --output /tmp/cursor-probe33
+python docs/research/joint-cursor-synthesis/enumerate_timing.py \
+  --horizon 34 --budget 0.8 --output /tmp/cursor-proof34
+python docs/research/joint-cursor-synthesis/timing.py \
+  /tmp/cursor-joint56 --capacity 56 --horizon 33 --budget 6
+```
+
+[timing-receipt.json](timing-receipt.json) records the enumerated proof
+and replay hash. The horizon probes use one worker and seed zero.
 
 The three-field payload, optional fourth field, and permission to change
 both successor consumers limit the results to this reduced program. The

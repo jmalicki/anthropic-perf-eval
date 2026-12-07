@@ -113,6 +113,62 @@ def template_lower_bound(capacity, arm):
 
 
 def solve_layout(capacity, arm, budget):
+    g = geometry(capacity, arm)
+    g.model.minimize(WEIGHT * g.floor + sum(g.costs.values()))
+    solver = cp_model.CpSolver()
+    solver.parameters.num_search_workers = 1
+    solver.parameters.random_seed = 0
+    solver.parameters.max_deterministic_time = budget
+    status = solver.solve(g.model)
+    rc = {
+        "status": solver.status_name(status),
+        "independent_lower_bound": template_lower_bound(capacity, arm),
+        "budget": budget,
+        "deterministic_time": solver.response_proto.deterministic_time,
+        "best_bound": solver.best_objective_bound,
+    }
+    if status not in (cp_model.FEASIBLE, cp_model.OPTIMAL):
+        return rc, None
+    layout = g.layout(solver)
+    rc.update(
+        layout=asdict(layout),
+        floor=solver.value(g.floor),
+        counts={k: solver.value(v) for k, v in g.costs.items()},
+        objective=solver.objective_value,
+    )
+    if rc["independent_lower_bound"] is not None:
+        assert rc["objective"] >= rc["independent_lower_bound"]
+    return rc, layout
+
+
+@dataclass
+class Geometry:
+    capacity: int
+    model: cp_model.CpModel
+    pick: list
+    starts: list
+    pitch: list
+    delta: list
+    occupied: list
+    field_blocks: dict
+    block_members: list
+    floor: cp_model.IntVar
+    costs: dict
+
+    def layout(self, solver):
+        result = Layout(
+            self.capacity,
+            [[solver.value(x) for x in rows] for rows in self.starts],
+            [next(mode for mode, b in transitions.items() if solver.value(b)) for transitions in self.pick],
+            [solver.value(x) for x in self.pitch],
+            [[solver.value(x) for x in pair] for pair in self.delta],
+            [b for b, use in enumerate(self.occupied) if solver.value(use)],
+        )
+        assert_layout(result)
+        return result
+
+
+def geometry(capacity, arm):
     model = cp_model.CpModel()
     pick = [{mode: model.new_bool_var(f"t{d}_{mode}") for mode in MODES} for d in range(2)]
     for transitions in pick:
@@ -130,6 +186,7 @@ def solve_layout(capacity, arm, budget):
     pitch = [model.new_int_var_from_domain(pitch_domain, f"pitch{d}") for d in range(3)]
     delta = [[model.new_int_var(-3 * capacity, 3 * capacity, f"delta{d}_{b}") for b in (0, 1)] for d in range(2)]
     cells, blocks_members = [], [[] for _ in range(capacity // V)]
+    field_blocks = {}
     for d, rows in enumerate(starts):
         anchor = pick[d]["anchor"] if d < 2 else None
         for i, start in enumerate(rows):
@@ -146,6 +203,7 @@ def solve_layout(capacity, arm, budget):
                 cells.append(cell)
                 block = model.new_int_var(missing // V, capacity // V - 1, f"block{d}_{i}_{field}")
                 model.add_division_equality(block, cell, V)
+                field_blocks[d, i, field] = block
                 for b, members in enumerate(blocks_members):
                     here = model.new_bool_var(f"here{d}_{i}_{field}_{b}")
                     model.add(block == b).only_enforce_if(here)
@@ -186,39 +244,7 @@ def solve_layout(capacity, arm, budget):
     floor = model.new_int_var(0, 1000, "issue_floor")
     for engine in ENGINES:
         model.add(costs[engine] <= CAP[engine] * floor)
-    model.minimize(WEIGHT * floor + sum(costs.values()))
-    solver = cp_model.CpSolver()
-    solver.parameters.num_search_workers = 1
-    solver.parameters.random_seed = 0
-    solver.parameters.max_deterministic_time = budget
-    status = solver.solve(model)
-    rc = {
-        "status": solver.status_name(status),
-        "independent_lower_bound": template_lower_bound(capacity, arm),
-        "budget": budget,
-        "deterministic_time": solver.response_proto.deterministic_time,
-        "best_bound": solver.best_objective_bound,
-    }
-    if status not in (cp_model.FEASIBLE, cp_model.OPTIMAL):
-        return rc, None
-    layout = Layout(
-        capacity,
-        [[solver.value(x) for x in rows] for rows in starts],
-        [next(mode for mode, b in transitions.items() if solver.value(b)) for transitions in pick],
-        [solver.value(x) for x in pitch],
-        [[solver.value(x) for x in pair] for pair in delta],
-        [b for b, use in enumerate(occupied) if solver.value(use)],
-    )
-    assert_layout(layout)
-    rc.update(
-        layout=asdict(layout),
-        floor=solver.value(floor),
-        counts={k: solver.value(v) for k, v in costs.items()},
-        objective=solver.objective_value,
-    )
-    if rc["independent_lower_bound"] is not None:
-        assert rc["objective"] >= rc["independent_lower_bound"]
-    return rc, layout
+    return Geometry(capacity, model, pick, starts, pitch, delta, occupied, field_blocks, blocks_members, floor, costs)
 
 
 class Lower:
@@ -226,6 +252,7 @@ class Lower:
         self.scratch = 1
         self.code = []
         self.setup_writes = {}
+        self.field_writes = {}
         self.query_reads = {}
         self.query_starts = []
 
@@ -294,10 +321,11 @@ class Lower:
                 for field in range(3):
                     b, lane = divmod(p + field, V)
                     ref, off = divmod(q, V)
-                    self.op("alu", "+", packs[b] + lane, source_regs[ref] + off, 0)
+                    self.field_writes[level, i, field] = self.op("alu", "+", packs[b] + lane, source_regs[ref] + off, 0)
                     q += 1
                 if level < 2 and layout.modes[level] == "anchor":
                     b, lane = divmod(p + 3, V)
+                    self.field_writes[level, i, 3] = len(self.code)
                     self.add_off(bank, layout.starts[level + 1][2 * i], dest=packs[b] + lane)
         for block, pack in packs.items():
             self.setup_writes[block] = self.op("store", "vstore", self.add_off(bank, block * V), pack)
