@@ -1,0 +1,96 @@
+{
+  "source": "df59e6e9aac1774f6090ca498d85ad36f91141a7f4c95d0c41a9d1c7533bf8f4",
+  "variables": 73295,
+  "original_rows": 364440,
+  "priced_rows": 364441,
+  "startup": {
+    "width": 3,
+    "maximum": 76,
+    "status": "OPTIMAL",
+    "deterministic_time": 0.1438387565165204
+  },
+  "drain": {
+    "width": 2,
+    "maximum": 40,
+    "status": "OPTIMAL",
+    "deterministic_time": 0.0352368381759231
+  },
+  "charged_issues": 40868,
+  "unconditional_work": 52977,
+  "idle": 184,
+  "guard_counts": {
+    "select_choice_": 256,
+    "cse_": 64
+  },
+  "full": {
+    "original": {
+      "status": "FEASIBLE",
+      "deterministic_time": 2.0028669127240004,
+      "incumbent": 932,
+      "bound": 885.0,
+      "identical_witness": true
+    },
+    "floor": {
+      "status": "FEASIBLE",
+      "deterministic_time": 2.00296318699963,
+      "incumbent": 932,
+      "bound": 887.0,
+      "identical_witness": true
+    },
+    "priced": {
+      "status": "FEASIBLE",
+      "deterministic_time": 2.001998890835103,
+      "incumbent": 932,
+      "bound": 887.0,
+      "identical_witness": true
+    }
+  },
+  "fixed": [
+    {
+      "count": 7,
+      "arm": "floor",
+      "status": "UNKNOWN",
+      "deterministic_time": 0.13133170699829558,
+      "incumbent": null,
+      "bound": 0.0,
+      "identical_witness": false
+    },
+    {
+      "count": 7,
+      "arm": "priced",
+      "status": "UNKNOWN",
+      "deterministic_time": 0.13891635999541055,
+      "incumbent": null,
+      "bound": 0.0,
+      "identical_witness": false
+    },
+    {
+      "count": 8,
+      "arm": "floor",
+      "status": "UNKNOWN",
+      "deterministic_time": 0.13113993799829618,
+      "incumbent": null,
+      "bound": 0.0,
+      "identical_witness": false
+    },
+    {
+      "count": 8,
+      "arm": "priced",
+      "status": "INFEASIBLE",
+      "deterministic_time": 0.0,
+      "incumbent": null,
+      "bound": 0.0,
+      "identical_witness": false
+    }
+  ],
+  "conditions": [
+    "select_choice_883",
+    "select_choice_884",
+    "select_choice_885",
+    "select_choice_886",
+    "select_choice_887",
+    "select_choice_888",
+    "select_choice_889",
+    "select_choice_890"
+  ]
+}

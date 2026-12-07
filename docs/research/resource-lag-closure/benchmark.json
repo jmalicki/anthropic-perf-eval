@@ -1,0 +1,115 @@
+{
+  "case_floors": {
+    "123": 99,
+    "124": 21,
+    "126": 7,
+    "128": 1
+  },
+  "deterministic_budget": 3,
+  "linearization_level": 2,
+  "ortools": "9.15.6755",
+  "prices": [
+    [
+      123,
+      0
+    ],
+    [
+      114,
+      2
+    ]
+  ],
+  "results": [
+    {
+      "bound": 116.0,
+      "branches": 1609,
+      "conflicts": 10,
+      "deterministic": 1.0125128471546623,
+      "formulation": "source",
+      "incumbent": 127.0,
+      "model_sha256": "3878ae07748d20ca69a8dec17c391ed4041e2059a693c0eb8671594f81263b0b",
+      "root_only": true,
+      "status": "FEASIBLE"
+    },
+    {
+      "bound": 116.0,
+      "branches": 1609,
+      "conflicts": 10,
+      "deterministic": 0.9583472377682086,
+      "formulation": "lags",
+      "incumbent": 127.0,
+      "model_sha256": "8e07c1de2737f0bd4710c39cde9d0fcb62154ccb8c3cda5941ebaf7d5b6dcecf",
+      "root_only": true,
+      "status": "FEASIBLE"
+    },
+    {
+      "bound": 123.0,
+      "branches": 1609,
+      "conflicts": 10,
+      "deterministic": 0.9003851969285515,
+      "formulation": "price",
+      "incumbent": 127.0,
+      "model_sha256": "b0362098613234b75639049728c521b473195d847d8b2f57d848ba25ef3be97f",
+      "root_only": true,
+      "status": "FEASIBLE"
+    },
+    {
+      "bound": 123.0,
+      "branches": 1609,
+      "conflicts": 10,
+      "deterministic": 0.9278749758686491,
+      "formulation": "lags+price",
+      "incumbent": 127.0,
+      "model_sha256": "24cde345ddc905d514adb1e316216b470ef00bb6a75f1e09f822588ca52c8416",
+      "root_only": true,
+      "status": "FEASIBLE"
+    },
+    {
+      "bound": 116.0,
+      "branches": 7508,
+      "conflicts": 665,
+      "deterministic": 3.0016599984938463,
+      "formulation": "source",
+      "incumbent": 127.0,
+      "model_sha256": "3878ae07748d20ca69a8dec17c391ed4041e2059a693c0eb8671594f81263b0b",
+      "root_only": false,
+      "status": "FEASIBLE"
+    },
+    {
+      "bound": 116.0,
+      "branches": 6083,
+      "conflicts": 666,
+      "deterministic": 3.0008511430298688,
+      "formulation": "lags",
+      "incumbent": 127.0,
+      "model_sha256": "8e07c1de2737f0bd4710c39cde9d0fcb62154ccb8c3cda5941ebaf7d5b6dcecf",
+      "root_only": false,
+      "status": "FEASIBLE"
+    },
+    {
+      "bound": 123.0,
+      "branches": 7580,
+      "conflicts": 665,
+      "deterministic": 3.000582463993816,
+      "formulation": "price",
+      "incumbent": 127.0,
+      "model_sha256": "b0362098613234b75639049728c521b473195d847d8b2f57d848ba25ef3be97f",
+      "root_only": false,
+      "status": "FEASIBLE"
+    },
+    {
+      "bound": 123.0,
+      "branches": 7617,
+      "conflicts": 666,
+      "deterministic": 3.000499878268546,
+      "formulation": "lags+price",
+      "incumbent": 127.0,
+      "model_sha256": "24cde345ddc905d514adb1e316216b470ef00bb6a75f1e09f822588ca52c8416",
+      "root_only": false,
+      "status": "FEASIBLE"
+    }
+  ],
+  "seed": 0,
+  "source_sha256": "1aa1e9182d565dd1fcab712c06bdfb73f177169c1d4c13b29c92fd68923f315c",
+  "unconditional_inner_lags": 23,
+  "workers": 1
+}

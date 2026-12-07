@@ -88,6 +88,8 @@ pub struct CpSatExtra {
     pub ssa_ops_bulk_move: Vec<(usize, Vec<usize>)>,
     /// Proven lower bound on cycles.
     pub lb_cycles: Option<usize>,
+    /// Scope of the CP-SAT bound.
+    pub lb_scope: Option<&'static str>,
     /// Scratch budget the full-kernel CP-SAT model was given (0 = no scratch constraint).
     pub cpsat_scratch_budget: Option<usize>,
     /// Status and timing of the schedule’s native CP-SAT solve, when there was one.
@@ -126,6 +128,7 @@ pub struct PipelineContext {
     pub early_branch_bit_sites: Vec<(u32, u32)>,
     pub shared_route_report: Option<crate::kernel_builder::transform::shared_route::SharedRouteReport>,
     pub route_lane_report: crate::kernel_builder::transform::route_produced_lanes::RouteReport,
+    pub packet_bank_selection: Option<crate::kernel_builder::transform::packet_grandchild_bank::BankSelectionReport>,
     pub pure_cse: Option<crate::kernel_builder::transform::pure_cse::PureCseReport>,
     /// Input of the `tree-access` transform: the emission options of the program and the
     /// record of the alternatives the emitter built next to each choice site. Set by the
@@ -222,6 +225,7 @@ impl PipelineContext {
             early_branch_bit_sites: Vec::new(),
             shared_route_report: None,
             route_lane_report: Default::default(),
+            packet_bank_selection: None,
             pure_cse: None,
             tree_access: None,
             restored_affine_tree: None,
@@ -314,13 +318,19 @@ impl PipelineContext {
         self.config.compiler.cpsat_scratch_budget(self.zero_vreg.is_some())
     }
 
-    /// Scratch budget the greedy schedules against: the configured budget less the greedy
-    /// headroom. With the scratch model `pools` the base is capped at the assignable words
-    /// (`effective_scratch_budget`, which excludes the reserved zero word), since the pool
-    /// condition is checked against exactly those words at address assignment; `words` keeps
-    /// the configured budget so default schedules do not change.
+    /// Scratch budget used by the greedy scheduler and justification, after headroom.
+    ///
+    /// Pool accounting and CP-SAT's policy-only warm start use assignable words,
+    /// as the standalone greedy path does. The latter must see the same pressure
+    /// budget to reproduce the same calendar when its other settings agree.
     pub fn greedy_budget(&self) -> usize {
-        let base = if self.config.compiler.scratch_model.is_pools() {
+        let use_assignable_words = self.config.compiler.scratch_model.is_pools();
+        #[cfg(feature = "cpsat")]
+        let use_assignable_words = use_assignable_words
+            || (self.config.cpsat.is_some()
+                && self.config.compiler.cpsat_greedy_policy_bounds
+                && !self.config.bounds.greedy_use_full_bounds);
+        let base = if use_assignable_words {
             self.config.scratch_budget.min(self.effective_scratch_budget())
         } else {
             self.config.scratch_budget
@@ -548,6 +558,7 @@ impl PipelineContext {
                 .into_iter()
                 .collect(),
             lb_cycles: self.cpsat_extra.as_ref().and_then(|e| e.lb_cycles),
+            lb_scope: self.cpsat_extra.as_ref().and_then(|e| e.lb_scope),
             cpsat_scratch_budget: self.cpsat_extra.as_ref().and_then(|e| e.cpsat_scratch_budget),
             cpsat_solve: self.cpsat_extra.as_ref().and_then(|e| e.solve.clone()),
             scratch_relaxed: self.config.compiler.is_relaxed_scratch(),
@@ -564,6 +575,7 @@ impl PipelineContext {
             early_branch_bit_sites: self.early_branch_bit_sites,
             shared_route_report: self.shared_route_report,
             route_lane_report: self.route_lane_report,
+            packet_bank_selection: self.packet_bank_selection,
             pure_cse: self.pure_cse,
             subprogram: self.subprogram,
         })

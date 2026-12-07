@@ -126,7 +126,7 @@ def signed_precedences(model):
     return base, direct, ordinary, guarded
 
 
-def close_bounds(bounds, ordinary, complements):
+def close_bounds(bounds, ordinary, complements, *, max_updates=None):
     """Extend lower bounds on both x and -x, taking the weaker Boolean arm."""
     n = len(bounds) // 2
     successors = defaultdict(set)
@@ -139,6 +139,7 @@ def close_bounds(bounds, ordinary, complements):
                 successors[source].add(target)
     queued = ordinary.keys() | complements.keys()
     pending = deque(queued)
+    updates = 0
     while pending:
         target = pending.popleft()
         queued.remove(target)
@@ -154,6 +155,9 @@ def close_bounds(bounds, ordinary, complements):
             continue
         opposite = target + n if target < n else target - n
         require(strongest <= -bounds[opposite], f"empty variable hull during closure at index {target % n}")
+        updates += 1
+        if max_updates is not None and updates > max_updates:
+            raise ValueError("date propagation exceeded the update limit")
         bounds[target] = strongest
         for next_target in successors[target] - queued:
             pending.append(next_target)
@@ -161,17 +165,17 @@ def close_bounds(bounds, ordinary, complements):
     return bounds
 
 
-def tighten(model):
+def tighten(model, *, max_updates=None):
     base, direct, ordinary, guarded = signed_precedences(model)
     n = len(model.variables)
     require(all(direct[i] <= -direct[n + i] for i in range(n)), "empty direct variable hull")
-    ordinary_bounds = close_bounds(direct, ordinary, {})
+    ordinary_bounds = close_bounds(direct, ordinary, {}, max_updates=max_updates)
     pairs = {
         target: [(terms, arms[~lit]) for lit, terms in arms.items() if lit >= 0 and ~lit in arms]
         for target, arms in guarded.items()
     }
     pairs = {target: items for target, items in pairs.items() if items}
-    bounds = close_bounds(ordinary_bounds.copy(), ordinary, pairs)
+    bounds = close_bounds(ordinary_bounds.copy(), ordinary, pairs, max_updates=max_updates)
     conditional = defaultdict(dict)
     for target, arms in guarded.items():
         for lit, terms in arms.items():

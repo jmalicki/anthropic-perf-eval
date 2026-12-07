@@ -1,0 +1,51 @@
+{
+  "source": "d4c562eb840537d2235c2cfec3c4b2341be4674b603e9550b5a90b2ee1d80775",
+  "schedule_ssa_sha256": "a712b0b4552944032af669b1dc6d610c5bdcaf438ae01c81a44a3f5d9c59ae1e",
+  "result": "b4009ae5726b7e1060a4020b08978bbd8963be09b5521d0ee04fbb8564406f54",
+  "cycles": [
+    932,
+    929
+  ],
+  "data_only": {
+    "width": 32,
+    "weighted_arithmetic": 52977,
+    "memory_edges": 0,
+    "startup": {
+      "maximum": 1868,
+      "deterministic_time": 0.0011769129999999975
+    },
+    "drain": {
+      "maximum": 1860,
+      "deterministic_time": 0.0003403909999999999
+    },
+    "floor": 885
+  },
+  "postpass": {
+    "width": 32,
+    "weighted_arithmetic": 52977,
+    "memory_edges": 8241,
+    "startup": {
+      "maximum": 1868,
+      "deterministic_time": 0.0017241410000000006
+    },
+    "drain": {
+      "maximum": 1044,
+      "deterministic_time": 0.0035896302999998187
+    },
+    "floor": 899
+  },
+  "symbolic": [
+    {
+      "header": 7,
+      "final_words": 504,
+      "loads": 13065,
+      "stores": 1528
+    },
+    {
+      "header": 8,
+      "final_words": 504,
+      "loads": 13065,
+      "stores": 1528
+    }
+  ]
+}
