@@ -50,17 +50,26 @@ impl Pass for ComputeDependenciesPass {
         let shape =
             compiler.transform_n_nodes.zip(compiler.transform_batch_size).filter(|_| compiler.relax_dead_sink_waw);
         let refine = compiler.transforms.contains(&TransformKind::ObservedVloadLanes);
-        // Late structural choices can introduce readers after this demand analysis.
+        // Reader-changing implementations offered after this pass may observe more
+        // lanes than the inline graph. Future greedy scratch pressure is not
+        // known here, so also keep the edges if rematerialization may run.
         #[cfg(feature = "cpsat")]
         let stable = ctx.config.cpsat.as_ref().is_none_or(|config| {
             let tuning = &config.tuning;
             !(tuning.affine_bit_join
                 || tuning.boolean_select_fma
                 || tuning.carrier_rebias
+                || tuning.cursor_mask_choice
                 || tuning.loaded_address_field_choice
                 || tuning.resident_scalar_const
                 || tuning.supplied_affine_select
-                || tuning.unit_fma_choice)
+                || tuning.unit_fma_choice
+                || ctx.ops.iter().any(|op| op.parallel_mux_choice)
+                || crate::kernel_builder::transform::rematerialize::eligible_mode(
+                    ctx.cpsat_scratch_budget(),
+                    compiler.enable_valu_shift,
+                    tuning.makespan_rows,
+                ))
         });
         #[cfg(not(feature = "cpsat"))]
         let stable = true;

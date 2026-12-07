@@ -1,0 +1,327 @@
+{
+  "source_sha256": "e3051ea5a935a437424aaebf38814e38a689d361c9530e1486bb598c28f4ccc6",
+  "matched_control": {
+    "components": 9734,
+    "checked_word_reads": 145300,
+    "cycles": 887,
+    "peak_live_words": 1388,
+    "synchronous_shifts": 0,
+    "priority": "ordinal-False",
+    "distinct_proposals": 9,
+    "rejected_materializations": 0,
+    "memory_rows": 44662,
+    "memory_audit": [
+      {
+        "overlap_pairs": 58978,
+        "same_tick_pairs": 28
+      },
+      {
+        "overlap_pairs": 58978,
+        "same_tick_pairs": 28
+      }
+    ],
+    "memory_receipt_sha256": "6907fd3738c320a63d8b59732a895deb280a0097351146488c87d363a8b19c6f",
+    "body_sha256": "f0f893ff19b5ad16d01da0c600f719c8efb2dc174ccc222ae39473c37af35cbe",
+    "issues": {
+      "load": 1715,
+      "flow": 860,
+      "valu": 5203,
+      "alu": 10496,
+      "store": 541,
+      "arithmetic_lanes": 52120
+    },
+    "replay": {
+      "7": [
+        {
+          "seed": 0,
+          "cycles": 887
+        },
+        {
+          "seed": 1,
+          "cycles": 887
+        },
+        {
+          "seed": 2,
+          "cycles": 887
+        },
+        {
+          "seed": 7,
+          "cycles": 887
+        },
+        {
+          "seed": 17,
+          "cycles": 887
+        },
+        {
+          "seed": 42,
+          "cycles": 887
+        },
+        {
+          "seed": 123,
+          "cycles": 887
+        },
+        {
+          "seed": 9241,
+          "cycles": 887
+        },
+        {
+          "seed": 2026,
+          "cycles": 887
+        }
+      ],
+      "8": [
+        {
+          "seed": 0,
+          "cycles": 887
+        },
+        {
+          "seed": 1,
+          "cycles": 887
+        },
+        {
+          "seed": 2,
+          "cycles": 887
+        },
+        {
+          "seed": 7,
+          "cycles": 887
+        },
+        {
+          "seed": 17,
+          "cycles": 887
+        },
+        {
+          "seed": 42,
+          "cycles": 887
+        },
+        {
+          "seed": 123,
+          "cycles": 887
+        },
+        {
+          "seed": 9241,
+          "cycles": 887
+        },
+        {
+          "seed": 2026,
+          "cycles": 887
+        }
+      ]
+    }
+  },
+  "arms": {
+    "7": {
+      "edits": {
+        "retuned_constants": [
+          4294965757,
+          4294965758,
+          4294965759,
+          4294965760
+        ],
+        "deleted": {
+          "flow": 32,
+          "valu": 1
+        },
+        "checked_source_constants": 1280
+      },
+      "initial_frame": {
+        "header": 7,
+        "protected_words": 2054,
+        "statically_checked_bundles": 955
+      },
+      "initial_allocation": {
+        "scratch_words": 1514,
+        "checked_reads": 144516
+      },
+      "pooled": {
+        "components": 9652,
+        "checked_word_reads": 144516,
+        "cycles": 894,
+        "peak_live_words": 1349,
+        "synchronous_shifts": 9,
+        "priority": "rank-False-forward-6-backward-1",
+        "distinct_proposals": 56,
+        "rejected_materializations": 0,
+        "memory_rows": 44918,
+        "memory_audit": [
+          {
+            "overlap_pairs": 59234,
+            "same_tick_pairs": 41
+          },
+          {
+            "overlap_pairs": 59234,
+            "same_tick_pairs": 41
+          }
+        ],
+        "memory_receipt_sha256": "3c0ee67e7cdd8d51816795ba8fcd2f644d581670466ca7f944bc75f14b908fca",
+        "body_sha256": "4e2d6601bbdf23874ce1436e1db560d1886b54f429a9af3288d9c6cefcbe6715",
+        "issues": {
+          "valu": 5193,
+          "load": 1715,
+          "flow": 828,
+          "alu": 10568,
+          "store": 541,
+          "arithmetic_lanes": 52112
+        }
+      },
+      "guarded": {
+        "issues": {
+          "valu": 5193,
+          "load": 1715,
+          "flow": 829,
+          "alu": 10569,
+          "store": 541,
+          "arithmetic_lanes": 52113
+        },
+        "replay": [
+          {
+            "seed": 0,
+            "cycles": 894
+          },
+          {
+            "seed": 1,
+            "cycles": 894
+          },
+          {
+            "seed": 2,
+            "cycles": 894
+          },
+          {
+            "seed": 7,
+            "cycles": 894
+          },
+          {
+            "seed": 17,
+            "cycles": 894
+          },
+          {
+            "seed": 42,
+            "cycles": 894
+          },
+          {
+            "seed": 123,
+            "cycles": 894
+          },
+          {
+            "seed": 9241,
+            "cycles": 894
+          },
+          {
+            "seed": 2026,
+            "cycles": 894
+          }
+        ]
+      }
+    },
+    "8": {
+      "edits": {
+        "retuned_constants": [
+          4294965757,
+          4294965758,
+          4294965759,
+          4294965760
+        ],
+        "deleted": {
+          "flow": 32,
+          "valu": 1
+        },
+        "checked_source_constants": 1280
+      },
+      "initial_frame": {
+        "header": 8,
+        "protected_words": 2055,
+        "statically_checked_bundles": 955
+      },
+      "initial_allocation": {
+        "scratch_words": 1514,
+        "checked_reads": 144516
+      },
+      "pooled": {
+        "components": 9652,
+        "checked_word_reads": 144516,
+        "cycles": 894,
+        "peak_live_words": 1349,
+        "synchronous_shifts": 9,
+        "priority": "rank-False-forward-6-backward-1",
+        "distinct_proposals": 56,
+        "rejected_materializations": 0,
+        "memory_rows": 44918,
+        "memory_audit": [
+          {
+            "overlap_pairs": 59234,
+            "same_tick_pairs": 41
+          },
+          {
+            "overlap_pairs": 59234,
+            "same_tick_pairs": 41
+          }
+        ],
+        "memory_receipt_sha256": "be276b5d1a13bdb5f04fc9b62ad51891b28d858c62a288d0b1b27baa99b44de5",
+        "body_sha256": "995b52de166987a69390cd393bae758775204fab9b89771232c110cccee2b215",
+        "issues": {
+          "valu": 5193,
+          "load": 1715,
+          "flow": 828,
+          "alu": 10568,
+          "store": 541,
+          "arithmetic_lanes": 52112
+        }
+      },
+      "guarded": {
+        "issues": {
+          "valu": 5193,
+          "load": 1715,
+          "flow": 830,
+          "alu": 10569,
+          "store": 541,
+          "arithmetic_lanes": 52113
+        },
+        "replay": [
+          {
+            "seed": 0,
+            "cycles": 894
+          },
+          {
+            "seed": 1,
+            "cycles": 894
+          },
+          {
+            "seed": 2,
+            "cycles": 894
+          },
+          {
+            "seed": 7,
+            "cycles": 894
+          },
+          {
+            "seed": 17,
+            "cycles": 894
+          },
+          {
+            "seed": 42,
+            "cycles": 894
+          },
+          {
+            "seed": 123,
+            "cycles": 894
+          },
+          {
+            "seed": 9241,
+            "cycles": 894
+          },
+          {
+            "seed": 2026,
+            "cycles": 894
+          }
+        ]
+      }
+    }
+  },
+  "dispatch": {
+    "shared_prefix": 160,
+    "and_bundle": 1,
+    "predicate_register": 1535
+  },
+  "guarded_sha256": "049acc81cec4303be002d2aebaedcbf0412d231e4187d839287361e319a4880c",
+  "guarded_static_bundles": 1628
+}

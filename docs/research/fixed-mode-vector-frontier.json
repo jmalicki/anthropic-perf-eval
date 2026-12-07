@@ -1,0 +1,44 @@
+{
+  "model_sha256": "2f3b05c8fd6f185166ad382b25abae5cbfe8bdac3bb9e7ee9b4e1981e2450f48",
+  "witness_sha256": "2c7375c3d89164082309a75585abaebc19828ee8eacff0bde7d84f156e7bfea6",
+  "target": 884,
+  "scope": "all Boolean variables fixed to supplied witness",
+  "active_issues": {
+    "cumul_valu": 5284,
+    "cumul_alu": 10501,
+    "cumul_load": 1666,
+    "cumul_store": 116,
+    "cumul_flow": 845
+  },
+  "available_vector_idle": 20,
+  "checks": [
+    {
+      "side": "startup",
+      "width": 4,
+      "maximum_advance": null,
+      "vector_issue_upper": 14,
+      "deterministic_time": 0.014985489915503122
+    },
+    {
+      "side": "drain",
+      "width": 3,
+      "maximum_advance": null,
+      "vector_issue_upper": 8,
+      "deterministic_time": 0.0062533531582638895
+    },
+    {
+      "side": "startup",
+      "width": 4,
+      "maximum_advance": 1,
+      "vector_issue_upper": 12,
+      "deterministic_time": 0.00031147280000000003
+    },
+    {
+      "side": "startup",
+      "width": 4,
+      "maximum_advance": 2,
+      "vector_issue_upper": 14,
+      "deterministic_time": 0.0009210547341808775
+    }
+  ]
+}

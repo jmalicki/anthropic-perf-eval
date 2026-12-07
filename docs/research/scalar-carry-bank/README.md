@@ -35,3 +35,24 @@ uv run python docs/research/scalar-carry-bank/full.py "$STUDY_DIR/base-enabled" 
 uv run python docs/research/scalar-carry-bank/full.py "$STUDY_DIR/four" --four
 uv run python docs/research/scalar-carry-bank/full.py "$STUDY_DIR/four-enabled" --four --force
 ```
+
+The follow-up proves these address ranges from the actual SSA, preserves scratch fields across overlapping packet loads, and measures the full 910/911 comparison. [Full physical bank and lower bounds](full-footprints.md)
+
+## Preference under store demand
+
+The independent fixture also has a mode that writes 96 additional rows to disjoint Values words. Row `r` contains the eight input seed words plus `r` modulo 2³². Four interleaved address and value recurrences supply the rows from the runtime Values pointer. The replay checks all 768 new output words, both original outputs, and the complete remaining memory. Both arms run the same row generator and retain the original covers for the bank and sink.
+
+Both arms use one worker, seed 0, fixed constant LOAD encodings, static makespan rows, and a 16-unit deterministic budget per arm. The scheduler sizes each horizon from its complete greedy hint, uses the default LP and reduced-cost subsolvers, and leaves per-operation ALAP clipping disabled.
+
+| Arm | Optimum | LOAD | STORE | FLOW | ALU | VALU | Peak scratch words | Deterministic units |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Original | 58 | 39 | 109 | 48 | 94 | 105 | 527 | 9.374182 |
+| Forced bank | 74 | 41 | 141 | 27 | 111 | 105 | 441 | 14.850346 |
+| Open pair of graphs | 58 | 39 | 109 | 48 | 94 | 105 | 527 | 24.224528 |
+
+Both native optima were lowered and replayed on both header layouts and three input initializations. The open portfolio selected the original and replayed it again. The bank's 141 stores alone require at least 71 cycles on two store ports, already above the original's physically replayed 58 cycles. The native model additionally prices address and data readiness and closes the bank at 74.
+
+```sh
+./scripts/test.sh rust-shallow -- native_scalar_bank_replays_observed_store_pressure --nocapture
+./scripts/test.sh rust-shallow -- native_scalar_bank_store_pressure_exact_portfolio --ignored --nocapture --test-threads=1
+```

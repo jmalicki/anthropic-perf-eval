@@ -365,13 +365,22 @@ mod tests {
     #[cfg(feature = "cpsat")]
     #[test]
     fn retains_raw_when_late_choices_can_change_lane_readers() {
-        let (program, load, store) = program(0, true, 0);
-        let mut ctx = context(program, true);
-        let mut cp = crate::kernel_builder::pipeline::CpSatPipelineConfig::default();
-        cp.tuning.loaded_address_field_choice = true;
-        ctx.config.cpsat = Some(cp);
-        ctx.run_unplaced_pipeline(false).unwrap();
-        assert!(ctx.ops.iter().find(|op| op.id == load).unwrap().mem_deps.contains(&(store, MemEdgeKind::Raw)));
+        for mode in ["fixed", "loaded-address", "cursor-mask", "parallel-mux", "rematerialize"] {
+            let (mut program, load, store) = program(0, true, 0);
+            if mode == "parallel-mux" {
+                // The proposal bit is consumed by the later scheduler pass.
+                program.ops.iter_mut().find(|op| op.opcode == Opcode::Xor).unwrap().parallel_mux_choice = true;
+            }
+            let mut ctx = context(program, true);
+            let mut cp = crate::kernel_builder::pipeline::CpSatPipelineConfig::default();
+            cp.tuning.loaded_address_field_choice = mode == "loaded-address";
+            cp.tuning.cursor_mask_choice = mode == "cursor-mask";
+            ctx.config.compiler.enable_valu_shift = mode != "rematerialize";
+            ctx.config.cpsat = Some(cp);
+            ctx.run_unplaced_pipeline(false).unwrap();
+            let load = ctx.ops.iter().find(|op| op.id == load).unwrap();
+            assert_eq!(load.mem_deps.contains(&(store, MemEdgeKind::Raw)), mode != "fixed", "{mode}");
+        }
     }
 
     #[test]

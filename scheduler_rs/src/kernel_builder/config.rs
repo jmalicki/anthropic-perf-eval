@@ -425,6 +425,10 @@ pub struct ProblemSpec {
     pub shallow_scratch_groups: Vec<usize>,
     /// Number of the twelve leaf muxes per user lowered to shared-delta FMAs.
     pub shallow_scratch_fma_leaves: usize,
+    /// Low path bits evaluated with a shared multilinear packet polynomial.
+    pub shallow_scratch_polynomial_bits: usize,
+    /// Evaluate leaves from the oldest path bit and finish with the latest bit.
+    pub shallow_scratch_polynomial_early: bool,
     /// Research, off by default: emit affine-packet-address's two inner selects and the
     /// window-flow pointer addend as shared-delta SelectChoices (flow or one multiply_add)
     /// instead of VSELECTs. Changes emission; they return under the alternative-group design.
@@ -500,6 +504,8 @@ impl Default for ProblemSpec {
             packet_family_exclude: Vec::new(),
             shallow_scratch_groups: Vec::new(),
             shallow_scratch_fma_leaves: 0,
+            shallow_scratch_polynomial_bits: 0,
+            shallow_scratch_polynomial_early: true,
             select_choice_forms: false,
             packet_address_reuse_prefix: None,
             packet_address_flow_bias: false,
@@ -515,6 +521,17 @@ impl Default for ProblemSpec {
             select_xor_pushdown: SelectXorPushdown::None,
         }
     }
+}
+
+fn ordinary_signed_product(record: &PacketRecord) -> bool {
+    record.lookup == RecordLookup::Mirrored && record.anchor.is_none()
+        && record.anchor_users.is_none() && record.anchor_banks.is_empty()
+        && record.anchor_bank_count.is_none() && record.shared.is_none() && record.shared_users.is_none()
+        && !record.lease_values && !record.lookbehind
+        && record.tree_lease.is_none() && record.tree_resident.is_none() && !record.tree_resident_restore
+        && !record.continue_pointer && !record.terminal_two_hop
+        && !record.reverse_rows && !record.unit_carry
+        && record.signed_revisit_tree_offset.is_none()
 }
 
 impl ProblemSpec {
@@ -594,7 +611,7 @@ impl ProblemSpec {
 
     pub(super) fn deep_packet_table(&self) -> PacketTable {
         PacketTable { depth: 5, levels: self.packet_levels, offset: 0, aligned: self.align_packets, reverse_rows: false, unit_carry: false,
-            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, tree_resident_restore: false, pad_stride: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false }
+            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, tree_resident_restore: false, pad_stride: None, bilinear: None, signed_product: None, terminal_two_hop: false, two_hop_stored_prefix: false }
     }
 
     pub(super) fn shallow_packet_table(&self) -> PacketTable {
@@ -605,7 +622,7 @@ impl ProblemSpec {
             // Only the trailing, unused vload lanes may read into the shallow table.
             (true, _, _) => self.deep_packet_table().stored_words(),
         };
-        PacketTable { depth: 3, levels: 2, offset, aligned: false, reverse_rows: false, unit_carry: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, tree_resident_restore: false, pad_stride: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false }
+        PacketTable { depth: 3, levels: 2, offset, aligned: false, reverse_rows: false, unit_carry: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, tree_resident_restore: false, pad_stride: None, bilinear: None, signed_product: None, terminal_two_hop: false, two_hop_stored_prefix: false }
     }
 
     pub(super) fn packet_table(&self, record: &PacketRecord) -> PacketTable {
@@ -688,7 +705,8 @@ impl ProblemSpec {
             && table.region == crate::types::MemRegion::Indices
             && table.shared.is_none()
             && table.anchor.is_none()
-            && table.bilinear.is_none()
+            // The retained setup lanes use dense physical row indexing.
+            && !table.is_scattered()
             && table.tree_lease.is_none()
             && !table.terminal_two_hop
             && !(record && self.family_active()))
@@ -1199,6 +1217,12 @@ impl ProblemSpec {
         if let Some(g) = self.shallow_scratch_groups.iter().find(|&&g| !self.in_family(g)) {
             return Err(format!("shallow_scratch_groups names group {g}, which packet_family_exclude removes from the family"));
         }
+        if !matches!(self.shallow_scratch_polynomial_bits, 0 | 2 | 3)
+            || (self.shallow_scratch_polynomial_bits != 0
+                && (self.shallow_scratch_groups.is_empty() || self.shallow_scratch_fma_leaves != 0))
+        {
+            return Err("terminal scratch polynomial needs two or three path bits, selected groups, and no leaf override".into());
+        }
         if !self.shallow_scratch_groups.is_empty() {
             let last_visit = self.rounds.saturating_sub(1) / self.tree_height();
             let last_packet = last_visit * self.tree_height() + 3;
@@ -1426,7 +1450,7 @@ impl ProblemSpec {
     }
 
     /// A bilinear record table (`PacketRecord::bilinear`, chain part C): placed around its
-    /// grandparent table, so it needs that table (same region, linear, no lease), every user of
+    /// grandparent table, so it needs that table (same region, no split lease), every user of
     /// it to read that table too, records that fit the region without overlapping each other
     /// or the grandparent's, and stored blocks that touch no other table's words.
     fn check_bilinear_record(&self, record: &PacketRecord, table: PacketTable, capacity: usize) -> Result<(), String> {
@@ -1443,18 +1467,46 @@ impl ProblemSpec {
             || record.lookup != RecordLookup::Mirrored || record.anchor_users.is_some()
             || source.shared.is_some() || source.lookbehind || source.tree_lease.is_some()
             || source.tree_resident.is_some() || source.bilinear.is_some() || source.lease_values != record.lease_values
+            || record.signed_product.is_some()
             || source.anchor.is_some_and(|anchor| anchor.target_depth == record.depth)
         {
             return fail("needs plain mirrored records here and two levels up, in the same region, with no anchor into it");
         }
-        if placement.source_offset != source_table.offset || placement.source_stride != source_table.stride() {
-            return fail("source_offset and source_stride must name the record table two levels up");
+        if placement.source_offset != source_table.offset || placement.source_stride != source_table.stride()
+            || placement.source_signed_product != source_table.signed_product
+        {
+            return fail("source geometry must name the record table two levels up");
         }
         if (0..self.n_groups()).any(|g| record.uses_group(g) && !source.uses_group(g)) {
             return fail("every user must also read the table two levels up (its address is the base)");
         }
-        let starts = table.bilinear_starts().unwrap();
-        if starts.iter().any(|&s| s < 0) || table.read_end() > capacity {
+        self.check_scattered_record(record, table, capacity)
+    }
+
+    fn check_signed_product_record(&self, record: &PacketRecord, table: PacketTable, capacity: usize) -> Result<(), String> {
+        let placement = record.signed_product.unwrap();
+        let child = self.packet_records.iter().find(|r| r.depth == record.depth + 2);
+        let incoming_anchor = self.packet_records.iter().any(|r| r.anchor.is_some_and(|a| a.target_depth == record.depth));
+        if !ordinary_signed_product(record) || self.family_active() || incoming_anchor
+            || self.deep_pointer_mode != DeepPointerMode::Off
+            || self.encoded_gather_depth.is_some() || self.packet_address_reuse_prefix.is_some()
+            || placement.pitch == 0 || placement.pitch > capacity || !placement.pitch.is_multiple_of(VLEN)
+            || child.is_none_or(|r| !ordinary_signed_product(r)
+                || r.bilinear.is_none_or(|p| p.source_signed_product != Some(placement)))
+        {
+            return Err(format!("signed-product parent at depth {} needs a plain relative child and disjoint index storage", record.depth));
+        }
+        self.check_scattered_record(record, table, capacity)
+    }
+
+    fn check_scattered_record(&self, record: &PacketRecord, table: PacketTable, capacity: usize) -> Result<(), String> {
+        let name = if record.bilinear.is_some() { "bilinear" } else { "signed-product" };
+        let fail = |why: &str| Err(format!("{name} packet record at depth {}: {why}", record.depth));
+        if !(3..=VLEN).contains(&table.stride()) || (1usize << record.depth) > capacity / table.stride() {
+            return fail("record words do not fit the vector read width or storage capacity");
+        }
+        let starts = table.scattered_starts().unwrap();
+        if starts.iter().any(|&s| s < 0 || s.checked_add(VLEN as i64).is_none_or(|end| end as usize > capacity)) {
             return fail("records leave the region");
         }
         let mut ours = std::collections::BTreeSet::new();
@@ -1469,12 +1521,23 @@ impl ProblemSpec {
         // includes index storage, even when it also extends into the values array.
         let mut others = std::collections::BTreeSet::new();
         for other in self.packet_records.iter().filter(|r| r.depth != record.depth) {
+            if other.depth < 3 || other.depth >= self.forest_height
+                || other.stride.is_some_and(|stride| !(3..=VLEN).contains(&stride))
+            {
+                return fail("invalid depth or stride of a neighboring table");
+            }
             let t = self.packet_table(other);
             if !t.shares_storage_with(table) {
                 continue;
             }
-            match t.bilinear_starts() {
-                Some(s) => others.extend(s.iter().flat_map(|&a| (0..t.stride()).map(move |f| a as usize + f))),
+            match t.scattered_starts() {
+                Some(s) => {
+                    let other_capacity = self.batch_size.saturating_mul(if other.lease_values { 2 } else { 1 });
+                    if s.iter().any(|&start| start < 0 || start.checked_add(VLEN as i64).is_none_or(|end| end as usize > other_capacity)) {
+                        return fail("a neighboring table leaves the region");
+                    }
+                    others.extend(s.iter().flat_map(|&a| (0..t.stride()).map(move |f| a as usize + f)));
+                }
                 None => others.extend(t.offset..t.offset + t.input_words()),
             }
         }
@@ -1538,7 +1601,7 @@ impl ProblemSpec {
                 || r.users.is_some() || r.anchor_users.is_some() || r.shared_users.is_some()
                 || r.lookbehind || r.anchor.is_some() || r.shared.is_some()
                 || r.tree_lease.is_some() || r.tree_resident.is_some() || r.stride.is_some()
-                || r.bilinear.is_some() || !r.anchor_banks.is_empty() || r.anchor_bank_count.is_some()
+                || r.bilinear.is_some() || r.signed_product.is_some() || !r.anchor_banks.is_empty() || r.anchor_bank_count.is_some()
                 || r.continue_pointer || r.continue_pointer_flow || r.digit_flow
         }) {
             return fail("three child-first D3/D5/D7 records sharing the full input slab");
@@ -1617,6 +1680,9 @@ impl ProblemSpec {
             self.check_terminal_two_hop()?;
         }
         if self.family_active() {
+            if self.packet_records.iter().any(|record| record.signed_product.is_some()) {
+                return Err("signed-product records require standalone index storage".into());
+            }
             self.check_records_beside_family()?;
         }
         if let Some(record) = self.packet_records.iter().find(|record| record.signed_revisit_tree_offset.is_some()) {
@@ -1632,7 +1698,7 @@ impl ProblemSpec {
                 && [3, 5, 7].into_iter().all(|depth| self.packet_records.iter().any(|r| r.depth == depth))
                 && self.packet_records.iter().all(|r| {
                     r.lookup == RecordLookup::Mirrored && r.users.is_none() && r.anchor.is_none()
-                        && r.shared.is_none() && r.bilinear.is_none() && r.tree_lease.is_none()
+                        && r.shared.is_none() && r.bilinear.is_none() && r.signed_product.is_none() && r.tree_lease.is_none()
                         && r.tree_resident.is_none() && !r.lookbehind && !r.continue_pointer
                         && r.anchor_banks.is_empty() && !r.terminal_two_hop
                         && (r.depth == 3 || r.signed_revisit_tree_offset.is_none())
@@ -1685,7 +1751,7 @@ impl ProblemSpec {
             if record.reverse_rows
                 && (record.shared.is_some()
                     || record.anchor.is_some()
-                    || record.bilinear.is_some()
+                    || table.is_scattered()
                     || record.tree_lease.is_some()
                     || record.tree_resident_restore
                     || record.continue_pointer
@@ -1704,6 +1770,9 @@ impl ProblemSpec {
             }
             if record.bilinear.is_some() {
                 self.check_bilinear_record(record, table, capacity)?;
+            }
+            if record.signed_product.is_some() {
+                self.check_signed_product_record(record, table, capacity)?;
             }
             if let Some(count) = record.anchor_bank_count {
                 let single = record.anchor.is_some_and(|a| a.width() == 1);
@@ -1753,7 +1822,7 @@ impl ProblemSpec {
                         record.depth));
                 }
             }
-            if record.tree_resident.is_none() && record.bilinear.is_none()
+            if record.tree_resident.is_none() && !table.is_scattered()
                 && ((table.offset < table.read_prefix() && !record.tree_lease.is_some_and(|lease| lease.tree_first))
                     || table.read_end() > capacity)
             {
@@ -1771,7 +1840,7 @@ impl ProblemSpec {
                     let values_start = self.batch_size;
                     let values_end = values_start.saturating_add(width);
                     let overlaps = |lo, hi| lo < values_end && values_start < hi;
-                    let collision = if let Some(starts) = table.bilinear_starts() {
+                    let collision = if let Some(starts) = table.scattered_starts() {
                         // Each record reads a full vector. The encoded band starts and ends
                         // on block boundaries, so its overlap with the aligned record
                         // stores is also covered by these reads.
@@ -1841,7 +1910,7 @@ impl ProblemSpec {
                     .tree_word_span()
                     .zip(other_table.tree_word_span())
                     .is_some_and(|((a, b), (c, d))| a < d && c < b);
-                let linear = record.bilinear.is_none() && other.bilinear.is_none()
+                let linear = !table.is_scattered() && !other_table.is_scattered()
                     && !record.terminal_two_hop && !other.terminal_two_hop;
                 if other.depth.abs_diff(record.depth) < depth_span
                     || (table.shares_storage_with(other_table) && linear
@@ -2164,10 +2233,10 @@ pub struct CompilerConfig {
     /// each lane at its own cycle (default: false, the greedy that feeds CP-SAT makes no
     /// split shifts).
     pub cpsat_split_shift_hint: bool,
-    /// When CP-SAT follows: the greedy that feeds it uses its bounds only for the pressure
-    /// policy, as the greedy-only pipeline does (`GreedyBoundsUsage::PolicyOnly`), so the warm
-    /// start is the greedy-only schedule (default: false, `Full`: ASAP deferral, clamping and
-    /// capacity deferral, a different and usually longer schedule).
+    /// When CP-SAT follows: use bounds only for pressure policy and budget that policy
+    /// against assignable scratch words, as the greedy-only pipeline does. Matching
+    /// encoding options can then carry over the standalone calendar. The default
+    /// (`Full`) uses ASAP deferral, clamping and capacity deferral.
     pub cpsat_greedy_policy_bounds: bool,
     /// When the greedy shifts a vector op to the scalar ALU (default: `WhenFull`).
     pub greedy_shift_policy: GreedyShiftPolicyKind,
@@ -2208,7 +2277,7 @@ pub struct CompilerConfig {
     /// Maximum eligible two-bit path sites by producer round.
     pub two_bit_path_prefix: Option<Vec<usize>>,
     /// Address form per three-bit packet address site (transform/address_forms.rs): 'a' (emitted
-    /// cover), 'b' or 'c'. Keyed by the site's (round, group), or (legacy) by the address op's
+    /// cover), 'b', 'c', 'd', or 'e' (rank-fed carry). Keyed by (round, group), or by the address op's
     /// destination VReg id. Empty = untouched.
     pub address_forms:
         std::collections::BTreeMap<crate::kernel_builder::transform::address_forms::AddressFormKey, char>,
@@ -2315,6 +2384,10 @@ pub enum TransformKind {
     LoadedAddressField,
     /// Offer a Boolean select's existing direct FMA arm when both columns have a constant displacement.
     CollectedFieldSelectDelta,
+    /// Offer the direct FMA when the arms of two parallel muxes have a common displacement.
+    ParallelMuxDelta,
+    /// Force that FMA and retire its unused upper mux.
+    ParallelMuxFma,
     /// Force the proved direct FMA and remove dead column assembly producers.
     CollectedFieldSelectFma,
     /// Share one in-bounds vector read among adjacent scalar loads.
@@ -2332,6 +2405,8 @@ pub enum TransformKind {
     MemoryBankSelect,
     /// Materialize one legal vector select regardless of cost, for experiments.
     MemoryBankSelectForceOne,
+    /// Stage a packed scalar select row in two restored Tree packets.
+    SnapshotTable,
     /// Route one eligible select's producer lanes into a scratch vector group.
     RouteLanesScratchOne,
     /// Route one eligible select's producer lanes through a restored output slice.
@@ -2372,7 +2447,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 40] = [
+    pub const ALL: [TransformKind; 43] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2389,10 +2464,13 @@ impl TransformKind {
         TransformKind::MemoryForward,
         TransformKind::LoadedAddressField,
         TransformKind::CollectedFieldSelectDelta,
+        TransformKind::ParallelMuxDelta,
+        TransformKind::ParallelMuxFma,
         TransformKind::CollectedFieldSelectFma,
         TransformKind::CoalesceLoads,
         TransformKind::MemoryBankSelect,
         TransformKind::MemoryBankSelectForceOne,
+        TransformKind::SnapshotTable,
         TransformKind::RouteLanesScratchOne,
         TransformKind::RouteLanesBankOne,
         TransformKind::FusedLoadWindow,
@@ -2448,11 +2526,14 @@ impl TransformKind {
             TransformKind::TreeAccess => "tree-access",
             TransformKind::MemoryForward => "memory-forward",
             TransformKind::LoadedAddressField => "loaded-address-field",
+            TransformKind::ParallelMuxDelta => "parallel-mux-delta",
+            TransformKind::ParallelMuxFma => "parallel-mux-fma",
             TransformKind::CollectedFieldSelectDelta => "collected-field-select-delta",
             TransformKind::CollectedFieldSelectFma => "collected-field-select-fma",
             TransformKind::CoalesceLoads => "coalesce-loads",
             TransformKind::MemoryBankSelect => "memory-bank-select",
             TransformKind::MemoryBankSelectForceOne => "memory-bank-select-force-one",
+            TransformKind::SnapshotTable => "snapshot-table",
             TransformKind::RouteLanesScratchOne => "route-lanes-scratch-one",
             TransformKind::RouteLanesBankOne => "route-lanes-bank-one",
             TransformKind::FusedLoadWindow => "fused-load-window",
@@ -2772,7 +2853,7 @@ impl KernelConfig {
         // PackXor is scratch-only when no child-arm bank is requested.
         let changes_memory = !self.compiler.child_arm_banks.is_empty()
             || self.compiler.transforms.iter().any(|kind| !matches!(kind,
-                TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::ObservedVloadLanes | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
+                TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::ObservedVloadLanes | TransformKind::ParallelMuxDelta | TransformKind::ParallelMuxFma | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
                     | TransformKind::PackXor | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank
                     | TransformKind::HeaderRead | TransformKind::HeaderLoadForward | TransformKind::PointerIncrements
                     | TransformKind::HashTailFold | TransformKind::VectorConstants | TransformKind::EarlySelectBit));
@@ -2792,7 +2873,7 @@ impl KernelConfig {
         }
 
         if let Some(sites) = &self.compiler.route_lane_sites {
-            let terminal = self.compiler.transforms.iter().rfind(|&&kind| !matches!(kind, TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::ObservedVloadLanes));
+            let terminal = self.compiler.transforms.iter().rfind(|&&kind| !matches!(kind, TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::ObservedVloadLanes | TransformKind::ParallelMuxDelta | TransformKind::ParallelMuxFma));
             if self.compiler.route_lane_site.is_some() || terminal != Some(&TransformKind::RouteLanesScratchOne) {
                 return Err("route_lane_sites requires terminal route-lanes-scratch-one without route_lane_site".into());
             }

@@ -23,6 +23,10 @@ address bounds. The first named scalar supplier and every later tag must
 agree with the source word. Vector menus with extra encodings retain
 conservative ordering. Programs with structural choices that can introduce
 new readers after the dependency pass also keep conservative ordering.
+This includes offered parallel-mux and cursor-mask alternatives, and
+scheduling modes that can offer rematerialization under scratch pressure.
+A CP-SAT configuration without a late reader-changing choice can still
+refine an independently proved dead lane.
 
 The normal memory contract checks and complete declared footprints are kept.
 Independent address bounds must also establish each participating full

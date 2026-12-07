@@ -52,6 +52,7 @@ pub mod fused_load_window;
 pub mod hash_merge;
 pub mod interp;
 pub mod memory_bank_select;
+pub(crate) mod snapshot_table;
 pub(crate) mod loaded_address_field;
 pub(crate) mod collected_field_select;
 pub(crate) mod dead_vstore_padding;
@@ -67,6 +68,8 @@ pub(crate) mod carrier_rebias;
 pub(crate) mod supplied_affine_select;
 #[cfg(feature = "cpsat")]
 pub(crate) mod unit_fma;
+#[cfg(feature = "cpsat")]
+pub(crate) mod constant_materialization;
 pub(crate) mod pure_cse;
 #[cfg(feature = "cpsat")]
 pub(crate) mod resident_scalar_const;
@@ -84,6 +87,7 @@ pub mod rule;
 pub(crate) mod route_produced_lanes;
 #[cfg(test)]
 mod restored_table;
+pub mod joint_table;
 pub mod select_bits;
 pub mod surgery;
 pub mod temporary_memory;
@@ -131,6 +135,7 @@ pub use values_only::{apply_values_only, IndexStoreSite, ValuesOnlyRule};
 
 mod address_bounds;
 mod constant_proofs;
+mod cursor_mask;
 pub mod shared_route;
 
 #[cfg(test)]

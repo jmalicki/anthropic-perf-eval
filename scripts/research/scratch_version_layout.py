@@ -3,6 +3,7 @@
 from collections import defaultdict
 from dataclasses import dataclass, replace
 
+from problem import VLEN
 from scripts.research.frozen_region import straight_line_slot_effects
 from scripts.research.scratch_reuse_distance import trace
 
@@ -24,9 +25,14 @@ class Component:
 
 
 class ScratchLayout:
-    """Contiguous operands tie their reaching word versions to one translation."""
+    """Contiguous operands tie their reaching word versions to one translation.
 
-    def __init__(self, tape, size):
+    A validated scalar forwarding maps a removed broadcast to its only observed
+    scratch word. Its exclusive source version now joins the remaining operand
+    lanes at that word. Terminal words pin their reaching versions in place.
+    """
+
+    def __init__(self, tape, size, *, scalar_forwarding=None, terminal_words=()):
         self.tape = tape
         self.parents = []
         self.words = []
@@ -34,12 +40,24 @@ class ScratchLayout:
         self.last_read = []
         self.slots = []
         self.initial_reads = set()
+        scalar_forwarding = scalar_forwarding or {}
 
         active = [self._new(word, 0) for word in range(size)]
         for tick, bundle in enumerate(tape):
             pending = {}
             for engine, slots in bundle.items():
-                for slot in slots:
+                for index, slot in enumerate(slots):
+                    ref = tick, engine, index
+                    if ref in scalar_forwarding:
+                        destination = scalar_forwarding[ref]
+                        if engine != "valu" or slot[0] != "vbroadcast" or not slot[1] <= destination < slot[1] + VLEN:
+                            raise ValueError("expected one forwarded broadcast word")
+                        if destination in pending:
+                            raise ValueError(f"simultaneous scratch writers at {tick}")
+                        source = active[slot[2]]
+                        self.words[source] = destination
+                        pending[destination] = source
+                        continue
                     writes, reads = straight_line_slot_effects(engine, slot)
                     operands = []
                     for ordinal, ((field, adjust), (base, width)) in enumerate(
@@ -67,6 +85,14 @@ class ScratchLayout:
             for word, version in pending.items():
                 active[word] = version
 
+        if any(not 0 <= word < size for word in terminal_words):
+            raise ValueError("scratch live-out outside logical extent")
+        live_outs = [(word, active[word]) for word in terminal_words]
+        for _, version in live_outs:
+            self.last_read[version] = 2 * len(tape)
+            if version < size:
+                self.initial_reads.add(version)
+
         by_component = defaultdict(list)
         for version in range(len(self.parents)):
             if version >= size or version in self.initial_reads:
@@ -84,6 +110,12 @@ class ScratchLayout:
                 spans[offset] |= span
                 self.offsets[version] = offset
             self.components[root] = Component(base, max(spans) + 1, dict(spans))
+
+        self.fixed_components = {}
+        for word, version in live_outs:
+            root, base = self.root(version), word - self.offsets[version]
+            if self.fixed_components.setdefault(root, base) != base:
+                raise ValueError("inconsistent scratch live-out pins")
 
     def _new(self, word, tick):
         version = len(self.parents)
@@ -155,7 +187,7 @@ def _remove(occupied, component, base):
         occupied[base + offset] &= ~span
 
 
-def _repack_one(component, components, assignment, occupied):
+def _repack_one(component, components, assignment, occupied, fixed):
     """Find a placement that relocates just one previously placed component."""
     owners = [[] for _ in occupied]
     for root, base in assignment.items():
@@ -168,6 +200,8 @@ def _repack_one(component, components, assignment, occupied):
         if len(blockers) != 1:
             continue
         blocker = next(iter(blockers))
+        if blocker in fixed:
+            continue
         previous, old_base = components[blocker], assignment[blocker]
         _remove(occupied, previous, old_base)
         _place(occupied, component, base)
@@ -196,7 +230,15 @@ def allocate(layout, scratch_size, *, reuse_gap=0, repack_one=False):
             for root, component in components.items()
         }
     occupied = [0] * scratch_size
-    assignment = {}
+    fixed = getattr(layout, "fixed_components", {})
+    assignment = dict(fixed)
+    for root, base in fixed.items():
+        comp = components[root]
+        if not 0 <= base <= scratch_size - comp.width or any(
+            occupied[base + offset] & span for offset, span in comp.spans.items()
+        ):
+            raise ValueError("overlapping or out-of-range pinned scratch component")
+        _place(occupied, comp, base)
 
     def priority(item):
         root, component = item
@@ -206,11 +248,13 @@ def allocate(layout, scratch_size, *, reuse_gap=0, repack_one=False):
         return -volume, -component.width, start, root
 
     for root, component in sorted(components.items(), key=priority):
+        if root in fixed:
+            continue
         base = _first_fit(component, occupied)
         if base is not None:
             _place(occupied, component, base)
         elif repack_one:
-            base = _repack_one(component, components, assignment, occupied)
+            base = _repack_one(component, components, assignment, occupied, fixed)
         if base is None:
             raise ValueError(f"no physical scratch placement for component at {component.origin}")
         assignment[root] = base

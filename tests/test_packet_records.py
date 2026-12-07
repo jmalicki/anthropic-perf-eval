@@ -135,6 +135,31 @@ def test_native_lookup_rejects_missing_anchor():
         build_tick_tock_kernel_ssa(**kwargs)
 
 
+@pytest.mark.parametrize("share_staging_address", [False, True])
+def test_packet_anchor_can_address_its_target_setup_store(share_staging_address, tmp_path):
+    options = _options(3, 136)
+    first, target = dict(plans(3))["anchored/anchor"]
+    first["anchor"]["share_staging_address"] = share_staging_address
+    target["lookbehind"] = True
+    output = tmp_path / "schedule.json"
+    kwargs = args_to_build_kwargs(**options, packet_records=[first, target], output_json=str(output))
+    instructions, stats = build_tick_tock_kernel_ssa(**kwargs)
+    assert not stats["budget_exceeded"]
+    _replay(instructions, options)
+
+    graph = json.loads(output.read_text())
+    stores = [op for op in graph["ssa_ops"] if op["opcode"] == "vstore"]
+    lanes = graph["vector_group_lanes"]
+    setup_payload_words = {
+        word
+        for op in stores
+        if op["source_info"]["phase"] == "load_data"
+        for word in lanes.get(str(op["srcs"][1]["VReg"]["id"]), ())
+    }
+    shared = {op["srcs"][0]["VReg"]["id"] for op in stores} & setup_payload_words
+    assert len(shared) == (4 if share_staging_address else 0)
+
+
 def test_record_lease_covers_batch_256_and_restores_output():
     plan_path = Path(__file__).resolve().parents[1] / "docs/studies/stage1-shared-setup-address-897-plan.json"
     plan = json.loads(plan_path.read_text())
@@ -441,7 +466,8 @@ def test_joint_digit_feeds_four_level_tree_pointer(displacement, tmp_path):
 
 
 @pytest.mark.parametrize("reverse_rows", [False, True])
-def test_terminal_scratch_uses_the_selected_standalone_record(reverse_rows, tmp_path):
+@pytest.mark.parametrize(("polynomial_bits", "oldest_first"), [(0, True), (2, True), (3, True), (2, False), (3, False)])
+def test_terminal_scratch_uses_the_selected_standalone_record(tmp_path, polynomial_bits, oldest_first, reverse_rows):
     options = {
         "forest_height": 4,
         "batch_size": 32,
@@ -456,7 +482,11 @@ def test_terminal_scratch_uses_the_selected_standalone_record(reverse_rows, tmp_
     path = tmp_path / "schedule.json"
     kwargs = args_to_build_kwargs(**options, output_json=str(path), use_git_sha=False)
     instructions, _ = build_tick_tock_kernel_ssa(
-        **(kwargs | {"verbose": False}), _shallow_scratch_groups=[0], _shallow_scratch_fma_leaves=2
+        **(kwargs | {"verbose": False}),
+        _shallow_scratch_groups=[0],
+        _shallow_scratch_fma_leaves=0 if polynomial_bits else 2,
+        _shallow_scratch_polynomial_bits=polynomial_bits,
+        _shallow_scratch_polynomial_early=oldest_first,
     )
     ops = json.loads(path.read_text())["ssa_ops"]
     visits = [
