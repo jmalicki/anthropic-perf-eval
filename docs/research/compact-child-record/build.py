@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "r5-rank-carry"))
 from measure import options_for
 
 
-def build(out, direct, post_transform=(), verbose=False):
+def compact_inputs(direct):
     plans = Path("docs/studies")
     plan = json.loads((plans / "stage1-graded-888-plan.json").read_bytes())
     compact = json.loads((plans / "stage1-graded-883-plan.json").read_bytes())["build_options"]
@@ -47,9 +47,10 @@ def build(out, direct, post_transform=(), verbose=False):
         ]
         options["transform"].append("route-lanes-scratch-one")
         options["route_lane_sites"] = [0]
-    options["transform"].extend(post_transform)
-    if verbose:
-        options["verbose"] = True
+    return plan, options
+
+
+def emit(out, plan, options, direct):
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     ssa, kernel = out / "ssa.json", out / "kernel.json"
@@ -83,6 +84,14 @@ def build(out, direct, post_transform=(), verbose=False):
         "kernel_sha256": sha256(kernel.read_bytes()).hexdigest(),
     }
     (out / "receipt.json").write_text(json.dumps(result, indent=2) + "\n")
+
+
+def build(out, direct, post_transform=(), verbose=False):
+    plan, options = compact_inputs(direct)
+    options["transform"].extend(post_transform)
+    if verbose:
+        options["verbose"] = True
+    emit(out, plan, options, direct)
 
 
 if __name__ == "__main__":

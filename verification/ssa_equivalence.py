@@ -593,6 +593,10 @@ class NormTerms(Terms):
             return self.xor([a, b])
         if op == "==":
             return self.eqz(self.linear(0, [(a, 1), (b, MASK)]))
+        if op == "|" and (ca == MASK - 1 or cb == MASK - 1):
+            # All upper bits are set. Keep the low input bit visible to affine address proofs.
+            low = self._binop("&", b if ca == MASK - 1 else a, self.const(1))
+            return self.linear(-2, [(low, 1)])
         if op == "&" and (ca == 1 or cb == 1):
             lazy = self._late_hash_for_early_bit(b if ca == 1 else a)
             if lazy is not None:
