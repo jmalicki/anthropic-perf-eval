@@ -66,3 +66,5 @@ PYTHONPATH=. python docs/research/compact-four-cursors/recolor.py ../bank8/kerne
 ```
 
 The driver writes all three improving physical tapes and a receipt with instruction digests, engine counts and replay results. Its 1,044-cycle output reproduced the independently generated tape byte for byte.
+
+[Temporary bank placement and full-cohort arithmetic floor](bank-placement.md) compares one through eight backing banks and prices the transformed 32-group SSA before scratch allocation.
