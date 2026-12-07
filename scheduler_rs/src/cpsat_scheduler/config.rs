@@ -404,6 +404,10 @@ pub struct CpsatTuning {
     pub probing_level: i32,
     /// Extra makespan lower-bound rows (default: none). See [`MakespanRows`].
     pub makespan_rows: MakespanRows,
+    /// Add pooled exact issue work. Zero pools only ALU and VALU.
+    /// A positive price also adds a row with the weighted FLOW work.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pooled_issue_flow_weight: Option<i64>,
     /// Add redundant guarded pairwise precedence rows for optimized select latency.
     pub select_precedence_pairs: bool,
     /// Discover an unconditional makespan floor from optional unit FLOW pairs.
@@ -598,6 +602,7 @@ impl Default for CpsatTuning {
             linearization_level: 2,
             probing_level: 2,
             makespan_rows: MakespanRows::None,
+            pooled_issue_flow_weight: None,
             select_precedence_pairs: false,
             flow_pair_bound: false,
             guarded_flow_service: false,
@@ -660,6 +665,9 @@ impl CpsatTuning {
     /// # Returns
     /// `Err` naming the offending field when a value cannot be passed to the solver.
     pub fn validate(&self) -> Result<(), String> {
+        if self.pooled_issue_flow_weight.is_some_and(|w| w < 0) {
+            return Err("pooled_issue_flow_weight must be nonnegative".into());
+        }
         if let Some(target) = self.issue_hint_target {
             if matches!(target, IssueHintTarget::Explicit(n) if n < 0) || self.objective != CpsatObjective::Makespan {
                 return Err("issue_hint_target requires a nonnegative target and the makespan objective".into());

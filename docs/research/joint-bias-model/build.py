@@ -16,6 +16,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("arm", choices=("shallow", "expanded"))
 parser.add_argument("out", type=Path)
 parser.add_argument("--replay", type=Path)
+parser.add_argument("--pool-flow-weight", type=int)
 parser.add_argument("--makespan-rows", choices=("floor", "engine_load"), default="floor")
 args = parser.parse_args()
 args.out = args.out.resolve()
@@ -33,6 +34,7 @@ options = plan["build_options"] | dict(
     cpsat_greedy_alap_slack="none",
     cpsat_symmetry_rows="none",
     cpsat_makespan_rows=args.makespan_rows,
+    cpsat_pooled_issue_flow_weight=args.pool_flow_weight,
     cpsat_objective="makespan",
     cpsat_deterministic_time=4,
     cpsat_time_limit=480,
@@ -60,6 +62,7 @@ for bundle in instrs:
         ports[engine] += len(slots)
 receipt = dict(
     mode=args.arm,
+    pooled_issue_flow_weight=args.pool_flow_weight,
     model_sha256=hashlib.sha256((args.out / "model.pb").read_bytes()).hexdigest(),
     tape_sha256=hashlib.sha256(json.dumps(instrs, separators=(",", ":")).encode()).hexdigest(),
     cycles=stats["cycles"],

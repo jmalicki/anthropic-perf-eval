@@ -592,7 +592,7 @@ pub fn schedule_ssa_cpsat(
         hint_select_choice_vselect_by_default,
         ref tuning,
     } = config;
-    if tuning.issue_hint_target.is_some() {
+    if tuning.issue_hint_target.is_some() || tuning.pooled_issue_flow_weight.is_some() {
         // Public Rust callers can construct the tuning without the JSON binding's validation.
         tuning.validate()?;
     }
@@ -670,6 +670,10 @@ pub fn schedule_ssa_cpsat(
         }
         None => ops,
     };
+    let pooled_flow_weight = tuning.pooled_issue_flow_weight;
+    if pooled_flow_weight.is_some() && (window.is_some() || initial_live.is_some() || live_out_vregs.is_some()) {
+        return Err("pooled issue work requires a whole-kernel solve".into());
+    }
     let exact_engine_load = tuning.makespan_rows == MakespanRows::EngineLoad;
     if alt_exp.is_some() && !exact_engine_load && !matches!(tuning.makespan_rows, MakespanRows::None | MakespanRows::Floor) {
         return Err("alternative groups: use --cpsat-makespan-rows floor or engine_load".to_string());
@@ -2374,8 +2378,13 @@ pub fn schedule_ssa_cpsat(
 
     // Collect the unit issue intervals before appending exterior reservations.
     let mut engine_loads = Vec::new();
-    let track_load = |group: Option<OptionalConstraintGroup>| {
-        exact_engine_load && group.is_none_or(|group| !disable_optional_constraint_groups.contains(&group))
+    let track_load = |engine, group: Option<OptionalConstraintGroup>| {
+        let pooled = match engine {
+            Engine::Alu | Engine::Valu => pooled_flow_weight.is_some(),
+            Engine::Flow => pooled_flow_weight.is_some_and(|weight| weight > 0),
+            _ => false,
+        };
+        (exact_engine_load || pooled) && group.is_none_or(|group| !disable_optional_constraint_groups.contains(&group))
     };
 
     // One constant interval per occupied segment. Adding its exact demand is equivalent to
@@ -2453,7 +2462,7 @@ pub fn schedule_ssa_cpsat(
             }
         }
 
-        if track_load(Some(OptionalConstraintGroup::CapacityValu)) {
+        if track_load(Engine::Valu, Some(OptionalConstraintGroup::CapacityValu)) {
             // For each counted shared SUB, activity implies at least one guarded precedence
             // to an FMA cycle. Require this even if CSE groups were supplied by the caller.
             let contained_subs = cse_groups.into_iter().flatten().zip(&cse_shared_sub_valu_intervals)
@@ -2526,7 +2535,7 @@ pub fn schedule_ssa_cpsat(
             }
         }
 
-        if track_load(Some(OptionalConstraintGroup::CapacityAlu)) {
+        if track_load(Engine::Alu, Some(OptionalConstraintGroup::CapacityAlu)) {
             engine_loads.push(EngineLoad::collect(&model, Engine::Alu, alu_cap, alu_intervals.iter().copied()));
         }
         add_reservations(&mut model, Engine::Alu, &mut alu_intervals, &mut alu_demands);
@@ -2574,7 +2583,7 @@ pub fn schedule_ssa_cpsat(
             load_demands.extend(std::iter::repeat_n(1, splat.loads.len()));
         }
 
-        if track_load(Some(OptionalConstraintGroup::CapacityLoad)) {
+        if track_load(Engine::Load, Some(OptionalConstraintGroup::CapacityLoad)) {
             engine_loads.push(EngineLoad::collect(&model, Engine::Load, load_cap, load_intervals.iter().copied()));
         }
         add_reservations(&mut model, Engine::Load, &mut load_intervals, &mut load_demands);
@@ -2603,7 +2612,7 @@ pub fn schedule_ssa_cpsat(
         let mut intervals: Vec<IntervalVar> =
             store_ops.iter().map(|&idx| alt_interval(&mut model, idx)).collect();
         let mut demands: Vec<i64> = vec![1; intervals.len()];
-        if track_load(None) {
+        if track_load(Engine::Store, None) {
             engine_loads.push(EngineLoad::collect(&model, Engine::Store, store_cap, intervals.iter().copied()));
         }
         add_reservations(&mut model, Engine::Store, &mut intervals, &mut demands);
@@ -2702,7 +2711,7 @@ pub fn schedule_ssa_cpsat(
             );
         }
 
-        if track_load(Some(OptionalConstraintGroup::CapacityFlow)) {
+        if track_load(Engine::Flow, Some(OptionalConstraintGroup::CapacityFlow)) {
             engine_loads.push(EngineLoad::collect(&model, Engine::Flow, flow_cap, flow_intervals.iter().copied()));
         }
         add_reservations(&mut model, Engine::Flow, &mut flow_intervals, &mut flow_demands);
@@ -4614,6 +4623,15 @@ pub fn schedule_ssa_cpsat(
     let add_capacity_alu = enable_valu_shift
         && !disable_optional_constraint_groups.contains(&OptionalConstraintGroup::CapacityAlu)
         && (alu_count > 0 || shiftable_count > 0);
+
+    if let Some(flow_weight) = pooled_flow_weight {
+        let arithmetic = [(Engine::Alu, 1), (Engine::Valu, VLEN as i64)];
+        EngineLoad::add_pooled_row(&engine_loads, &arithmetic, &mut model, makespan, "pooled_issue_alu_valu")?;
+        if flow_weight > 0 {
+            let weights = [arithmetic[0], arithmetic[1], (Engine::Flow, flow_weight)];
+            EngineLoad::add_pooled_row(&engine_loads, &weights, &mut model, makespan, "pooled_issue_alu_valu_flow")?;
+        }
+    }
 
     // Direct capacity constraints link makespan to the encoding choices.
     let total_shifted_ops = if exact_engine_load {
