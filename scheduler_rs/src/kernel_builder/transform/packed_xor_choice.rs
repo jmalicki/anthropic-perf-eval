@@ -86,7 +86,7 @@ fn find(graph: &SsaGraph, index: usize, clobbers: &HashSet<VReg>) -> Option<Site
 pub(crate) fn offer(
     ctx: &mut PipelineContext,
     ordinal: usize,
-    cse: &[CseGroup],
+    cse: &mut Vec<CseGroup>,
     mode: SelectChoiceMode,
 ) -> Result<(), String> {
     if !ctx.alt_groups.is_empty() || mode == SelectChoiceMode::ForceFma {
@@ -112,7 +112,7 @@ pub(crate) fn offer(
         .filter_map(|i| find(&graph, i, &clobbers))
         .nth(ordinal)
         .ok_or("missing eligible packed XOR select")?;
-    if cse.iter().any(|g| g.consumer_indices.contains(&site.index)) {
+    if cse.iter().any(|g| g.consumer_indices.len() > 1 && g.consumer_indices.contains(&site.index)) {
         return Err("packed XOR select shares a subtraction group".into());
     }
     let original = &ctx.ops[site.index];
@@ -186,6 +186,7 @@ pub(crate) fn offer(
     let inline = &mut ctx.ops[site.index];
     inline.opcode = Opcode::Vselect;
     inline.sub_temp_vreg = None;
+    cse.retain(|g| g.consumer_indices != [site.index]);
     ctx.vreg_count = next;
     ctx.alt_groups.push(AltGroup {
         inline_ops: vec![select_id],

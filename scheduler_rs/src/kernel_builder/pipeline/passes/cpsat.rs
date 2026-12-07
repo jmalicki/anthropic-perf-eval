@@ -103,7 +103,7 @@ impl Pass for CpSatSchedulePass {
         }
         if let Some(ordinal) = cpsat_config.tuning.packed_xor_choice {
             if ctx.subprogram.is_none() {
-                crate::kernel_builder::transform::packed_xor_choice::offer(ctx, ordinal, &cse_groups, cpsat_config.select_choice_mode)?;
+                crate::kernel_builder::transform::packed_xor_choice::offer(ctx, ordinal, &mut cse_groups, cpsat_config.select_choice_mode)?;
                 ctx.transform_sites.push(("packed-xor-choice".into(), 1));
             }
         }
