@@ -3649,7 +3649,7 @@ pub fn schedule_ssa_cpsat(
                         let end_hint = end_hint.max(start_hint + 1);
                         model.add_hint(g_end, i64::from(end_hint));
                         model.add_hint(g_size, i64::from(end_hint - start_hint));
-                        pool_group_hints.push((start_hint, end_hint, width, splat.is_some(), group_mode.is_some()));
+                        pool_group_hints.push((start_hint, end_hint, width, splat.is_some()));
                     } else {
                         // The min/max still see all upstream hints, even when
                         // the optional scratch interval does not participate.
@@ -4039,8 +4039,8 @@ pub fn schedule_ssa_cpsat(
                 let splat_group_active = |value: &VReg| pool_group_of_lane.get(value)
                     .and_then(|group| splat_group_modes.get(group))
                     .is_some_and(|&(_, selected, _)| selected);
-                for &(start, end, width, is_splat, is_conditional) in &pool_group_hints {
-                    if is_splat || is_conditional {
+                for &(start, end, width, is_splat) in &pool_group_hints {
+                    if is_splat || !conditional_groups.is_empty() {
                         events.push((at_write(start), width as i64));
                         events.push((after_read(end), -(width as i64)));
                     }
@@ -4163,7 +4163,7 @@ pub fn schedule_ssa_cpsat(
                             }
                         }
                     }
-                    for &(s, e, width, is_splat, _) in &pool_group_hints {
+                    for &(s, e, width, is_splat) in &pool_group_hints {
                         push(at_write(s), after_read(e), !is_splat, width as i64);
                     }
                     if let Some(fma_ids) = select_choice_hints {
