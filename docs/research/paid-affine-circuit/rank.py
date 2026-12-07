@@ -153,7 +153,7 @@ def schedule(old, new, releases, output, arm, budget):
         starts = {v: model.new_int_var(0, end_limit - 1, f"{branch}_{v}") for v in jobs}
         live_end = {
             v: model.new_int_var(1, end_limit, f"{branch}_{v}_last")
-            for v in set(jobs) | (set(releases) & set(x for j in jobs.values() for x in j.inputs))
+            for v in sorted(set(jobs) | (releases.keys() & {x for j in jobs.values() for x in j.inputs}), key=repr)
         }
 
         for v, task in jobs.items():

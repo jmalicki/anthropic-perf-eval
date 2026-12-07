@@ -138,9 +138,13 @@ cohort with arbitrary independent 32-bit inputs.
 
 | Group 0 arm | Worst consumer delay / bound | VALU | FLOW | LOAD | Scratch words | Deterministic time |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Original | 0 / 0 | 8 | 7 | 0 | 104 | .003285 |
-| Forced normalized prefix | 1 / 1 | 22 | 5 | 3 | 34 | 1.445193 |
-| Open | 0 / 0 | 8 | 7 | 0 | 104 | .205738 |
+| Original | 0 / 0 | 8 | 7 | 0 | 104 | .003225 |
+| Forced normalized prefix | 1 / 1 | 22 | 5 | 3 | 34 | .850075 |
+| Open | 0 / 0 | 8 | 7 | 0 | 104 | .047287 |
+
+All three rows prove the full lexicographic objective, including
+scratch extent after delay and weighted arithmetic. The receipts
+reproduce byte-for-byte under Python hash seeds 17 and 57.
 
 The reduced model keeps the actual external read dates and bit
 availability. Original uniform suppliers stay paid outside this

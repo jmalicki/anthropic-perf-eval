@@ -53,7 +53,7 @@
   ],
   "rows": {
     "forced": {
-      "deterministic_time": 1.4451934015663175,
+      "deterministic_time": 0.8500748533001954,
       "issues": {
         "flow": 5,
         "load": 3,
@@ -62,11 +62,11 @@
       "objective": 1176034.0,
       "objective_bound": 1176034.0,
       "ready": {
-        "2248": 41,
+        "2248": 40,
         "6848": 78,
         "13313": 125,
         "16961": 142,
-        "20516": 160
+        "20516": 159
       },
       "scratch_extent": 34,
       "selected": "normalized",
@@ -75,7 +75,7 @@
       "worst_consumer_delay": 1
     },
     "open": {
-      "deterministic_time": 0.20573760135954355,
+      "deterministic_time": 0.04728712235533749,
       "issues": {
         "flow": 7,
         "valu": 8
@@ -96,7 +96,7 @@
       "worst_consumer_delay": 0
     },
     "original": {
-      "deterministic_time": 0.0032846622999999154,
+      "deterministic_time": 0.0032250476999999217,
       "issues": {
         "flow": 7,
         "valu": 8
