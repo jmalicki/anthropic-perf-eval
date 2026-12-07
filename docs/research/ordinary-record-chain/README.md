@@ -127,7 +127,7 @@ At horizon 200 the root domains have no saturated resource interval, leaving 39,
 | Boolean issue thresholds | UNKNOWN | 2.00181 | 0 |
 | Hall domains with a single guarded split | UNKNOWN | 2.00195 | 111,810 |
 
-The Boolean model uses one literal for each date threshold inside a proved issue window. Each precedence becomes a family of literal implications. Each resource charges the unique transition for every issue. This represents the same fixed schedules, and its 116,175 rows spend the measured H200 budget before any branch. The Hall model retains all resources and edges with 25,728 rows. The guarded split allows branching but still yields neither a witness nor refutation. [Proof transcript](hall-layout-certificate.jsonl)
+The Boolean model uses one literal for each date threshold inside a proved issue window. Each precedence becomes a family of literal implications. Each resource charges the unique transition for every issue. This represents the same fixed schedules, and its 116,175 rows spend the measured H200 budget before any branch. The Hall model retains all resources and edges with 25,728 rows. The guarded split allows branching but still yields neither a witness nor refutation. One follow-up on this exact H200 model at 12 requested deterministic units remained UNKNOWN after 12.000014 units, 458,552 branches and 116,216 conflicts. It did not produce a tape. The certified interval remains 200–201 cycles. [Proof transcript](hall-layout-certificate.jsonl)
 
 ## Charged physical work
 
@@ -244,6 +244,8 @@ PYTHONPATH=packages/cpsat_lab:. python docs/research/ordinary-record-chain/verif
   short-chain.kernel.json docs/research/ordinary-record-chain/hall-layout-certificate.jsonl
 PYTHONPATH=packages/cpsat_lab:. python docs/research/ordinary-record-chain/check_encodings.py
 ```
+
+To reproduce the extended run, invoke the same Hall command with horizon 200 only, `--split --budget 12`, and a fresh output directory. Keep one worker and seed zero from the driver and set `PYTHONHASHSEED=17`.
 
 The census takes the native kernel and corresponding native SSA at the
 same clocks. When physical retiming changes clocks, omit

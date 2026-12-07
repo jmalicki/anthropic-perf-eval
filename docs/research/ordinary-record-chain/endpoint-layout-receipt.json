@@ -69,6 +69,26 @@
       200
     ],
     "common_floor": 200,
+    "extended_horizon_200": {
+      "fixed_model_source": "f561b7482bc80cf5180558084aa94098bbd4bf5f",
+      "matches_two_unit_preprocessing": true,
+      "ortools": "9.15.6755",
+      "pythonhashseed": 17,
+      "requested_deterministic_time": 12,
+      "result": {
+        "branches": 458552,
+        "conflicts": 116216,
+        "dates": 39626,
+        "deterministic_time": 12.000013840852926,
+        "guarded_date_rows": 149,
+        "horizon": 200,
+        "rows": 25728,
+        "status": "UNKNOWN",
+        "variables": 3187
+      },
+      "seed": 0,
+      "workers": 1
+    },
     "hall_transcript": "hall-layout-certificate.jsonl",
     "independent_hall_replay": [
       {
