@@ -2220,10 +2220,10 @@ pub struct CompilerConfig {
     /// each lane at its own cycle (default: false, the greedy that feeds CP-SAT makes no
     /// split shifts).
     pub cpsat_split_shift_hint: bool,
-    /// When CP-SAT follows: the greedy that feeds it uses its bounds only for the pressure
-    /// policy, as the greedy-only pipeline does (`GreedyBoundsUsage::PolicyOnly`), so the warm
-    /// start is the greedy-only schedule (default: false, `Full`: ASAP deferral, clamping and
-    /// capacity deferral, a different and usually longer schedule).
+    /// When CP-SAT follows: use bounds only for pressure policy and budget that policy
+    /// against assignable scratch words, as the greedy-only pipeline does. Matching
+    /// encoding options can then carry over the standalone calendar. The default
+    /// (`Full`) uses ASAP deferral, clamping and capacity deferral.
     pub cpsat_greedy_policy_bounds: bool,
     /// When the greedy shifts a vector op to the scalar ALU (default: `WhenFull`).
     pub greedy_shift_policy: GreedyShiftPolicyKind,
