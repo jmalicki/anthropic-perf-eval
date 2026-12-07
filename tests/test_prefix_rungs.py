@@ -224,3 +224,16 @@ assert [(attempt['status'], attempt['hinted'], attempt['deterministic_time']) fo
 ]
 """
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_retired_capture_registers_protect_future_capture_sources(monkeypatch):
+    monkeypatch.setattr(ps.frozen, "SCRATCH_SIZE", 48)
+    thinned = [
+        {"load": [["const", 24, 1], ["const", 32, 2]]},
+        {"load": [["const", 40, 3]]},
+    ]
+    live_outs = {i: ((10 if i < 8 else 20, "alu", 0), ("s", 32 if i < 8 else 40)) for i in range(16)}
+    restore, groups, free = ps.retired_capture_registers(thinned, [4, 5], live_outs, 2, ps.touched_words(thinned))
+    assert restore == 8
+    assert groups == {0: 24, 1: 32}
+    assert set(next(free) for _ in range(3)).isdisjoint({0, 24, 32, 40})

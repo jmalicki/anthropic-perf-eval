@@ -1,0 +1,270 @@
+{
+  "ortools": "9.15.6755",
+  "per_arm_budget": 8,
+  "workers": 1,
+  "absolute_and_relative_gap_limits": 0,
+  "mip_compute_true_objective_bound": true,
+  "runs": [
+    {
+      "case": "native",
+      "seed": 0,
+      "source_sha256": "31bcaec9d6c5e9a5aa1aa1503ed7e790d4160528a0addb99c9af8d5781bb1608",
+      "original_hint": 134,
+      "optional_lag_rows": 20,
+      "search_model_sha256": "fa2668544588eb807ce9f72d890d75ecb3af8a61d3be084af0f93cd8544f3d36",
+      "certificate": {
+        "engine": "cumul_load",
+        "release": 51,
+        "finish_lag": 13,
+        "count": 32,
+        "capacity": 2,
+        "floor": 79
+      },
+      "joint": {
+        "model_sha256": "b853588da17d06e6ba62f57eba12ad77d683cac7913158e336295ec46d9526a4",
+        "status": "FEASIBLE",
+        "budget": 8,
+        "consumed": 8.000331540360293,
+        "incumbent": 80.0,
+        "bound": 79.0,
+        "incumbent_events": [
+          134.0,
+          82.0,
+          81.0,
+          80.0
+        ],
+        "bound_events": [
+          79.0
+        ],
+        "branches": 113806,
+        "conflicts": 4511,
+        "lp_iterations": 30411
+      },
+      "staged": {
+        "search": {
+          "model_sha256": "fa2668544588eb807ce9f72d890d75ecb3af8a61d3be084af0f93cd8544f3d36",
+          "status": "FEASIBLE",
+          "budget": 8,
+          "consumed": 3.0782292837863303,
+          "incumbent": 79.0,
+          "bound": 67.0,
+          "incumbent_events": [
+            134.0,
+            80.0,
+            79.0
+          ],
+          "bound_events": [
+            67.0
+          ],
+          "branches": 42267,
+          "conflicts": 697,
+          "lp_iterations": 14474
+        },
+        "verification": {
+          "model_sha256": "d53b3b46a6b5f71ff3919cdfa88e8f4c893fccc3778c8a94dc8f77204461b160",
+          "status": "OPTIMAL",
+          "budget": 4.92177071621367,
+          "consumed": 0.01435428800000793,
+          "incumbent": 79.0,
+          "bound": 79.0,
+          "incumbent_events": [
+            79.0
+          ],
+          "bound_events": [
+            79.0
+          ],
+          "branches": 0,
+          "conflicts": 0,
+          "lp_iterations": 0
+        },
+        "total_consumed": 3.092583571786338,
+        "replayed_incumbent": 79.0,
+        "best_certified_bound": 79,
+        "proved_optimum": true
+      }
+    },
+    {
+      "case": "native",
+      "seed": 1,
+      "source_sha256": "31bcaec9d6c5e9a5aa1aa1503ed7e790d4160528a0addb99c9af8d5781bb1608",
+      "original_hint": 134,
+      "optional_lag_rows": 20,
+      "search_model_sha256": "fa2668544588eb807ce9f72d890d75ecb3af8a61d3be084af0f93cd8544f3d36",
+      "certificate": {
+        "engine": "cumul_load",
+        "release": 51,
+        "finish_lag": 13,
+        "count": 32,
+        "capacity": 2,
+        "floor": 79
+      },
+      "joint": {
+        "model_sha256": "b853588da17d06e6ba62f57eba12ad77d683cac7913158e336295ec46d9526a4",
+        "status": "FEASIBLE",
+        "budget": 8,
+        "consumed": 8.00015350839981,
+        "incumbent": 134.0,
+        "bound": 79.0,
+        "incumbent_events": [
+          134.0
+        ],
+        "bound_events": [
+          79.0
+        ],
+        "branches": 100583,
+        "conflicts": 2743,
+        "lp_iterations": 30333
+      },
+      "staged": {
+        "search": {
+          "model_sha256": "fa2668544588eb807ce9f72d890d75ecb3af8a61d3be084af0f93cd8544f3d36",
+          "status": "FEASIBLE",
+          "budget": 8,
+          "consumed": 8.000086609678245,
+          "incumbent": 134.0,
+          "bound": 67.0,
+          "incumbent_events": [
+            134.0
+          ],
+          "bound_events": [
+            67.0
+          ],
+          "branches": 106755,
+          "conflicts": 2846,
+          "lp_iterations": 36361
+        },
+        "verification": null,
+        "total_consumed": 8.000086609678245,
+        "replayed_incumbent": 134.0,
+        "best_certified_bound": 79,
+        "proved_optimum": false
+      }
+    },
+    {
+      "case": "sorted",
+      "seed": 0,
+      "source_sha256": "9abff32046208256baa6e3c4394142bc2e0e5746b2ee6a7ed84c0495b31457a5",
+      "original_hint": 63,
+      "optional_lag_rows": 28,
+      "search_model_sha256": "8c73b8b0fea8c0dbf6c7ba22d9fac590c6c3d38f54ef0a97b9633669f03a0d7e",
+      "certificate": {
+        "engine": "cumul_store",
+        "release": 51,
+        "finish_lag": 1,
+        "count": 2,
+        "capacity": 2,
+        "floor": 52
+      },
+      "joint": {
+        "model_sha256": "d99457661c60ddd3ee431c709af307830b5a389f72ee2f4ec4d7eb7e83d5d492",
+        "status": "OPTIMAL",
+        "budget": 8,
+        "consumed": 0.019887743764578393,
+        "incumbent": 53.0,
+        "bound": 53.0,
+        "incumbent_events": [
+          63.0,
+          62.0,
+          54.0,
+          53.0
+        ],
+        "bound_events": [
+          52.0
+        ],
+        "branches": 2640,
+        "conflicts": 45,
+        "lp_iterations": 56
+      },
+      "staged": {
+        "search": {
+          "model_sha256": "8c73b8b0fea8c0dbf6c7ba22d9fac590c6c3d38f54ef0a97b9633669f03a0d7e",
+          "status": "OPTIMAL",
+          "budget": 8,
+          "consumed": 0.019887743764578393,
+          "incumbent": 53.0,
+          "bound": 53.0,
+          "incumbent_events": [
+            63.0,
+            62.0,
+            54.0,
+            53.0
+          ],
+          "bound_events": [
+            52.0
+          ],
+          "branches": 2640,
+          "conflicts": 45,
+          "lp_iterations": 56
+        },
+        "verification": null,
+        "total_consumed": 0.019887743764578393,
+        "replayed_incumbent": 53.0,
+        "best_certified_bound": 53.0,
+        "proved_optimum": true
+      }
+    },
+    {
+      "case": "sorted",
+      "seed": 1,
+      "source_sha256": "9abff32046208256baa6e3c4394142bc2e0e5746b2ee6a7ed84c0495b31457a5",
+      "original_hint": 63,
+      "optional_lag_rows": 28,
+      "search_model_sha256": "8c73b8b0fea8c0dbf6c7ba22d9fac590c6c3d38f54ef0a97b9633669f03a0d7e",
+      "certificate": {
+        "engine": "cumul_store",
+        "release": 51,
+        "finish_lag": 1,
+        "count": 2,
+        "capacity": 2,
+        "floor": 52
+      },
+      "joint": {
+        "model_sha256": "d99457661c60ddd3ee431c709af307830b5a389f72ee2f4ec4d7eb7e83d5d492",
+        "status": "OPTIMAL",
+        "budget": 8,
+        "consumed": 0.018488428669564905,
+        "incumbent": 53.0,
+        "bound": 53.0,
+        "incumbent_events": [
+          63.0,
+          62.0,
+          54.0,
+          53.0
+        ],
+        "bound_events": [
+          52.0
+        ],
+        "branches": 2559,
+        "conflicts": 28,
+        "lp_iterations": 55
+      },
+      "staged": {
+        "search": {
+          "model_sha256": "8c73b8b0fea8c0dbf6c7ba22d9fac590c6c3d38f54ef0a97b9633669f03a0d7e",
+          "status": "OPTIMAL",
+          "budget": 8,
+          "consumed": 0.018488428669564905,
+          "incumbent": 53.0,
+          "bound": 53.0,
+          "incumbent_events": [
+            63.0,
+            62.0,
+            54.0,
+            53.0
+          ],
+          "bound_events": [
+            52.0
+          ],
+          "branches": 2559,
+          "conflicts": 28,
+          "lp_iterations": 55
+        },
+        "verification": null,
+        "total_consumed": 0.018488428669564905,
+        "replayed_incumbent": 53.0,
+        "best_certified_bound": 53.0,
+        "proved_optimum": true
+      }
+    }
+  ]
+}

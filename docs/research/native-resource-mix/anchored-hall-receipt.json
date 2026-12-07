@@ -1,0 +1,789 @@
+{
+  "joint_endpoint_screen": [
+    {
+      "closure_failure": null,
+      "engines": {
+        "cumul_alu": {
+          "capacity_slack": 6,
+          "contained": 6,
+          "issues": 10471,
+          "overloaded_windows": 0,
+          "tightest_window": [
+            878,
+            879
+          ],
+          "witness_sha256": "93048b68ca6c00a1399753ae4fa60da9df5e21e2ec463fd00b4a5548218cfcd0"
+        },
+        "cumul_flow": {
+          "capacity_slack": 0,
+          "contained": 1,
+          "issues": 861,
+          "overloaded_windows": 0,
+          "tightest_window": [
+            0,
+            1
+          ],
+          "witness_sha256": "91829ee25466eb23a0286a79e6e1f0f83232c670906e8749d1b51b5872905264"
+        },
+        "cumul_load": {
+          "capacity_slack": 0,
+          "contained": 2,
+          "issues": 1655,
+          "overloaded_windows": 0,
+          "tightest_window": [
+            0,
+            1
+          ],
+          "witness_sha256": "863f999327a8061118a360df5a6ba52609189d9a855d23a5319d021f6dd5b227"
+        },
+        "cumul_store": {
+          "capacity_slack": 0,
+          "contained": 2,
+          "issues": 95,
+          "overloaded_windows": 0,
+          "tightest_window": [
+            879,
+            880
+          ],
+          "witness_sha256": "5f0ed84900c5b23d1918bb3d0ac14c196a9f80e78a3c6afa80e247f243ac4a44"
+        },
+        "cumul_valu": {
+          "capacity_slack": -4,
+          "contained": 5242,
+          "issues": 5273,
+          "overloaded_windows": 8,
+          "tightest_window": [
+            4,
+            877
+          ]
+        }
+      },
+      "last_store_clocks": [
+        "c12025",
+        "c12026"
+      ],
+      "makespan_hint": 883,
+      "makespan_target": 882,
+      "prefix": 3,
+      "regions": {
+        "middle": {
+          "cumul_alu": 10465,
+          "cumul_flow": 858,
+          "cumul_load": 1649,
+          "cumul_store": 88,
+          "cumul_valu": 5253
+        },
+        "prefix": {
+          "cumul_flow": 3,
+          "cumul_load": 6,
+          "cumul_valu": 6
+        },
+        "suffix": {
+          "cumul_alu": 6,
+          "cumul_store": 7,
+          "cumul_valu": 14
+        }
+      },
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "suffix": 4
+    },
+    {
+      "closure_failure": null,
+      "engines": {
+        "cumul_alu": {
+          "capacity_slack": 0,
+          "contained": 12,
+          "issues": 10471,
+          "overloaded_windows": 0,
+          "tightest_window": [
+            874,
+            875
+          ],
+          "witness_sha256": "7de0856ad75d344f396c6cf8d0272e53b09387f6a4dcb433593d527526dcd03b"
+        },
+        "cumul_flow": {
+          "capacity_slack": 0,
+          "contained": 1,
+          "issues": 861,
+          "overloaded_windows": 0,
+          "tightest_window": [
+            0,
+            1
+          ],
+          "witness_sha256": "139eb4b140204bb3708d4911f679b7c6880b0f65735b10f6224f6db80b45c538"
+        },
+        "cumul_load": {
+          "capacity_slack": 0,
+          "contained": 2,
+          "issues": 1655,
+          "overloaded_windows": 0,
+          "tightest_window": [
+            0,
+            1
+          ],
+          "witness_sha256": "a565f32e354e9ebe900a6c2707bf02e72292b25bbc229c4b66d36225caa9e563"
+        },
+        "cumul_store": {
+          "capacity_slack": 0,
+          "contained": 2,
+          "issues": 95,
+          "overloaded_windows": 0,
+          "tightest_window": [
+            879,
+            880
+          ],
+          "witness_sha256": "7db79167ce1bb4cc1818bb8d2282423b39712f8765346a4dbd1ca9ba487bcfc3"
+        },
+        "cumul_valu": {
+          "capacity_slack": -4,
+          "contained": 5224,
+          "issues": 5273,
+          "overloaded_windows": 16,
+          "tightest_window": [
+            4,
+            874
+          ]
+        }
+      },
+      "last_store_clocks": [
+        "c12025",
+        "c12026"
+      ],
+      "makespan_hint": 883,
+      "makespan_target": 882,
+      "prefix": 3,
+      "regions": {
+        "middle": {
+          "cumul_alu": 10417,
+          "cumul_flow": 858,
+          "cumul_load": 1649,
+          "cumul_store": 86,
+          "cumul_valu": 5229
+        },
+        "prefix": {
+          "cumul_flow": 3,
+          "cumul_load": 6,
+          "cumul_valu": 6
+        },
+        "suffix": {
+          "cumul_alu": 54,
+          "cumul_store": 9,
+          "cumul_valu": 38
+        }
+      },
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "suffix": 8
+    },
+    {
+      "closure_failure": null,
+      "engines": {
+        "cumul_alu": {
+          "capacity_slack": 0,
+          "contained": 12,
+          "issues": 10471,
+          "overloaded_windows": 0,
+          "tightest_window": [
+            866,
+            867
+          ],
+          "witness_sha256": "784798f199ca5c47e85033b8c45c1d5dfa92b0700e9a334e53db80c8ccc83fa8"
+        },
+        "cumul_flow": {
+          "capacity_slack": 0,
+          "contained": 1,
+          "issues": 861,
+          "overloaded_windows": 0,
+          "tightest_window": [
+            0,
+            1
+          ],
+          "witness_sha256": "27cd7c577ab6223a7ae46965e98a82f266a27edad20f690ca22fce09839a1bed"
+        },
+        "cumul_load": {
+          "capacity_slack": 0,
+          "contained": 2,
+          "issues": 1655,
+          "overloaded_windows": 0,
+          "tightest_window": [
+            0,
+            1
+          ],
+          "witness_sha256": "90dd47b48492c916e20b06839b3e78926ddff1a1963ccba35c78e3368e648283"
+        },
+        "cumul_store": {
+          "capacity_slack": 0,
+          "contained": 2,
+          "issues": 95,
+          "overloaded_windows": 0,
+          "tightest_window": [
+            879,
+            880
+          ],
+          "witness_sha256": "62b2cb56e8a4361ff548ce56ea42f5c7e0179a4b7b5c173868dc7e29db3b8725"
+        },
+        "cumul_valu": {
+          "capacity_slack": -4,
+          "contained": 5170,
+          "issues": 5273,
+          "overloaded_windows": 32,
+          "tightest_window": [
+            4,
+            865
+          ]
+        }
+      },
+      "last_store_clocks": [
+        "c12025",
+        "c12026"
+      ],
+      "makespan_hint": 883,
+      "makespan_target": 882,
+      "prefix": 3,
+      "regions": {
+        "middle": {
+          "cumul_alu": 10321,
+          "cumul_flow": 852,
+          "cumul_load": 1649,
+          "cumul_store": 84,
+          "cumul_valu": 5181
+        },
+        "prefix": {
+          "cumul_flow": 3,
+          "cumul_load": 6,
+          "cumul_valu": 6
+        },
+        "suffix": {
+          "cumul_alu": 150,
+          "cumul_flow": 6,
+          "cumul_store": 11,
+          "cumul_valu": 86
+        }
+      },
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "suffix": 16
+    },
+    {
+      "closure_failure": null,
+      "engines": {
+        "cumul_alu": {
+          "capacity_slack": 0,
+          "contained": 12,
+          "issues": 10471,
+          "overloaded_windows": 0,
+          "tightest_window": [
+            850,
+            851
+          ],
+          "witness_sha256": "ca5e29b8090a5e4bd55044484dacb89ab75231d4354dbfc597d1a256d10562b3"
+        },
+        "cumul_flow": {
+          "capacity_slack": 0,
+          "contained": 1,
+          "issues": 861,
+          "overloaded_windows": 0,
+          "tightest_window": [
+            0,
+            1
+          ],
+          "witness_sha256": "b4278773b27fe47290c78e72a98a0ff6840abe223a10bd86a5c21ff659540c6f"
+        },
+        "cumul_load": {
+          "capacity_slack": 0,
+          "contained": 2,
+          "issues": 1655,
+          "overloaded_windows": 0,
+          "tightest_window": [
+            0,
+            1
+          ],
+          "witness_sha256": "915795b2a6aa8fd65445210dc8fd842b79a973fbbc094625d0aba6b3f8e10939"
+        },
+        "cumul_store": {
+          "capacity_slack": 0,
+          "contained": 2,
+          "issues": 95,
+          "overloaded_windows": 0,
+          "tightest_window": [
+            879,
+            880
+          ],
+          "witness_sha256": "117eacd32f9eeaac887bbf82b12ef4df3c82ac2876b69047b9cc3f7d7ebe16b1"
+        },
+        "cumul_valu": {
+          "capacity_slack": -4,
+          "contained": 5080,
+          "issues": 5273,
+          "overloaded_windows": 63,
+          "tightest_window": [
+            4,
+            850
+          ]
+        }
+      },
+      "last_store_clocks": [
+        "c12025",
+        "c12026"
+      ],
+      "makespan_hint": 883,
+      "makespan_target": 882,
+      "prefix": 3,
+      "regions": {
+        "middle": {
+          "cumul_alu": 10129,
+          "cumul_flow": 837,
+          "cumul_load": 1631,
+          "cumul_store": 80,
+          "cumul_valu": 5085
+        },
+        "prefix": {
+          "cumul_flow": 3,
+          "cumul_load": 6,
+          "cumul_valu": 6
+        },
+        "suffix": {
+          "cumul_alu": 342,
+          "cumul_flow": 21,
+          "cumul_load": 18,
+          "cumul_store": 15,
+          "cumul_valu": 182
+        }
+      },
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "suffix": 32
+    }
+  ],
+  "guard_and_boundary_ablations": [
+    {
+      "boundary_combinations": 23,
+      "capacity": 5262,
+      "claused_issue_counts_by_support_size": {
+        "0": 2347,
+        "1": 2907,
+        "2": 11
+      },
+      "compulsory_valu": 5265,
+      "distinct_conjunctions": 2919,
+      "distinct_support_atoms": {
+        "deadline": 11,
+        "mode": 2907,
+        "release": 11
+      },
+      "drop_guard_families": [
+        ""
+      ],
+      "horizon": 882,
+      "pin_prefix": true,
+      "pin_suffix_stores": true,
+      "prefix_membership": true,
+      "prefix_valu_clocks": [
+        "c10",
+        "c11",
+        "c12",
+        "c26",
+        "c7",
+        "c875"
+      ],
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "suffix_store_clocks": [
+        "c12020",
+        "c12021",
+        "c12022",
+        "c12023",
+        "c12024",
+        "c12025",
+        "c12026"
+      ],
+      "suffix_store_membership": true,
+      "window": [
+        3,
+        880
+      ]
+    },
+    {
+      "boundary_combinations": 23,
+      "capacity": 5262,
+      "claused_issue_counts_by_support_size": {
+        "0": 2347,
+        "1": 2907,
+        "2": 11
+      },
+      "compulsory_valu": 5265,
+      "distinct_conjunctions": 2919,
+      "distinct_support_atoms": {
+        "deadline": 11,
+        "mode": 2907,
+        "release": 11
+      },
+      "drop_guard_families": [
+        ""
+      ],
+      "horizon": 882,
+      "pin_prefix": false,
+      "pin_suffix_stores": true,
+      "prefix_membership": true,
+      "prefix_valu_clocks": [
+        "c10",
+        "c11",
+        "c12",
+        "c26",
+        "c7",
+        "c875"
+      ],
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "suffix_store_clocks": [
+        "c12020",
+        "c12021",
+        "c12022",
+        "c12023",
+        "c12024",
+        "c12025",
+        "c12026"
+      ],
+      "suffix_store_membership": true,
+      "window": [
+        3,
+        880
+      ]
+    },
+    {
+      "boundary_combinations": 18,
+      "capacity": 5262,
+      "claused_issue_counts_by_support_size": {
+        "0": 2347,
+        "1": 2907,
+        "2": 6
+      },
+      "compulsory_valu": 5260,
+      "distinct_conjunctions": 2914,
+      "distinct_support_atoms": {
+        "deadline": 6,
+        "mode": 2902,
+        "release": 11
+      },
+      "drop_guard_families": [
+        ""
+      ],
+      "horizon": 882,
+      "pin_prefix": true,
+      "pin_suffix_stores": false,
+      "prefix_membership": true,
+      "prefix_valu_clocks": [
+        "c10",
+        "c11",
+        "c12",
+        "c26",
+        "c7",
+        "c875"
+      ],
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "suffix_store_clocks": [
+        "c12020",
+        "c12021",
+        "c12022",
+        "c12023",
+        "c12024",
+        "c12025",
+        "c12026"
+      ],
+      "suffix_store_membership": true,
+      "window": [
+        3,
+        880
+      ]
+    },
+    {
+      "boundary_combinations": 12,
+      "capacity": 5262,
+      "claused_issue_counts_by_support_size": {
+        "0": 2347,
+        "1": 2896,
+        "2": 11
+      },
+      "compulsory_valu": 5254,
+      "distinct_conjunctions": 2908,
+      "distinct_support_atoms": {
+        "deadline": 11,
+        "mode": 2907
+      },
+      "drop_guard_families": [
+        ""
+      ],
+      "horizon": 882,
+      "pin_prefix": false,
+      "pin_suffix_stores": true,
+      "prefix_membership": false,
+      "prefix_valu_clocks": [
+        "c10",
+        "c11",
+        "c12",
+        "c26",
+        "c7",
+        "c875"
+      ],
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "suffix_store_clocks": [
+        "c12020",
+        "c12021",
+        "c12022",
+        "c12023",
+        "c12024",
+        "c12025",
+        "c12026"
+      ],
+      "suffix_store_membership": true,
+      "window": [
+        3,
+        880
+      ]
+    },
+    {
+      "boundary_combinations": 12,
+      "capacity": 5262,
+      "claused_issue_counts_by_support_size": {
+        "0": 2347,
+        "1": 2907
+      },
+      "compulsory_valu": 5254,
+      "distinct_conjunctions": 2908,
+      "distinct_support_atoms": {
+        "mode": 2896,
+        "release": 11
+      },
+      "drop_guard_families": [
+        ""
+      ],
+      "horizon": 882,
+      "pin_prefix": true,
+      "pin_suffix_stores": false,
+      "prefix_membership": true,
+      "prefix_valu_clocks": [
+        "c10",
+        "c11",
+        "c12",
+        "c26",
+        "c7",
+        "c875"
+      ],
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "suffix_store_clocks": [
+        "c12020",
+        "c12021",
+        "c12022",
+        "c12023",
+        "c12024",
+        "c12025",
+        "c12026"
+      ],
+      "suffix_store_membership": false,
+      "window": [
+        3,
+        880
+      ]
+    },
+    {
+      "boundary_combinations": 23,
+      "capacity": 5262,
+      "claused_issue_counts_by_support_size": {
+        "0": 2347,
+        "1": 2907,
+        "2": 11
+      },
+      "compulsory_valu": 5265,
+      "distinct_conjunctions": 2919,
+      "distinct_support_atoms": {
+        "deadline": 11,
+        "mode": 2907,
+        "release": 11
+      },
+      "drop_guard_families": [],
+      "horizon": 882,
+      "pin_prefix": true,
+      "pin_suffix_stores": true,
+      "prefix_membership": true,
+      "prefix_valu_clocks": [
+        "c10",
+        "c11",
+        "c12",
+        "c26",
+        "c7",
+        "c875"
+      ],
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "suffix_store_clocks": [
+        "c12020",
+        "c12021",
+        "c12022",
+        "c12023",
+        "c12024",
+        "c12025",
+        "c12026"
+      ],
+      "suffix_store_membership": true,
+      "window": [
+        3,
+        880
+      ]
+    }
+  ],
+  "emitted_hall_projection": {
+    "added_constraints": 91,
+    "added_variables": 45,
+    "boundary_combinations": 23,
+    "capacity": 5262,
+    "claused_issue_counts_by_support_size": {
+      "0": 2347,
+      "1": 2907,
+      "2": 11
+    },
+    "clock_facts": [
+      [
+        "deadline",
+        "c11997",
+        877
+      ],
+      [
+        "deadline",
+        "c12000",
+        877
+      ],
+      [
+        "deadline",
+        "c12010",
+        877
+      ],
+      [
+        "deadline",
+        "c12012",
+        877
+      ],
+      [
+        "deadline",
+        "c12017",
+        877
+      ],
+      [
+        "deadline",
+        "c12019",
+        877
+      ],
+      [
+        "deadline",
+        "c12020",
+        878
+      ],
+      [
+        "deadline",
+        "c12021",
+        879
+      ],
+      [
+        "deadline",
+        "c12022",
+        879
+      ],
+      [
+        "deadline",
+        "c12023",
+        880
+      ],
+      [
+        "deadline",
+        "c12024",
+        880
+      ],
+      [
+        "release",
+        "c19",
+        3
+      ],
+      [
+        "release",
+        "c21",
+        3
+      ],
+      [
+        "release",
+        "c2164",
+        3
+      ],
+      [
+        "release",
+        "c23",
+        3
+      ],
+      [
+        "release",
+        "c30",
+        3
+      ],
+      [
+        "release",
+        "c32",
+        3
+      ],
+      [
+        "release",
+        "c34",
+        3
+      ],
+      [
+        "release",
+        "c7125",
+        3
+      ],
+      [
+        "release",
+        "c7127",
+        3
+      ],
+      [
+        "release",
+        "c7132",
+        3
+      ],
+      [
+        "release",
+        "c9",
+        3
+      ]
+    ],
+    "clock_predicates": 22,
+    "compulsory_valu": 5265,
+    "distinct_conjunctions": 2919,
+    "distinct_support_atoms": {
+      "deadline": 11,
+      "mode": 2907,
+      "release": 11
+    },
+    "drop_guard_families": [
+      ""
+    ],
+    "horizon": 882,
+    "pin_prefix": false,
+    "pin_suffix_stores": true,
+    "prefix_membership": true,
+    "prefix_valu_clocks": [
+      "c10",
+      "c11",
+      "c12",
+      "c26",
+      "c7",
+      "c875"
+    ],
+    "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+    "suffix_store_clocks": [
+      "c12020",
+      "c12021",
+      "c12022",
+      "c12023",
+      "c12024",
+      "c12025",
+      "c12026"
+    ],
+    "suffix_store_membership": true,
+    "window": [
+      3,
+      880
+    ]
+  }
+}

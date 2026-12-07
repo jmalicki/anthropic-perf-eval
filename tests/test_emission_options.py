@@ -339,8 +339,9 @@ def test_cached_select_from_branch_bits(tmp_path, mode, index_form):
             expected = {"select_choice": (leaves + upper) * groups}
         elif mode == "mobius":
             expected = {"multiply_add": (leaves + upper) * groups}
-        if depth == 3:  # two older bits come out of the index: AND and shift (plus a SUB to mirror it)
-            expected.update({"&": groups, ">>": groups})
+        if depth == 3:  # two older bits plus a SUB in the zero-based form
+            top_bit = "<" if mode == "bits-flow" else ">>"
+            expected.update({"&": groups, top_bit: groups})
             if index_form == "zero-based":
                 expected["-"] = groups
         assert tree_access(sched, depth) == {k: v for k, v in expected.items() if v}, f"depth {depth}"
@@ -370,7 +371,9 @@ def test_cached_select_at_depth_4(tmp_path, mode):
     _, sched = build(tmp_path, rounds, index_form="mirrored", cached_select=mode, tree_reduce_max_depth=4)
     counts = tree_access(sched, 4)
     assert counts.get("multiply_add", 0) + counts.get("select_choice", 0) == 15 * groups
-    assert counts["&"] == 2 * groups and counts[">>"] == 2 * groups
+    assert counts["&"] == 2 * groups
+    assert counts[">>"] == (groups if mode == "bits-flow" else 2 * groups)
+    assert counts.get("<", 0) == (groups if mode == "bits-flow" else 0)
     assert "load" not in counts
     assert tree_access(sched, 5)["load"] == 8 * groups
 
@@ -593,3 +596,14 @@ def test_vector_constants_choice_offers_without_changing_the_kernel(tmp_path):
         forest_height=10, n_nodes=2047, batch_size=BATCH, rounds=6, enable_valu_shift=True, verbose=False,
         use_cpsat=False, merge_hash_stages=True, values_only=False, transform=["vector-constants-choice"])[0]
     assert json.loads(json.dumps(list(instrs))) == json.loads(json.dumps(list(instrs_plain)))
+
+
+@pytest.mark.deep
+def test_vector_constants_choice_with_cpsat_is_proved_and_passes(tmp_path):
+    """CP-SAT chooses per offered broadcast between `Broadcast` and its alternative, and may drop
+    a scalar root nothing then reads; the choice is resolved before address assignment, so the
+    scheduler JSON is an ordinary program (no offers left) and the kernel is PROVED and PASSED
+    (`build`)."""
+    _, sched = build(tmp_path, 2, merge_hash_stages=True, transform=["vector-constants-choice"], use_cpsat=True,
+                     cpsat_time_limit=120.0, cpsat_deterministic_time=5.0)
+    assert not [o for o in sched["ssa_ops"] if o.get("vector_const_alternatives")]

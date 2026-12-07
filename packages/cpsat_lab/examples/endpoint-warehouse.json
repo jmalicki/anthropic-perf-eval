@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "horizon": 3,
+  "resources": {"crane": 1, "desk": 1},
+  "jobs": [
+    {"name": "crate red", "resource": "crane"},
+    {"name": "crate blue", "resource": "crane"},
+    {"name": "crate green", "resource": "crane"},
+    {"name": "release shipment", "resource": "desk"}
+  ],
+  "edges": [
+    ["crate red", "release shipment", 1],
+    ["crate blue", "release shipment", 1],
+    ["crate green", "release shipment", 1]
+  ]
+}

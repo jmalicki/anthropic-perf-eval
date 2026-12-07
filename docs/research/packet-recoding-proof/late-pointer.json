@@ -1,0 +1,455 @@
+{
+  "bank_fma_count_screen": {
+    "64-ALU": {
+      "arithmetic_setup": 64,
+      "flow": 880,
+      "load": 1720,
+      "missing_high_separate_joint_then_dual_separate_joint": [
+        0,
+        10,
+        5,
+        10
+      ],
+      "net_fma_lane_savings": 216,
+      "store": 1341
+    },
+    "64-flexible": {
+      "arithmetic_setup": 63,
+      "flow": 878,
+      "load": 1720,
+      "missing_high_separate_joint_then_dual_separate_joint": [
+        0,
+        9,
+        4,
+        12
+      ],
+      "net_fma_lane_savings": 209,
+      "store": 1349
+    },
+    "free": {
+      "arithmetic_setup": 0,
+      "flow": 868,
+      "load": 1720,
+      "missing_high_separate_joint_then_dual_separate_joint": [
+        0,
+        6,
+        1,
+        14
+      ],
+      "net_fma_lane_savings": 216,
+      "store": 1245
+    }
+  },
+  "canonical": {
+    "0": {
+      "four-fields": {
+        "deficit": {
+          "arithmetic": 209,
+          "coupled": 128,
+          "flow": -150
+        },
+        "floor": 864,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51588,
+          "select": 5522
+        },
+        "window": 51569
+      },
+      "free-final": {
+        "deficit": {
+          "arithmetic": 209,
+          "coupled": 128,
+          "flow": -150
+        },
+        "floor": 864,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51588,
+          "select": 5522
+        },
+        "window": 51569
+      },
+      "pair": {
+        "deficit": {
+          "arithmetic": 209,
+          "coupled": 128,
+          "flow": -150
+        },
+        "floor": 864,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51588,
+          "select": 5522
+        },
+        "window": 51569
+      },
+      "pair-free-high": {
+        "deficit": {
+          "arithmetic": 209,
+          "coupled": 128,
+          "flow": -150
+        },
+        "floor": 864,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51588,
+          "select": 5522
+        },
+        "window": 51569
+      }
+    },
+    "9": {
+      "four-fields": {
+        "deficit": {
+          "arithmetic": 65,
+          "coupled": 11,
+          "flow": -123
+        },
+        "floor": 862,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51444,
+          "select": 5738
+        },
+        "window": 51425
+      },
+      "free-final": {
+        "deficit": {
+          "arithmetic": -7,
+          "coupled": -88,
+          "flow": -150
+        },
+        "floor": 860,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51372,
+          "select": 5522
+        },
+        "window": 51353
+      },
+      "pair": {
+        "deficit": {
+          "arithmetic": 137,
+          "coupled": 92,
+          "flow": -114
+        },
+        "floor": 863,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51516,
+          "select": 5810
+        },
+        "window": 51497
+      },
+      "pair-free-high": {
+        "deficit": {
+          "arithmetic": 65,
+          "coupled": 20,
+          "flow": -114
+        },
+        "floor": 862,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51444,
+          "select": 5810
+        },
+        "window": 51425
+      }
+    },
+    "13": {
+      "four-fields": {
+        "deficit": {
+          "arithmetic": 1,
+          "coupled": -41,
+          "flow": -111
+        },
+        "floor": 861,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51380,
+          "select": 5834
+        },
+        "window": 51361
+      },
+      "free-final": {
+        "deficit": {
+          "arithmetic": -103,
+          "coupled": -184,
+          "flow": -150
+        },
+        "floor": 859,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51276,
+          "select": 5522
+        },
+        "window": 51257
+      },
+      "pair": {
+        "deficit": {
+          "arithmetic": 105,
+          "coupled": 76,
+          "flow": -98
+        },
+        "floor": 862,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51484,
+          "select": 5938
+        },
+        "window": 51465
+      },
+      "pair-free-high": {
+        "deficit": {
+          "arithmetic": 1,
+          "coupled": -28,
+          "flow": -98
+        },
+        "floor": 861,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51380,
+          "select": 5938
+        },
+        "window": 51361
+      }
+    },
+    "14": {
+      "four-fields": {
+        "deficit": {
+          "arithmetic": -15,
+          "coupled": -54,
+          "flow": -108
+        },
+        "floor": 860,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51364,
+          "select": 5858
+        },
+        "window": 51345
+      },
+      "free-final": {
+        "deficit": {
+          "arithmetic": -127,
+          "coupled": -208,
+          "flow": -150
+        },
+        "floor": 858,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51252,
+          "select": 5522
+        },
+        "window": 51233
+      },
+      "pair": {
+        "deficit": {
+          "arithmetic": 97,
+          "coupled": 72,
+          "flow": -94
+        },
+        "floor": 862,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51476,
+          "select": 5970
+        },
+        "window": 51457
+      },
+      "pair-free-high": {
+        "deficit": {
+          "arithmetic": -15,
+          "coupled": -40,
+          "flow": -94
+        },
+        "floor": 860,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51364,
+          "select": 5970
+        },
+        "window": 51345
+      }
+    },
+    "16": {
+      "four-fields": {
+        "deficit": {
+          "arithmetic": -47,
+          "coupled": -80,
+          "flow": -102
+        },
+        "floor": 860,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51332,
+          "select": 5906
+        },
+        "window": 51313
+      },
+      "free-final": {
+        "deficit": {
+          "arithmetic": -175,
+          "coupled": -256,
+          "flow": -150
+        },
+        "floor": 858,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51204,
+          "select": 5522
+        },
+        "window": 51185
+      },
+      "pair": {
+        "deficit": {
+          "arithmetic": 81,
+          "coupled": 64,
+          "flow": -86
+        },
+        "floor": 862,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51460,
+          "select": 6034
+        },
+        "window": 51441
+      },
+      "pair-free-high": {
+        "deficit": {
+          "arithmetic": -47,
+          "coupled": -64,
+          "flow": -86
+        },
+        "floor": 860,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51332,
+          "select": 6034
+        },
+        "window": 51313
+      }
+    },
+    "27": {
+      "four-fields": {
+        "deficit": {
+          "arithmetic": -135,
+          "coupled": -146,
+          "flow": -80
+        },
+        "floor": 858,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51244,
+          "select": 6082
+        },
+        "window": 51225
+      },
+      "free-final": {
+        "deficit": {
+          "arithmetic": -351,
+          "coupled": -443,
+          "flow": -161
+        },
+        "floor": 855,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51028,
+          "select": 5434
+        },
+        "window": 51009
+      },
+      "pair": {
+        "deficit": {
+          "arithmetic": -7,
+          "coupled": 20,
+          "flow": -42
+        },
+        "floor": 861,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51372,
+          "select": 6386
+        },
+        "window": 51353
+      },
+      "pair-free-high": {
+        "deficit": {
+          "arithmetic": -135,
+          "coupled": -108,
+          "flow": -42
+        },
+        "floor": 859,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51244,
+          "select": 6386
+        },
+        "window": 51225
+      }
+    },
+    "32": {
+      "four-fields": {
+        "deficit": {
+          "arithmetic": -175,
+          "coupled": -176,
+          "flow": -70
+        },
+        "floor": 858,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51204,
+          "select": 6162
+        },
+        "window": 51185
+      },
+      "free-final": {
+        "deficit": {
+          "arithmetic": -431,
+          "coupled": -528,
+          "flow": -166
+        },
+        "floor": 853,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 50948,
+          "select": 5394
+        },
+        "window": 50929
+      },
+      "pair": {
+        "deficit": {
+          "arithmetic": -47,
+          "coupled": 0,
+          "flow": -22
+        },
+        "floor": 860,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51332,
+          "select": 6546
+        },
+        "window": 51313
+      },
+      "pair-free-high": {
+        "deficit": {
+          "arithmetic": -175,
+          "coupled": -128,
+          "flow": -22
+        },
+        "floor": 858,
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51204,
+          "select": 6546
+        },
+        "window": 51185
+      }
+    }
+  },
+  "old_layout_capacity": {
+    "addressable_from_old_d5_reads": 181,
+    "required_distinct_seven_fields": 224
+  }
+}

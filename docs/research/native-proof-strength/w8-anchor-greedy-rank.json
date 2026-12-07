@@ -1,0 +1,340 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "starting_core_weight_upper": [
+    315,
+    8,
+    8
+  ],
+  "anchors": [
+    20,
+    29,
+    33,
+    50,
+    54,
+    61,
+    72,
+    89,
+    120,
+    155,
+    299,
+    3832
+  ],
+  "core_weight_upper": [
+    330,
+    8,
+    8
+  ],
+  "ledger": [
+    {
+      "clock": 0,
+      "trial": [
+        2,
+        20,
+        29,
+        33,
+        50,
+        54,
+        61,
+        72,
+        89,
+        120,
+        155,
+        299,
+        3832
+      ],
+      "core_weight_upper": 323,
+      "cutoffs": [
+        8,
+        8
+      ],
+      "deleted": true
+    },
+    {
+      "clock": 2,
+      "trial": [
+        20,
+        29,
+        33,
+        50,
+        54,
+        61,
+        72,
+        89,
+        120,
+        155,
+        299,
+        3832
+      ],
+      "core_weight_upper": 330,
+      "cutoffs": [
+        8,
+        8
+      ],
+      "deleted": true
+    },
+    {
+      "clock": 20,
+      "trial": [
+        29,
+        33,
+        50,
+        54,
+        61,
+        72,
+        89,
+        120,
+        155,
+        299,
+        3832
+      ],
+      "core_weight_upper": 428,
+      "cutoffs": [
+        1,
+        1
+      ],
+      "deleted": false
+    },
+    {
+      "clock": 29,
+      "trial": [
+        20,
+        33,
+        50,
+        54,
+        61,
+        72,
+        89,
+        120,
+        155,
+        299,
+        3832
+      ],
+      "core_weight_upper": 346,
+      "cutoffs": [
+        8,
+        8
+      ],
+      "deleted": false
+    },
+    {
+      "clock": 33,
+      "trial": [
+        20,
+        29,
+        50,
+        54,
+        61,
+        72,
+        89,
+        120,
+        155,
+        299,
+        3832
+      ],
+      "core_weight_upper": 346,
+      "cutoffs": [
+        8,
+        8
+      ],
+      "deleted": false
+    },
+    {
+      "clock": 50,
+      "trial": [
+        20,
+        29,
+        33,
+        54,
+        61,
+        72,
+        89,
+        120,
+        155,
+        299,
+        3832
+      ],
+      "core_weight_upper": 428,
+      "cutoffs": [
+        1,
+        1
+      ],
+      "deleted": false
+    },
+    {
+      "clock": 54,
+      "trial": [
+        20,
+        29,
+        33,
+        50,
+        61,
+        72,
+        89,
+        120,
+        155,
+        299,
+        3832
+      ],
+      "core_weight_upper": 371,
+      "cutoffs": [
+        8,
+        8
+      ],
+      "deleted": false
+    },
+    {
+      "clock": 61,
+      "trial": [
+        20,
+        29,
+        33,
+        50,
+        54,
+        72,
+        89,
+        120,
+        155,
+        299,
+        3832
+      ],
+      "core_weight_upper": 420,
+      "cutoffs": [
+        8,
+        8
+      ],
+      "deleted": false
+    },
+    {
+      "clock": 72,
+      "trial": [
+        20,
+        29,
+        33,
+        50,
+        54,
+        61,
+        89,
+        120,
+        155,
+        299,
+        3832
+      ],
+      "core_weight_upper": 370,
+      "cutoffs": [
+        8,
+        8
+      ],
+      "deleted": false
+    },
+    {
+      "clock": 89,
+      "trial": [
+        20,
+        29,
+        33,
+        50,
+        54,
+        61,
+        72,
+        120,
+        155,
+        299,
+        3832
+      ],
+      "core_weight_upper": 370,
+      "cutoffs": [
+        8,
+        8
+      ],
+      "deleted": false
+    },
+    {
+      "clock": 120,
+      "trial": [
+        20,
+        29,
+        33,
+        50,
+        54,
+        61,
+        72,
+        89,
+        155,
+        299,
+        3832
+      ],
+      "core_weight_upper": 338,
+      "cutoffs": [
+        8,
+        8
+      ],
+      "deleted": false
+    },
+    {
+      "clock": 155,
+      "trial": [
+        20,
+        29,
+        33,
+        50,
+        54,
+        61,
+        72,
+        89,
+        120,
+        299,
+        3832
+      ],
+      "core_weight_upper": 347,
+      "cutoffs": [
+        8,
+        8
+      ],
+      "deleted": false
+    },
+    {
+      "clock": 299,
+      "trial": [
+        20,
+        29,
+        33,
+        50,
+        54,
+        61,
+        72,
+        89,
+        120,
+        155,
+        3832
+      ],
+      "core_weight_upper": 383,
+      "cutoffs": [
+        2,
+        8
+      ],
+      "deleted": false
+    },
+    {
+      "clock": 3832,
+      "trial": [
+        20,
+        29,
+        33,
+        50,
+        54,
+        61,
+        72,
+        89,
+        120,
+        155,
+        299
+      ],
+      "core_weight_upper": 367,
+      "cutoffs": [
+        8,
+        8
+      ],
+      "deleted": false
+    }
+  ]
+}

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+import gzip
 from hashlib import sha256
 import json
 import math
@@ -66,7 +67,7 @@ def makespan_objective(model):
 def verify_assignment(model, values):
     """Verify a complete assignment for the native scheduling constraint dialect."""
     if len(values) != len(model.variables) or any(
-        val is None or not in_domain(v.domain, val) for v, val in zip(model.variables, values, strict=True)
+        type(val) is not int or not in_domain(v.domain, val) for v, val in zip(model.variables, values, strict=True)
     ):
         raise ValueError("assignment is incomplete or violates a variable domain")
     goal = makespan_objective(model)
@@ -90,6 +91,8 @@ def verify_assignment(model, values):
             valid = value_of(expr.target, values) == max(value_of(x, values) for x in expr.exprs)
         elif kind == "bool_or":
             valid = any(enabled([lit], values) for lit in row.bool_or.literals)
+        elif kind == "exactly_one":
+            valid = sum(enabled([lit], values) for lit in row.exactly_one.literals) == 1
         elif kind == "no_overlap":
             active = sorted(intervals[j] for j in row.no_overlap.intervals if j in intervals)
             valid = all(b[0] >= a[1] for a, b in zip(active, active[1:]))
@@ -118,7 +121,7 @@ def verify_assignment(model, values):
 def parent_pair(paths):
     candidates = []
     for path in paths:
-        raw = path.read_bytes()
+        raw = gzip.decompress(path.read_bytes()) if path.suffix == ".gz" else path.read_bytes()
         model = cp_model_pb2.CpModelProto.FromString(raw)
         assignment = hint_values(model)
         verify_assignment(model, assignment)

@@ -1,0 +1,32 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "source_hint_makespan": 883,
+  "target_horizon": 882,
+  "clock_translation": -1,
+  "windows": [
+    {
+      "width": 4,
+      "lanes": 118,
+      "variables": 8206,
+      "checked_rows": 29302
+    },
+    {
+      "width": 8,
+      "lanes": 358,
+      "variables": 25496,
+      "checked_rows": 100518
+    },
+    {
+      "width": 16,
+      "lanes": 838,
+      "variables": 86357,
+      "checked_rows": 360216
+    },
+    {
+      "width": 32,
+      "lanes": 1798,
+      "variables": 291792,
+      "checked_rows": 1256745
+    }
+  ]
+}

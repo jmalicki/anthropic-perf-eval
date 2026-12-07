@@ -1,0 +1,175 @@
+{
+  "forced": {
+    "bound": 71,
+    "cycles": 118,
+    "deterministic_time": 0.3847920084530313,
+    "replay": {
+      "cycles": 118,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "samples": [
+        {
+          "cycles": 118,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 118,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 118,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 118,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "scope": "emission",
+    "status": "Feasible",
+    "two_bit_sites": [
+      [
+        1,
+        4
+      ]
+    ]
+  },
+  "open": {
+    "arms": {
+      "forced": {
+        "bound": 71,
+        "cycles": 118,
+        "deterministic_time": 0.12936317418650597,
+        "replay": {
+          "cycles": 118,
+          "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+          "samples": [
+            {
+              "cycles": 118,
+              "layout": "problem",
+              "seed": 123
+            },
+            {
+              "cycles": 118,
+              "layout": "problem",
+              "seed": 9241
+            },
+            {
+              "cycles": 118,
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 123
+            },
+            {
+              "cycles": 118,
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 9241
+            }
+          ],
+          "score_kind": "sampled_frozen_max_not_proven_worst",
+          "values_only": true
+        },
+        "scope": "emission",
+        "status": "Feasible",
+        "two_bit_sites": [
+          [
+            1,
+            4
+          ]
+        ]
+      },
+      "original": {
+        "bound": 71,
+        "cycles": 114,
+        "deterministic_time": 0.12696378256967406,
+        "replay": {
+          "cycles": 114,
+          "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+          "samples": [
+            {
+              "cycles": 114,
+              "layout": "problem",
+              "seed": 123
+            },
+            {
+              "cycles": 114,
+              "layout": "problem",
+              "seed": 9241
+            },
+            {
+              "cycles": 114,
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 123
+            },
+            {
+              "cycles": 114,
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 9241
+            }
+          ],
+          "score_kind": "sampled_frozen_max_not_proven_worst",
+          "values_only": true
+        },
+        "scope": "emission",
+        "status": "Feasible",
+        "two_bit_sites": [
+          [
+            1,
+            4
+          ]
+        ]
+      }
+    },
+    "bound": 71,
+    "cycles": 114,
+    "deterministic_time": 0.25632695675618,
+    "scope": "union of the all-original and all-rewritten emissions",
+    "selected": "original"
+  },
+  "original": {
+    "bound": 71,
+    "cycles": 114,
+    "deterministic_time": 0.3764185034446276,
+    "replay": {
+      "cycles": 114,
+      "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts",
+      "samples": [
+        {
+          "cycles": 114,
+          "layout": "problem",
+          "seed": 123
+        },
+        {
+          "cycles": 114,
+          "layout": "problem",
+          "seed": 9241
+        },
+        {
+          "cycles": 114,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123
+        },
+        {
+          "cycles": 114,
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241
+        }
+      ],
+      "score_kind": "sampled_frozen_max_not_proven_worst",
+      "values_only": true
+    },
+    "scope": "emission",
+    "status": "Feasible",
+    "two_bit_sites": [
+      [
+        1,
+        4
+      ]
+    ]
+  }
+}

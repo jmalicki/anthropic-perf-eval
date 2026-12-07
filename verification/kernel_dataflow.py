@@ -122,6 +122,8 @@ class Terms:
             return True
         if term[0] == "&":
             return self.const_value(term[1]) == 1 or self.const_value(term[2]) == 1
+        if term[0] == "%" and self.const_value(term[2]) == 2:
+            return True
         if term[0] == "sel":
             return self.is_bool(term[2]) and self.is_bool(term[3])
         return False
@@ -149,9 +151,7 @@ class Terms:
             return self.const(ca * cb + cc)
         for cond, delta in ((a, b), (b, a)):
             dterm = self.defs[delta]
-            if dterm[0] == "-" and dterm[2] == c:
-                if not self.is_bool(cond):
-                    self.unproven_bool_conds.add(cond)
+            if dterm[0] == "-" and dterm[2] == c and self.is_bool(cond):
                 return self.select(cond, dterm[1], c)
             # A constant delta gives a Boolean select with true arm base + delta modulo 2**32.
             if dterm[0] == "const" and self.is_bool(cond):
@@ -188,6 +188,10 @@ class Terms:
 # =============================================================================
 
 
+class InvalidStorePadding(ValueError):
+    """A padding declaration attempts to hide a defined SSA value."""
+
+
 @dataclass
 class SsaValues:
     """Terms the SSA program computes, and the memory writes it performs."""
@@ -195,6 +199,8 @@ class SsaValues:
     names: dict[int, str] = field(default_factory=dict)  # term id -> "v123[lane] (where)"
     stores: dict[int, tuple[int, str]] = field(default_factory=dict)  # addr term -> (value term, where)
     undefined_vregs: list[int] = field(default_factory=list)
+    padding_stores: dict[int, dict[int, int]] = field(default_factory=dict)
+    source_view_padding: set[int] = field(default_factory=set)
     demanded_selects: dict[int, tuple[int, list[int]]] = field(default_factory=dict)
     # Term of each value computed (vid -> lanes): a cut's live-ins are seeded from it.
     values: dict[int, list[int]] = field(default_factory=dict)
@@ -334,6 +340,8 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None,
         width = VLEN if op["dest"].endswith("_v") else 1
         if opcode in ("const_choice", "const"):
             return [terms.const(srcs[0]["Imm"])]
+        if opcode == "vector_literal_splat":
+            return [terms.const(srcs[0]["Imm"])] * VLEN
         if opcode == "vbroadcast":
             return operand(srcs[0]) * VLEN
         if opcode == "load":
@@ -371,11 +379,61 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None,
 
     sys.setrecursionlimit(max(sys.getrecursionlimit(), 100_000))
     for op in ops:
+        view = op.get("vstore_view")
+        padding = op.get("vstore_padding")
+        if "vstore_view" in op and (
+            op["opcode"] != "vstore" or type(view) is not int or not 0 <= view <= VLEN - 2
+            or padding is not None or len(op["srcs"]) != 2
+            or op["srcs"][1].get("VReg", {}).get("width") != "vector"
+        ):
+            raise InvalidStorePadding(f"invalid demanded VSTORE view at op {op['id']}")
+        if "vstore_padding" in op and (
+            op["opcode"] != "vstore" or type(padding) is not int or not 0 < padding < 1 << VLEN
+        ):
+            raise InvalidStorePadding(f"invalid VSTORE padding declaration at op {op['id']}")
         if op["cycle"] is not None and op["cycle"] < 0:
             continue  # dead op, never emitted
         if op["opcode"] == "vstore":
             base = operand(op["srcs"][0])[0]
-            vals = operand(op["srcs"][1])
+            if view is not None:
+                demanded = operand(op["srcs"][1])
+                if len(demanded) != VLEN:
+                    raise InvalidStorePadding(f"invalid demanded VSTORE source at op {op['id']}")
+                arbitrary = {k: terms.live_in(-1 - op["id"], k) for k in range(2, VLEN)}
+                out.padding_stores[op["id"]] = arbitrary
+                out.source_view_padding.update(arbitrary.values())
+                vals = demanded[view:view + 2] + list(arbitrary.values())
+            elif padding is not None:
+                source = op["srcs"][1].get("VReg", {})
+                vector = source.get("id")
+                if (
+                    source.get("width") != "vector"
+                    or vector not in groups
+                    or vector in def_op
+                    or vector in live_in_width
+                    or vector in outer_def
+                ):
+                    raise InvalidStorePadding(f"invalid padded VSTORE source at op {op['id']}")
+                lanes = groups[vector]
+                if len(lanes) != VLEN or len(set(lanes)) != VLEN:
+                    raise InvalidStorePadding(f"invalid padded VSTORE source lanes at op {op['id']}")
+                ignored = [k for k in range(VLEN) if padding & (1 << k)]
+                for k in ignored:
+                    lane = lanes[k]
+                    if (
+                        lane == 0
+                        or lane in def_op
+                        or lane in lane_of
+                        or lane in groups
+                        or lane in live_in_width
+                        or lane in outer_def
+                    ):
+                        raise InvalidStorePadding(f"padded VSTORE op {op['id']} masks defined lane {k}")
+                arbitrary = {k: terms.live_in(-1 - op["id"], k) for k in ignored}
+                out.padding_stores[op["id"]] = arbitrary
+                vals = [arbitrary[k] if k in arbitrary else value(lane)[0] for k, lane in enumerate(lanes)]
+            else:
+                vals = operand(op["srcs"][1])
             for k in range(VLEN):
                 target = terms.store_lane_address(base, k)
                 out.stores[target] = (vals[k], _where(op))
@@ -677,20 +735,28 @@ def check(kernel: dict | list, sched: dict, context: dict | None = None) -> Repo
                                      "address term, store-to-load order not replayed")
         return report
     if _reads_written_memory(sched, instrs) or _has_scalar_store(sched, instrs):
+        from solver.memory_contract.benchmark import HEADER_SHAPE_FIELDS, perfect_tree_shape, require_matching_shape
         from verification.memory_alias import AliasTerms
 
         opts = sched.get("run_options") or {}
         headers = [()]
         if all(opts.get(k) is not None for k in ("forest_height", "batch_size", "rounds")):
-            n_nodes = (1 << (opts["forest_height"] + 1)) - 1
-            batch_size = opts["batch_size"]
-            shape = (opts["rounds"], n_nodes, batch_size, opts["forest_height"])
+            shape = perfect_tree_shape(opts["forest_height"], opts["batch_size"], opts["rounds"])
+            try:
+                require_matching_shape(shape, opts, "scheduler run_options")
+                require_matching_shape(shape, sched, "scheduler")
+                if isinstance(kernel, dict):
+                    require_matching_shape(shape, kernel, "kernel")
+            except ValueError as exc:
+                return Report([Finding("benchmark-shape", 0, str(exc))], len(instrs), 0, 0, [])
+            n_nodes, batch_size = shape["n_nodes"], shape["batch_size"]
+            prefix = tuple(shape[k] for k in HEADER_SHAPE_FIELDS)
             upstream_indices = 7 + n_nodes
             local_indices = 8 + n_nodes
             local_values = local_indices + batch_size
             headers = [
-                shape + (7, upstream_indices, upstream_indices + batch_size),
-                shape + (8, local_indices, local_values, local_values + batch_size),
+                prefix + (7, upstream_indices, upstream_indices + batch_size),
+                prefix + (8, local_indices, local_values, local_values + batch_size),
             ]
         for header in headers:
             try:
@@ -707,7 +773,10 @@ def check(kernel: dict | list, sched: dict, context: dict | None = None) -> Repo
 
 
 def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None, context=None):
-    ssa = ssa_values(sched, terms, ssa_memory, context)
+    try:
+        ssa = ssa_values(sched, terms, ssa_memory, context)
+    except InvalidStorePadding as exc:
+        return Report([Finding("invalid-store-padding", 0, str(exc))], len(instrs), 0, 0, [])
     state = _Replay(terms, ssa)
     # A cut sub-program starts with its live-ins in scratch at their addresses.
     for name, spec in subprogram_boundary(sched)[0].items():
@@ -735,6 +804,33 @@ def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None, context=No
         if len(demands) != len(ssa.demanded_selects):
             findings.append(Finding("missing-select", 0, "missing demanded packet select binding"))
 
+    padding = {}
+    if ssa.padding_stores:
+        for physical in sched.get("ops", ()):
+            arbitrary = ssa.padding_stores.get(physical["id"])
+            if arbitrary is not None and physical["opcode"] == "vstore":
+                opcode, *args = physical["slot"]
+                key = (physical["cycle"], (opcode, *map(int, args)))
+                padding[key] = arbitrary
+        if len(padding) != len(ssa.padding_stores):
+            findings.append(Finding("missing-store", 0, "missing padded VSTORE binding"))
+
+    if ssa.source_view_padding and kernel_memory is None:
+        findings.append(Finding("view-padding", 0, "VSTORE source view needs a closed main-memory proof"))
+
+    @cache
+    def is_view_padding(tid):
+        term = terms.defs[tid]
+        if term[0] in ("const", "mem", "live_in"):
+            return tid in ssa.source_view_padding
+        return any(is_view_padding(child) for child in term[1:])
+
+    def read_memory(address):
+        word = kernel_memory.load(address)
+        if ssa.source_view_padding and is_view_padding(word):
+            findings.append(Finding("view-padding", cycle, "LOAD can observe VSTORE source-view padding"))
+        return word
+
     for cycle, bundle in enumerate(instrs):
         memory_writes = []
         written_in_bundle = set()
@@ -748,9 +844,13 @@ def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None, context=No
                     _, addr, src = slot
                     base = state.read(addr)
                     slot_words = set()
+                    arbitrary = padding.pop((cycle, tuple(slot)), {}) if padding else {}
+                    scratch_size = (sched.get("run_options") or {}).get("scratch_size", 1536)
+                    if arbitrary and not 0 <= src <= scratch_size - VLEN:
+                        findings.append(Finding("scratch-bounds", cycle, "padded VSTORE source is outside scratch"))
                     for k in range(VLEN if slot[0] == "vstore" else 1):
                         target = terms.store_lane_address(base, k)
-                        val = state.read(src + k)
+                        val = arbitrary[k] if k in arbitrary else state.read(src + k)
                         kernel_stores[target] = (val, cycle, slot)
                         if kernel_memory is not None:
                             slot_words.update(kernel_memory.destinations(target))
@@ -762,7 +862,7 @@ def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None, context=No
                                                 "two store slots may write the same word"))
                     written_in_bundle.update(slot_words)
                     continue
-                effect = _execute(terms, state.read, engine, slot, kernel_memory.load if kernel_memory else None)
+                effect = _execute(terms, state.read, engine, slot, read_memory if kernel_memory else None)
                 if effect is None:
                     continue
                 dests, results, operands = effect
@@ -787,6 +887,8 @@ def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None, context=No
                 kernel_memory.store(target, val)
         findings += state.commit(cycle, writes)
 
+    for cycle, slot in padding:
+        findings.append(Finding("missing-store", cycle, f"padded VSTORE {slot} did not issue"))
     for cycle, slot in demands:
         findings.append(Finding("missing-select", cycle, f"demanded select {slot} did not issue"))
     for tid, (cycle, engine, slot, where, held) in foreign.items():
@@ -821,7 +923,10 @@ def _check(instrs, sched, terms, ssa_memory=None, kernel_memory=None, context=No
     if kernel_memory is not None:
         for word in sorted(ssa_memory.written | kernel_memory.written):
             addr = terms.const(word)
-            if ssa_memory.load(addr) != kernel_memory.load(addr):
+            value = kernel_memory.load(addr)
+            if ssa.source_view_padding and is_view_padding(value):
+                findings.append(Finding("view-padding", len(instrs), f"VSTORE source-view padding survives at word {word}"))
+            if ssa_memory.load(addr) != value:
                 findings.append(Finding("wrong-final-memory", len(instrs),
                                         f"final value at physical word {word} differs from SSA"))
 

@@ -1,6 +1,7 @@
 """Check parent identity, assignment validation and restriction scope."""
 
 from pathlib import Path
+import sys
 
 import pytest
 
@@ -47,6 +48,19 @@ def test_parent_audit_fails_for_different_graph_or_invalid_hint(tmp_path: Path):
     paths[1].write_bytes(other.SerializeToString())
     with pytest.raises(ValueError, match="violates"):
         parent_pair(paths)
+
+
+def test_assignment_checks_one_selected_signed_literal():
+    model = cp_model_pb2.CpModelProto()
+    for name in ("a", "b", "makespan"):
+        model.variables.add(name=name, domain=[0, 1])
+    model.objective.CopyFrom(cp_model_pb2.CpObjectiveProto(vars=[2], coeffs=[1], scaling_factor=1))
+    model.constraints.add(name="two_arms").exactly_one.literals.extend([0, -2])
+    for values in ([0, 0, 1], [1, 1, 1]):
+        verify_assignment(model, values)
+    for values in ([0, 1, 1], [1, 0, 1]):
+        with pytest.raises(ValueError, match="violates exactly_one"):
+            verify_assignment(model, values)
 
 
 def test_parent_and_witness_audits_enforce_the_objective_domain(tmp_path: Path):
@@ -101,3 +115,72 @@ def test_optional_lane_envelope_uses_only_lanes_active_in_both_parents():
     assert shaped.variables[2].domain == [0, 3]
     assert shaped.variables[5].domain == [0, 20]
     assert counts["lane_domains"] == 1
+
+
+def test_paired_suffix_can_change_prefix_mode_at_the_fixed_clock():
+    from scripts.research.cpsat_incumbent_neighborhood import Operations
+    from scripts.research.cpsat_paired_suffix import prepare
+
+    source = cp_model_pb2.CpModelProto()
+    for name, domain in (("c0", [0, 3]), ("c1", [0, 3]), ("c2", [0, 3]), ("shift_0", [0, 1]), ("makespan", [1, 4])):
+        source.variables.add(name=name, domain=domain)
+    for successor, predecessor in ((2, 0), (2, 1), (4, 2)):
+        row = source.constraints.add().linear
+        row.vars[:] = [successor, predecessor]
+        row.coeffs[:] = [1, -1]
+        row.domain[:] = [1, 2**63 - 1]
+    for clock, enforcement in ((0, [-4]), (1, []), (0, [3])):
+        interval = source.constraints.add(enforcement_literal=enforcement).interval
+        interval.start.vars[:] = [clock]
+        interval.start.coeffs[:] = [1]
+        interval.size.offset = 1
+        interval.end.vars[:] = [clock]
+        interval.end.coeffs[:] = [1]
+        interval.end.offset = 1
+    # Task zero may leave the vector engine. Task one can only issue there.
+    for indices in ([3, 4], [5]):
+        resource = source.constraints.add().cumulative
+        resource.capacity.offset = 1
+        resource.intervals.extend(indices)
+        for _ in indices:
+            resource.demands.add().offset = 1
+    source.objective.vars[:] = [4]
+    source.objective.coeffs[:] = [1]
+    source.objective.scaling_factor = 1.0
+
+    longer = [0, 2, 3, 1, 4]
+    shorter = [0, 1, 2, 0, 3]
+    witness = [0, 0, 1, 1, 2]
+    for assignment in (longer, shorter, witness):
+        verify_assignment(source, assignment)
+    index = Operations.inspect(source)
+    paired, pinned = prepare(source, index, longer, shorter, 2, 2, "paired")
+    modes, opened = prepare(source, index, longer, shorter, 2, 2, "paired-modes")
+    assert pinned["additional_open_modes"] == 0
+    assert opened["additional_open_modes"] == 1
+    assert paired.variables[0].domain == modes.variables[0].domain == [0, 0]
+    assert paired.solution_hint == modes.solution_hint
+    with pytest.raises(ValueError, match="violates a variable domain"):
+        verify_assignment(paired, witness)
+    verify_assignment(modes, witness)
+
+
+@pytest.mark.parametrize("symlink", [False, True])
+def test_paired_suffix_requires_new_output_directory(tmp_path, monkeypatch, capsys, symlink):
+    from scripts.research.cpsat_paired_suffix import main
+
+    inputs = parents(tmp_path, (4, 7), (6,))
+    directory = tmp_path / "existing"
+    directory.mkdir()
+    stale = directory / "paired.solution.json"
+    stale.write_text("existing output")
+    out = tmp_path / "link" if symlink else directory
+    if symlink:
+        out.symlink_to(directory, target_is_directory=True)
+    monkeypatch.setattr(sys, "argv", ["paired-suffix", *map(str, inputs), "--out", str(out)])
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 2
+    assert "use a new output directory" in capsys.readouterr().err
+    assert list(directory.iterdir()) == [stale]
+    assert stale.read_text() == "existing output"

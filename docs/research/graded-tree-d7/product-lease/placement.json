@@ -1,0 +1,455 @@
+{
+  "source_sha256": "52d69679aa1f8a8880f5a3314e2653810ba214aa5b16ecfc29ad46617d9cd732",
+  "layouts": 18,
+  "counts": {
+    "placements": 2034,
+    "input_safe": 506,
+    "output_safe": 2034,
+    "joint_safe": 506
+  },
+  "best": {
+    "layout": {
+      "origin": -128,
+      "first_addend_difference": 8,
+      "first_factors": [
+        160,
+        240
+      ],
+      "second_factors": [
+        -16,
+        16
+      ]
+    },
+    "offset": 0,
+    "read_span": 400,
+    "borrowed_value_words": 80,
+    "input_hazards": 0,
+    "output_hazards": 0,
+    "stage": [
+      {
+        "bits": [
+          0,
+          0,
+          0
+        ],
+        "relative_word": 32,
+        "tick": 181
+      },
+      {
+        "bits": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "relative_word": 16,
+        "tick": 214
+      },
+      {
+        "bits": [
+          0,
+          0,
+          0,
+          0,
+          1
+        ],
+        "relative_word": 0,
+        "tick": 214
+      },
+      {
+        "bits": [
+          0,
+          0,
+          0,
+          1,
+          0
+        ],
+        "relative_word": 48,
+        "tick": 226
+      },
+      {
+        "bits": [
+          0,
+          0,
+          0,
+          1,
+          1
+        ],
+        "relative_word": 64,
+        "tick": 226
+      },
+      {
+        "bits": [
+          0,
+          0,
+          1
+        ],
+        "relative_word": 192,
+        "tick": 176
+      },
+      {
+        "bits": [
+          0,
+          0,
+          1,
+          0,
+          0
+        ],
+        "relative_word": 176,
+        "tick": 219
+      },
+      {
+        "bits": [
+          0,
+          0,
+          1,
+          0,
+          1
+        ],
+        "relative_word": 160,
+        "tick": 219
+      },
+      {
+        "bits": [
+          0,
+          0,
+          1,
+          1,
+          0
+        ],
+        "relative_word": 208,
+        "tick": 237
+      },
+      {
+        "bits": [
+          0,
+          0,
+          1,
+          1,
+          1
+        ],
+        "relative_word": 224,
+        "tick": 237
+      },
+      {
+        "bits": [
+          0,
+          1,
+          0
+        ],
+        "relative_word": 112,
+        "tick": 184
+      },
+      {
+        "bits": [
+          0,
+          1,
+          0,
+          0,
+          0
+        ],
+        "relative_word": 96,
+        "tick": 206
+      },
+      {
+        "bits": [
+          0,
+          1,
+          0,
+          0,
+          1
+        ],
+        "relative_word": 80,
+        "tick": 206
+      },
+      {
+        "bits": [
+          0,
+          1,
+          0,
+          1,
+          0
+        ],
+        "relative_word": 128,
+        "tick": 231
+      },
+      {
+        "bits": [
+          0,
+          1,
+          0,
+          1,
+          1
+        ],
+        "relative_word": 144,
+        "tick": 231
+      },
+      {
+        "bits": [
+          0,
+          1,
+          1
+        ],
+        "relative_word": 352,
+        "tick": 184
+      },
+      {
+        "bits": [
+          0,
+          1,
+          1,
+          0,
+          0
+        ],
+        "relative_word": 336,
+        "tick": 222
+      },
+      {
+        "bits": [
+          0,
+          1,
+          1,
+          0,
+          1
+        ],
+        "relative_word": 320,
+        "tick": 222
+      },
+      {
+        "bits": [
+          0,
+          1,
+          1,
+          1,
+          0
+        ],
+        "relative_word": 368,
+        "tick": 236
+      },
+      {
+        "bits": [
+          0,
+          1,
+          1,
+          1,
+          1
+        ],
+        "relative_word": 384,
+        "tick": 236
+      },
+      {
+        "bits": [
+          1,
+          0,
+          0
+        ],
+        "relative_word": 40,
+        "tick": 181
+      },
+      {
+        "bits": [
+          1,
+          0,
+          0,
+          0,
+          0
+        ],
+        "relative_word": 24,
+        "tick": 215
+      },
+      {
+        "bits": [
+          1,
+          0,
+          0,
+          0,
+          1
+        ],
+        "relative_word": 8,
+        "tick": 215
+      },
+      {
+        "bits": [
+          1,
+          0,
+          0,
+          1,
+          0
+        ],
+        "relative_word": 56,
+        "tick": 228
+      },
+      {
+        "bits": [
+          1,
+          0,
+          0,
+          1,
+          1
+        ],
+        "relative_word": 72,
+        "tick": 228
+      },
+      {
+        "bits": [
+          1,
+          0,
+          1
+        ],
+        "relative_word": 200,
+        "tick": 183
+      },
+      {
+        "bits": [
+          1,
+          0,
+          1,
+          0,
+          0
+        ],
+        "relative_word": 184,
+        "tick": 218
+      },
+      {
+        "bits": [
+          1,
+          0,
+          1,
+          0,
+          1
+        ],
+        "relative_word": 168,
+        "tick": 218
+      },
+      {
+        "bits": [
+          1,
+          0,
+          1,
+          1,
+          0
+        ],
+        "relative_word": 216,
+        "tick": 238
+      },
+      {
+        "bits": [
+          1,
+          0,
+          1,
+          1,
+          1
+        ],
+        "relative_word": 232,
+        "tick": 238
+      },
+      {
+        "bits": [
+          1,
+          1,
+          0
+        ],
+        "relative_word": 120,
+        "tick": 183
+      },
+      {
+        "bits": [
+          1,
+          1,
+          0,
+          0,
+          0
+        ],
+        "relative_word": 104,
+        "tick": 220
+      },
+      {
+        "bits": [
+          1,
+          1,
+          0,
+          0,
+          1
+        ],
+        "relative_word": 88,
+        "tick": 220
+      },
+      {
+        "bits": [
+          1,
+          1,
+          0,
+          1,
+          0
+        ],
+        "relative_word": 136,
+        "tick": 232
+      },
+      {
+        "bits": [
+          1,
+          1,
+          0,
+          1,
+          1
+        ],
+        "relative_word": 152,
+        "tick": 232
+      },
+      {
+        "bits": [
+          1,
+          1,
+          1
+        ],
+        "relative_word": 360,
+        "tick": 185
+      },
+      {
+        "bits": [
+          1,
+          1,
+          1,
+          0,
+          0
+        ],
+        "relative_word": 344,
+        "tick": 223
+      },
+      {
+        "bits": [
+          1,
+          1,
+          1,
+          0,
+          1
+        ],
+        "relative_word": 328,
+        "tick": 223
+      },
+      {
+        "bits": [
+          1,
+          1,
+          1,
+          1,
+          0
+        ],
+        "relative_word": 376,
+        "tick": 241
+      },
+      {
+        "bits": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "relative_word": 392,
+        "tick": 241
+      }
+    ]
+  }
+}
