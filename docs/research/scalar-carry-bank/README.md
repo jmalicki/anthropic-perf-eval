@@ -36,6 +36,8 @@ uv run python docs/research/scalar-carry-bank/full.py "$STUDY_DIR/four" --four
 uv run python docs/research/scalar-carry-bank/full.py "$STUDY_DIR/four-enabled" --four --force
 ```
 
+The follow-up proves these address ranges from the actual SSA, preserves scratch fields across overlapping packet loads, and measures the full 910/911 comparison. [Full physical bank and lower bounds](full-footprints.md)
+
 ## Preference under store demand
 
 The independent fixture also has a mode that writes 96 additional rows to disjoint Values words. Row `r` contains the eight input seed words plus `r` modulo 2³². Four interleaved address and value recurrences supply the rows from the runtime Values pointer. The replay checks all 768 new output words, both original outputs, and the complete remaining memory. Both arms run the same row generator and retain the original covers for the bank and sink.
