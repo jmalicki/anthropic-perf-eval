@@ -595,6 +595,64 @@
     ]
   },
   "plan_sha256": "30914845e152f874f55d454bf974112f1e80560e8cc150da380a12fd24a03bca",
+  "reduced": {
+    "deterministic_budget_per_arm": 1,
+    "native_tests_passed": 5,
+    "seed": 0,
+    "shared_high_with_valu_pressure": {
+      "forced": {
+        "bound": 15,
+        "cycles": 15,
+        "deterministic_time": 2.6877e-05,
+        "status": "OPTIMAL"
+      },
+      "offered": {
+        "bound": 14,
+        "cycles": 14,
+        "deterministic_time": 0.00014221,
+        "status": "OPTIMAL"
+      },
+      "offered_require_fma": {
+        "bound": 15,
+        "cycles": 15,
+        "deterministic_time": 2.6834e-05,
+        "status": "OPTIMAL"
+      },
+      "original": {
+        "bound": 14,
+        "cycles": 14,
+        "deterministic_time": 1.6751e-05,
+        "status": "OPTIMAL"
+      }
+    },
+    "unshared": {
+      "forced": {
+        "bound": 9,
+        "cycles": 9,
+        "deterministic_time": 0.006103831,
+        "status": "OPTIMAL"
+      },
+      "offered": {
+        "bound": 9,
+        "cycles": 9,
+        "deterministic_time": 0.000320309,
+        "status": "OPTIMAL"
+      },
+      "offered_require_fma": {
+        "bound": 9,
+        "cycles": 9,
+        "deterministic_time": 0.021134567,
+        "status": "OPTIMAL"
+      },
+      "original": {
+        "bound": 10,
+        "cycles": 10,
+        "deterministic_time": 0.024489679,
+        "status": "OPTIMAL"
+      }
+    },
+    "workers": 1
+  },
   "retiming_original_matcher": {
     "forced_gap3": {
       "h880": {

@@ -170,7 +170,6 @@ fn plain_parallel_word(op: &SsaOp) -> bool {
         && !op.live_out
         && op.earliest_issue.is_none()
         && op.select_choice_parent.is_none()
-        && op.produces_constant.is_none()
         && !op.packet_address_alternative
         && op.vselect_only_deps.is_empty()
         && op.fma_only_deps.is_empty()
@@ -179,7 +178,7 @@ fn plain_parallel_word(op: &SsaOp) -> bool {
 /// Peel one total scalar address operation with an authenticated constant.
 fn scalar_offset(graph: &SsaGraph, literals: &HashMap<VReg, u32>, reg: VReg) -> Option<(VReg, u32)> {
     let op = graph.def_op(reg)?;
-    if !plain_parallel_word(op) {
+    if !plain_parallel_word(op) || op.produces_constant.is_some() {
         return None;
     }
     let literal = |reg| literals.get(&reg).copied();

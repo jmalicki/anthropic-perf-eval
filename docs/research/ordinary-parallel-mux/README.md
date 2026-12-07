@@ -18,6 +18,21 @@ The ordered SSA proof independently verifies both branch differences for every l
 
 All four changed builds prove all 512 final memory words on each header, with zero SMT queries. Their physical tapes pass scratch dataflow, the graded frame check, and reference replay at seeds 123 and 9241 on both layouts. The offered greedy builds select the original VSELECT encoding at every offered site. All native CP-SAT choice variables remain Boolean. The forced model's projected floor rises from 881 to 889, while the offered model's projected floor is 880 in both versions. The original reserve model has a separate 882 lower bound. Its certificate covers the original model. [Original reserve bound](../native-reserve-startup-bound.md)
 
+## Matched reduced controls
+
+Each arm uses one worker, seed 0 and a budget of one deterministic unit. CP-SAT
+proves each optimum and lowers it for whole-memory replay on both headers.
+
+| Fixture | Original | Forced FMA | Offered | Offered with FMA required |
+| --- | ---: | ---: | ---: | ---: |
+| High mux is unshared | 10 | 9 | 9 | 9 |
+| Independent high-mux output and VALU pressure | 14 | 15 | 14 | 15 |
+
+The second fixture independently stores the high mux result, so the forced arm
+retains that mux. The solver picks the faster encoding when both are available.
+Refusal controls exercise unequal displacements, input dependence, an explicit
+release time and a forged constant alternative.
+
 ## Fixed-tape retiming
 
 The original eight-site forced tape has a matching 885-cycle floor at its emitted scratch placement. A fresh three-cycle scratch reuse guard relocates 8,270 components and verifies 146,121 reaching scratch reads. On that recolored tape, CP-SAT proves 880 infeasible in presolve at 0.00000009 deterministic units, even with synchronous scalarizations and exact ALU octet fusions available in the projected model. The 881 decision returns UNKNOWN. The separately regenerated offered tape with a four-cycle scratch reuse guard also returns UNKNOWN at 880. Both use their own generated source schedules as hints. These decisions cover the specific recolorings and encoding families.
