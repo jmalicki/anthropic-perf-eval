@@ -34,4 +34,4 @@ python docs/research/compact-child-record/build.py /tmp/compact-paid --direct
 python -m pytest -q tests/test_packet_records.py -k leased_packet_scratch
 ```
 
-Each output includes the SSA, physical kernel and a receipt. The driver verifies the protected frame, checks emitted dataflow against the source SSA on both benchmark headers with zero initial indices, and runs the benchmark reference comparison for seeds 123 and 9241 on both layouts. These are feasible schedules. Solver optimality and all-input source-to-reference equivalence were not established.
+Each output includes the SSA, physical kernel and a receipt. The driver verifies the protected frame, checks emitted dataflow against the source SSA on both benchmark headers with zero initial indices, and runs the benchmark reference comparison for seeds 123 and 9241 on both layouts. A separate temporal comparison of the banked and compact SSAs with two random samples per ABI and a zero-node SMT budget found no sample disagreement. Normalization alone proved 0 of 256 output words on each header. The schedules are feasible incumbents.
