@@ -2580,6 +2580,8 @@ pub enum TransformKind {
     PackXor,
     PackXorStrided,
     CancelXorMasks,
+    /// Fold the high bit of an exclusive three-bit packet address into a shared bias.
+    PacketAddressMixed,
     PacketGrandchildBank,
     SharedRoute,
     /// Small lane-uniform constant vectors derived from a dependency-free ones vector
@@ -2599,7 +2601,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 47] = [
+    pub const ALL: [TransformKind; 48] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2637,6 +2639,7 @@ impl TransformKind {
         TransformKind::PackXor,
         TransformKind::PackXorStrided,
         TransformKind::CancelXorMasks,
+        TransformKind::PacketAddressMixed,
         TransformKind::PacketGrandchildBank,
         TransformKind::SharedRoute,
         TransformKind::HeaderRead,
@@ -2705,6 +2708,7 @@ impl TransformKind {
             TransformKind::PackXor => "pack-xor",
             TransformKind::PackXorStrided => "pack-xor-strided",
             TransformKind::CancelXorMasks => "cancel-xor-masks",
+            TransformKind::PacketAddressMixed => "packet-address-mixed",
             TransformKind::SharedRoute => "shared-route",
             TransformKind::HeaderRead => "header-read",
             TransformKind::HeaderLoadForward => "header-load-forward",

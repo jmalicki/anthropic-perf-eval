@@ -129,3 +129,18 @@ def test_xor_mask_selector_keeps_an_already_raw_input(options, tmp_path):
     assert receipt["selected"] == "original"
     assert receipt["trials"][1]["transform_sites"]["cancel-xor-masks"] == 0
     assert chosen == original
+
+
+def test_address_cover_without_a_live_bias_keeps_original(options):
+    import scheduler_rs
+
+    from solver.ordinary_packet_layout import choose_address_cover
+
+    base = args_to_build_kwargs(None, use_git_sha=False, forest_height=4, batch_size=32, rounds=5, **options)
+    selected, receipt = choose_address_cover(base)
+    assert receipt["selected"] == "original"
+    assert receipt["trials"][0]["cycles"] == receipt["trials"][1]["cycles"]
+    assert receipt["trials"][1]["transform_sites"].get("packet-address-mixed", 0) == 0
+    original, _ = scheduler_rs.build_tick_tock_kernel_ssa(**base)
+    emitted, _ = scheduler_rs.build_tick_tock_kernel_ssa(**selected)
+    assert emitted == original
