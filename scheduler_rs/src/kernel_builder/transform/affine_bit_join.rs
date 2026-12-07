@@ -966,13 +966,21 @@ mod tests {
     fn full_bias_can_retire_only_a_non_authoritative_broadcast_tag() {
         let fixture_with_tag = |scalar_tag: bool| {
             let mut ctx = fixture(1, true, false, true);
+            let scalar = ctx
+                .ops
+                .iter()
+                .position(|op| op.opcode == Opcode::ConstChoice && op.produces_constant == Some(4))
+                .unwrap();
+            let zero = ctx.zero_vreg.unwrap();
             // This control isolates first-tag identity from named ALU menus.
             for op in &mut ctx.ops {
                 if let Some(menu) = &mut op.const_alternatives {
                     menu.truncate(2);
                 }
                 if !scalar_tag && op.opcode == Opcode::ConstChoice && op.produces_constant == Some(4) {
-                    op.opcode = Opcode::Const;
+                    op.engine = Engine::Flow;
+                    op.opcode = Opcode::AddImm;
+                    op.srcs = vec![Operand::VReg(zero), Operand::Imm(4)];
                     op.produces_constant = None;
                     op.const_alternatives = None;
                 }
@@ -990,9 +998,7 @@ mod tests {
                     .push(crate::types::ConstEncoding::Add { a_value: 4, b_value: 4 });
             }
             let graph = SsaGraph::new(&ctx.ops, &ctx.vector_group_lanes);
-            assert!(authentic_constant_words(&graph, ctx.zero_vreg));
-            let scalar =
-                ctx.ops.iter().position(|op| op.opcode == Opcode::ConstChoice && op.srcs == [Operand::Imm(4)]).unwrap();
+            assert!(authentic_constant_words(&graph, ctx.zero_vreg), "scalar_tag={scalar_tag}");
             let broadcast = ctx
                 .ops
                 .iter()
