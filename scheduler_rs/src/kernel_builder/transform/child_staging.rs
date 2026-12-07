@@ -247,6 +247,9 @@ fn prove(
         .ok_or("no ordered stride-three VSTORE stages followed by the three staged VLOADs")?;
     let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
     let site = check_site(program, &graph, nominated)?;
+    if !super::constant_proofs::authentic_constant_words(&graph, program.zero_vreg) {
+        return Err("staging requires authenticated positional constant encodings".into());
+    }
     let lease = TemporaryMemory::analyze_bounded(program, n_nodes, batch).map_err(|e| e.0)?;
     let effects: Vec<_> = site.stores.iter().chain(&site.loads).copied().collect();
     let extent = (VLEN - 1) * ORIGINAL_FIELDS + VLEN;
@@ -622,6 +625,18 @@ mod tests {
         };
         assert_eq!(reloads(&original), 3);
         assert_eq!(reloads(&compact), 2);
+    }
+
+    #[test]
+    fn refuses_noncanonical_address_constant_encodings() {
+        let mut program = fixture(false, false, false);
+        let header_address = program.ops.iter_mut().find(|op| op.produces_constant == Some(5)).unwrap();
+        header_address.const_alternatives.as_mut().unwrap().swap(0, 1);
+        let contract = benchmark::frame_preserving();
+        assert!(matches!(
+            prove(&program, NODES, BATCH, &contract),
+            Err(reason) if reason.contains("positional constant encodings")
+        ));
     }
 
     #[cfg(feature = "cpsat")]
