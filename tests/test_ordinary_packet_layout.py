@@ -273,6 +273,14 @@ def test_joint_packets_derive_its_own_address_choices(options):
         args_to_build_kwargs(**options, auto_joint_packet_portfolio=True, address_forms={"r3.g0": "b"})
 
 
+def test_record_chain_producer_requires_fresh_ordinary_emission(options):
+    from solver.joint_packet_portfolio import choose_record_chain
+
+    native = args_to_build_kwargs(**options, transform=["pure-cse"], use_git_sha=False)
+    with pytest.raises(ValueError, match="ordinary emission"):
+        choose_record_chain(native, native)
+
+
 @pytest.mark.parametrize(
     ("kind", "rnd", "opcode", "corrupt"),
     [

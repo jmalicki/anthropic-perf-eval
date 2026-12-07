@@ -11,7 +11,11 @@ the first non-record gather when the original SSA supports it.
 The matcher runs on a fresh canonical emission from the compiler. Its
 cached-boundary check recognizes the native selector and its live payload
 operand. The compiler's existing cached selector semantics supply the
-leaf/predicate relation used at that boundary.
+leaf/predicate relation used at that boundary. The shared ordinary options
+guard rejects caller-supplied emission, transform and subprogram plans
+before the chooser emits a source. The native `emit_cached_level_select`
+and `emit_select_tree` build the selector from the real staged Tree nodes
+and canonical path bits.
 
 The chooser tries child-first and root-first contiguous triples. It uses
 the requested batch size to bound complete eight-word loads, and calls the

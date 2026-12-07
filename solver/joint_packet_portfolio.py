@@ -14,6 +14,7 @@ from scripts.inspect_schedule import Schedule
 from scripts.research.ssa_slot_cut import IssuedGraph
 from solver.count_bounds.leased_records import inventory
 from solver.count_bounds.record_layouts import verify_shape
+from solver.ordinary_packet_layout import require_ordinary
 
 ENGINES = ("alu", "valu", "flow", "load", "store")
 PORTS = (*ENGINES, "lanes")
@@ -267,6 +268,7 @@ def choose_record_chain(ordinary, fallback, *, score=None):
     """Price typed record providers against the already selected public program."""
     import scheduler_rs
 
+    require_ordinary(ordinary)
     batch = ordinary["batch_size"]
     if not ordinary["values_only"] or batch < VLEN or batch % VLEN:
         return fallback

@@ -21,9 +21,7 @@ def fixed_issue_floor(issues):
     return max((issues[e] + SLOT_LIMITS[e] - 1) // SLOT_LIMITS[e] for e in ("alu", "valu", "load", "store", "flow"))
 
 
-def choose(options):
-    import scheduler_rs
-
+def require_ordinary(options):
     if options["index_form"] != "mirrored" or options["select_bit_source"] != "path":
         raise ValueError("automatic packet bands require mirrored index and path bits")
     if options["execution_contract"] != "graded" or options["tree_reduce_max_depth"] != 3:
@@ -49,6 +47,11 @@ def choose(options):
     if any(options.get(key) for key in incompatible) or options.get("deep_pointer_mode") not in {None, "off"}:
         raise ValueError("automatic packet bands require an ordinary emission without a separate layout or transform")
 
+
+def choose(options):
+    import scheduler_rs
+
+    require_ordinary(options)
     shape = ("forest_height", "n_nodes", "batch_size", "rounds", "values_only", "memory_contract")
     layouts = json.loads(scheduler_rs.ordinary_packet_layouts(*(options[key] for key in shape)))
     metadata = json.loads(options["run_options_json"])
