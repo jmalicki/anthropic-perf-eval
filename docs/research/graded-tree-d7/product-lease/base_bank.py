@@ -184,12 +184,61 @@ def verify_banks(tape, proof):
     return len(bank)
 
 
+def checked_slot_map(original, retimed, pairs):
+    """Authenticate each remapped issue, including pre-bundle reaching scratch versions."""
+    before = VersionProgram(original, problem.SCRATCH_SIZE).instructions
+    after = VersionProgram(retimed, problem.SCRATCH_SIZE).instructions
+    mapping = {}
+    for pair in pairs:
+        if len(pair) != 2 or any(
+            len(ref) != 3 or type(ref[0]) is not int or type(ref[2]) is not int or not isinstance(ref[1], str)
+            for ref in pair
+        ):
+            raise ValueError("invalid slot reference")
+        old, new = map(tuple, pair)
+        if old in mapping:
+            raise ValueError("duplicate original slot")
+        mapping[old] = new
+    if (
+        mapping.keys() != before.keys()
+        or len(set(mapping.values())) != len(mapping)
+        or set(mapping.values()) != after.keys()
+    ):
+        raise ValueError("slot map must bijectively cover both tapes")
+    versions = {}
+    reads = []
+    for old, new in mapping.items():
+        src, dst = before[old], after[new]
+        fields = {o.field for o in src.operands}
+        if (
+            old[1] != new[1]
+            or len(src.slot) != len(dst.slot)
+            or any(src.slot[i] != dst.slot[i] for i in range(len(src.slot)) if i not in fields)
+        ):
+            raise ValueError("slot map changes an opcode or immediate")
+        for left, right in zip(src.operands, dst.operands, strict=True):
+            words = zip(left.words, right.words, strict=True)
+            if left.write:
+                versions.update(words)
+            else:
+                reads.extend(words)
+    for old_word, new_word in reads:
+        if old_word < problem.SCRATCH_SIZE and new_word < problem.SCRATCH_SIZE:
+            continue  # All scratch words start at zero.
+        if versions.get(old_word) != new_word:
+            raise ValueError("slot map changes a reaching scratch definition")
+    return mapping
+
+
 def main():
+    if not __debug__:
+        raise SystemExit("verification requires Python assertions; run without -O")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("audit", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--provenance", type=Path, required=True)
+    parser.add_argument("--bank-source", type=Path, help="original bank tape recorded in provenance")
     parser.add_argument("--check-slot-map", type=Path, help="verify a retimed output with the existing provenance")
     parser.add_argument("--retimed-provenance", type=Path, help="write remapped provenance for the retimed output")
     args = parser.parse_args()
@@ -197,7 +246,12 @@ def main():
         tape = json.loads(args.output.read_bytes())
         proof = json.loads(args.provenance.read_bytes())
         assert instruction_digest(json.loads(args.source.read_bytes())) == proof["source_sha256"]
-        old_to_new = {tuple(old): tuple(new) for old, new in json.loads(args.check_slot_map.read_bytes())}
+        if args.bank_source is None:
+            parser.error("--check-slot-map requires --bank-source")
+        original = json.loads(args.bank_source.read_bytes())
+        if instruction_digest(original) != proof["tape_sha256"]:
+            raise ValueError("original bank tape differs from the recorded provenance")
+        old_to_new = checked_slot_map(original, tape, json.loads(args.check_slot_map.read_bytes()))
         for row in proof["retained"]:
             row[1] = old_to_new[tuple(row[1])]
         for row in proof["stages"]:
