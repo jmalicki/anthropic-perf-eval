@@ -1,0 +1,253 @@
+{
+  "complementary_splits": [
+    {
+      "issue": 2942,
+      "surviving_branch_dates": [
+        39073,
+        39624
+      ],
+      "threshold": 152,
+      "unconditional_date_deletions": 0
+    },
+    {
+      "issue": 3181,
+      "surviving_branch_dates": [
+        39599,
+        39620
+      ],
+      "threshold": 196,
+      "unconditional_date_deletions": 0
+    },
+    {
+      "issue": 46,
+      "surviving_branch_dates": [
+        39616,
+        38618
+      ],
+      "threshold": 6,
+      "unconditional_date_deletions": 0
+    },
+    {
+      "issue": 44,
+      "surviving_branch_dates": [
+        39618,
+        39622
+      ],
+      "threshold": 4,
+      "unconditional_date_deletions": 0
+    },
+    {
+      "issue": 21,
+      "surviving_branch_dates": [
+        39618,
+        38612
+      ],
+      "threshold": 5,
+      "unconditional_date_deletions": 0
+    },
+    {
+      "issue": 3179,
+      "surviving_branch_dates": [
+        39600,
+        39616
+      ],
+      "threshold": 195,
+      "unconditional_date_deletions": 0
+    },
+    {
+      "issue": 950,
+      "surviving_branch_dates": [
+        39427,
+        39452
+      ],
+      "threshold": 50,
+      "unconditional_date_deletions": 0
+    },
+    {
+      "issue": 3,
+      "surviving_branch_dates": [
+        39624,
+        38579
+      ],
+      "threshold": 2,
+      "unconditional_date_deletions": 0
+    },
+    {
+      "issue": 4,
+      "surviving_branch_dates": [
+        39624,
+        39146
+      ],
+      "threshold": 1,
+      "unconditional_date_deletions": 0
+    },
+    {
+      "issue": 870,
+      "surviving_branch_dates": [
+        39441,
+        39558
+      ],
+      "threshold": 47,
+      "unconditional_date_deletions": 0
+    },
+    {
+      "issue": 2084,
+      "surviving_branch_dates": [
+        39213,
+        39294
+      ],
+      "threshold": 106,
+      "unconditional_date_deletions": 0
+    },
+    {
+      "issue": 6,
+      "surviving_branch_dates": [
+        39623,
+        38465
+      ],
+      "threshold": 3,
+      "unconditional_date_deletions": 0
+    },
+    {
+      "issue": 66,
+      "surviving_branch_dates": [
+        39619,
+        39286
+      ],
+      "threshold": 7,
+      "unconditional_date_deletions": 0
+    },
+    {
+      "issue": 22,
+      "surviving_branch_dates": [
+        39620,
+        39245
+      ],
+      "threshold": 4,
+      "unconditional_date_deletions": 0
+    },
+    {
+      "issue": 20,
+      "surviving_branch_dates": [
+        39620,
+        39243
+      ],
+      "threshold": 4,
+      "unconditional_date_deletions": 0
+    },
+    {
+      "issue": 23,
+      "surviving_branch_dates": [
+        39616,
+        39621
+      ],
+      "threshold": 5,
+      "unconditional_date_deletions": 0
+    },
+    {
+      "issue": 36,
+      "surviving_branch_dates": [
+        39621,
+        39621
+      ],
+      "threshold": 7,
+      "unconditional_date_deletions": 0
+    }
+  ],
+  "exact": {
+    "original": {
+      "branches": 131758,
+      "conflicts": 4318,
+      "dates": 39626,
+      "deterministic_time": 2.0203578714840797,
+      "guarded_date_rows": 0,
+      "rows": 25577,
+      "status": "UNKNOWN",
+      "variables": 3186
+    },
+    "regional": {
+      "branches": 125929,
+      "conflicts": 4461,
+      "dates": 39626,
+      "deterministic_time": 2.000004860917137,
+      "guarded_date_rows": 0,
+      "rows": 26012,
+      "status": "UNKNOWN",
+      "variables": 3186
+    }
+  },
+  "matching_support_cases": 686,
+  "region": {
+    "eligible_pairs": 4343153,
+    "inspected_pairs": 607,
+    "largest_individual_bounds": [
+      [
+        198,
+        3,
+        3075,
+        3122,
+        11
+      ],
+      [
+        198,
+        3,
+        3011,
+        3122,
+        19
+      ],
+      [
+        198,
+        3,
+        3001,
+        3114,
+        19
+      ],
+      [
+        198,
+        1,
+        3107,
+        3181,
+        17
+      ],
+      [
+        198,
+        1,
+        2941,
+        3011,
+        6
+      ]
+    ],
+    "propagated_floor": 198,
+    "raised_releases": 0,
+    "stronger_lags": 441
+  },
+  "root_dates": {
+    "199": null,
+    "200": 39626
+  },
+  "source": {
+    "backward": {
+      "histogram_cells": 174507054,
+      "lag_merges": 27281632,
+      "resource_cohorts": 15779
+    },
+    "digest": "1066111d417cb9e24fb6185a8a0c72e5dc03d2ffa0605c2f5470b71d997c25f4",
+    "floor": 198,
+    "forward": {
+      "histogram_cells": 105986522,
+      "lag_merges": 29718584,
+      "resource_cohorts": 15052
+    },
+    "tape": "f9015324cd63b2588f3cabfde64d8aacb8ad2e5cb977cea0459abbaa3f1b44f9"
+  },
+  "threshold_lp": {
+    "deterministic_cap": 150,
+    "fractional_thresholds": 26805,
+    "iterations": 49938,
+    "objective": 0.0,
+    "rows": 116980,
+    "status": 0,
+    "variables": 37440,
+    "verified": true
+  }
+}

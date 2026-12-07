@@ -250,3 +250,38 @@ To reproduce the extended run, invoke the same Hall command with horizon 200 onl
 The census takes the native kernel and corresponding native SSA at the
 same clocks. When physical retiming changes clocks, omit
 `--physical-scratch-retime` for the census rebuild.
+
+### Matching and relaxation at horizon 200
+
+A second diagnostic checks all supported issue dates for each engine using
+capacitated matching, alternating with exact precedence propagation.
+Exhaustive enumeration verifies the matching filter on 686 tiny instances.
+The 199-date infeasibility already has the independent Hall certificate above.
+At 200, the matching fixed point retains 39,626 issue dates. The original
+near-saturated split and sixteen further degree-ranked complementary splits
+remove zero unconditional dates. Neither side of any split refutes the target.
+
+A separate resource cut charges jobs between a reachable predecessor and
+successor. If the charged jobs share an engine of capacity `c`, every one
+has distance at least `p` from the predecessor and distance at least `q`
+to the successor, then the endpoint lag is at least
+`p + q + ceil(jobs/c) - 1`. The cut generator finds 441 stronger lags.
+Both exact models, with and without these cuts, stay UNKNOWN within a
+2 deterministic-unit limit each. The clock domains remain derived from
+proved releases and drains, with no source-date caps.
+
+The continuous threshold LP retains every precedence and all 441 lag cuts,
+with service slack as its objective. A zero-slack optimum passes the
+(10^{-6}) solution check and leaves 27,252 fractional thresholds. This
+shows that the LP does not refute 200. The fixed physical 200–201 interval
+is unchanged. [Receipt](h200-relaxation-receipt.json)
+
+Use the exact 201-cycle chain from the reduced recipe above. The driver
+authenticates its ordered tape digest and rebuilds the physical graph and
+window proof directly.
+
+```sh
+PYTHONHASHSEED=0 PYTHONPATH=packages/cpsat_lab:. \
+  python docs/research/ordinary-record-chain/h200_relaxation.py \
+  short-chain.kernel.json --out "$RESULTS/h200-relaxation"
+```
