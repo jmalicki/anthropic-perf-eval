@@ -17,6 +17,17 @@ The existing vector expressions `1+2`, `3*3`, `2<<3`, and `FMA(2,16,1)` supply s
 
 See the [full native receipts and supplier IDs](full-native.json).
 
+## Matched native CP-SAT controls
+
+A reduced program uses an independently needed vector 9 for a scalar result. The cold scalar consumer adds a dependency and takes 7 cycles with reuse, up from 6. With a longer, observed vector tail, both implementations finish in 8 cycles. Each forced reuse saves one LOAD. The original and replayed lowered code agree on the whole memory image for four input words, including the largest unsigned word. Separate checks retain a live numeric menu supplier, reject a malformed constant menu and leave an earlier consumer on its original literal.
+
+| Fixture | Original cycles / LOAD | Forced reuse cycles / LOAD |
+|---|---:|---:|
+| Cold | 6 / 5 | 7 / 4 |
+| Longer vector tail | 8 / 5 | 8 / 4 |
+
+Each native solve reaches its makespan bound with one worker, seed zero, and a one-unit deterministic budget. All four runs consume less than 0.000008 deterministic units. The flag forces eligible reuse. A joint CP choice between issuing the scalar and reusing its lane is outside this experiment. [Reduced native receipts](reduced.txt)
+
 ## Reproduction
 
 Use the native extension built at this source revision and the existing compact-record driver.
@@ -26,4 +37,11 @@ d=docs/research/compact-child-record
 PYTHONPATH="$NATIVE:." python "$d/build.py" "$OUT/original" --direct --verbose --post-transform late-pure-cse
 PYTHONPATH="$NATIVE:." python "$d/build.py" "$OUT/resident" --direct --verbose \
   --post-transform late-pure-cse --post-transform resident-vector-literal
+```
+
+Run the reduced native controls with the repository's CP-SAT build environment.
+
+```sh
+BUILD_FROM_PROJECT_ROOT=1 cargo test --manifest-path scheduler_rs/Cargo.toml \
+  --features cpsat --lib resident_vector_literal -- --nocapture
 ```
