@@ -161,6 +161,39 @@ pub(crate) fn apply_parallel_mux(
     apply_select_delta(program, layout, force_fma, true)
 }
 
+fn plain_parallel_word(op: &SsaOp) -> bool {
+    op.trace_id.is_none()
+        && op.keep_live.is_none()
+        && op.mem_loc.is_none()
+        && op.delta_vreg.is_none()
+        && op.sub_temp_vreg.is_none()
+        && !op.live_out
+        && op.earliest_issue.is_none()
+        && op.select_choice_parent.is_none()
+        && !op.packet_address_alternative
+        && op.vselect_only_deps.is_empty()
+        && op.fma_only_deps.is_empty()
+}
+
+/// Peel one total scalar address operation with an authenticated constant.
+fn scalar_offset(graph: &SsaGraph, literals: &HashMap<VReg, u32>, reg: VReg) -> Option<(VReg, u32)> {
+    let op = graph.def_op(reg)?;
+    if !plain_parallel_word(op) || op.produces_constant.is_some() {
+        return None;
+    }
+    let literal = |reg| literals.get(&reg).copied();
+    match (op.engine, op.opcode, op.srcs.as_slice()) {
+        (Engine::Alu, Opcode::Add, [Operand::VReg(a), Operand::VReg(b)]) => {
+            literal(*b).map(|c| (*a, c)).or_else(|| literal(*a).map(|c| (*b, c)))
+        }
+        (Engine::Alu, Opcode::Sub, [Operand::VReg(base), Operand::VReg(offset)]) => {
+            literal(*offset).map(|c| (*base, c.wrapping_neg()))
+        }
+        (Engine::Flow, Opcode::AddImm, [Operand::VReg(base), Operand::Imm(offset)]) => Some((*base, *offset as u32)),
+        _ => None,
+    }
+}
+
 // Prove a uniform lane displacement for two branches. Shared arbitrary
 // words cancel by register identity. Recurse through only total operations.
 fn displacement(graph: &SsaGraph, literals: &HashMap<VReg, u32>, a: VReg, b: VReg, depth: u8) -> Option<u32> {
@@ -173,11 +206,21 @@ fn displacement(graph: &SsaGraph, literals: &HashMap<VReg, u32>, a: VReg, b: VRe
     if depth == 0 {
         return None;
     }
+    let recurse = |left, right| displacement(graph, literals, left, right, depth - 1);
+    if let Some((base, offset)) = scalar_offset(graph, literals, a) {
+        if let Some(delta) = recurse(base, b) {
+            return Some(delta.wrapping_add(offset));
+        }
+    }
+    if let Some((base, offset)) = scalar_offset(graph, literals, b) {
+        if let Some(delta) = recurse(a, base) {
+            return Some(delta.wrapping_sub(offset));
+        }
+    }
     let (x, y) = (graph.def_op(a)?, graph.def_op(b)?);
-    if x.engine != y.engine || x.opcode != y.opcode {
+    if !plain_parallel_word(x) || !plain_parallel_word(y) || x.engine != y.engine || x.opcode != y.opcode {
         return None;
     }
-    let recurse = |left, right| displacement(graph, literals, left, right, depth - 1);
     match (x.engine, x.opcode, x.srcs.as_slice(), y.srcs.as_slice()) {
         (Engine::Valu, Opcode::Vbroadcast, [Operand::VReg(i)], [Operand::VReg(j)]) => recurse(*i, *j),
         (
@@ -198,7 +241,7 @@ fn parallel_delta(graph: &SsaGraph, literals: &HashMap<VReg, u32>, yes: VReg, no
     let read = |v| {
         let op = graph.def_op(v)?;
         let [Operand::VReg(p), Operand::VReg(a), Operand::VReg(b)] = op.srcs.as_slice() else { return None };
-        (op.engine == Engine::Flow && op.opcode == Opcode::Vselect).then_some((*p, *a, *b))
+        (plain_parallel_word(op) && op.engine == Engine::Flow && op.opcode == Opcode::Vselect).then_some((*p, *a, *b))
     };
     let ((p, a, b), (q, c, d)) = (read(yes)?, read(no)?);
     if p != q {
@@ -462,7 +505,7 @@ mod tests {
         }
     }
 
-    fn parallel_fixture(unequal: bool, observe_high: bool, pressure: usize) -> SsaProgram {
+    fn parallel_fixture(unequal: bool, observe_high: bool, pressure: usize, offsets: bool) -> SsaProgram {
         let mut emit = SsaEmitContext::new();
         emit.reserve_zero_vreg();
         let header = emit.emit_const_choice(6);
@@ -481,10 +524,19 @@ mod tests {
         }
         let pbit = emit.emit_valu(Opcode::Lt, late, y);
         let qbit = emit.emit_valu(Opcode::Eq, x, y);
-        let [a, b, c, d] = [10, 8, 6, if unequal { 3 } else { 4 }].map(|k| {
-            let s = emit.emit_const_choice(k);
-            emit.emit_vbroadcast(s)
-        });
+        let [a, b, c, d] = if offsets {
+            let common = emit.decompose_vector(x)[0];
+            let k = emit.emit_const_choice(12);
+            let high_a = emit.emit_alu(Opcode::Sub, common, k);
+            let low_b = emit.emit_add_imm(common, 6);
+            let high_b = emit.emit_add_imm(common, if unequal { -5 } else { -6 });
+            [common, low_b, high_a, high_b].map(|v| emit.emit_vbroadcast(v))
+        } else {
+            [10, 8, 6, if unequal { 3 } else { 4 }].map(|k| {
+                let s = emit.emit_const_choice(k);
+                emit.emit_vbroadcast(s)
+            })
+        };
         let low = emit.emit_vselect(qbit, b, a);
         let high = emit.emit_vselect(qbit, d, c);
         let mut out = emit.emit_vselect(pbit, high, low);
@@ -524,16 +576,19 @@ mod tests {
 
     #[test]
     fn parallel_mux_rejects_unequal_arm_displacements() {
-        let (_, report) =
-            apply_parallel_mux(parallel_fixture(true, false, 0), MemoryLayout::problem_with_tree(NODES, BATCH), true)
-                .unwrap();
+        let (_, report) = apply_parallel_mux(
+            parallel_fixture(true, false, 0, false),
+            MemoryLayout::problem_with_tree(NODES, BATCH),
+            true,
+        )
+        .unwrap();
         assert_eq!(report.n_sites(), 0);
     }
 
     #[test]
     fn parallel_mux_requires_common_inner_predicate_and_boolean_outer_predicate() {
         for change_inner in [true, false] {
-            let mut program = parallel_fixture(false, false, 0);
+            let mut program = parallel_fixture(false, false, 0, false);
             let nodes: Vec<_> =
                 program.ops.iter().enumerate().filter(|(_, op)| op.opcode == Opcode::Vselect).map(|(i, _)| i).collect();
             if change_inner {
@@ -554,7 +609,7 @@ mod tests {
         use crate::kernel_builder::pipeline::{PipelineConfig, PipelineContext};
         use crate::types::ConstEncoding;
         for (shared, named) in [(false, false), (true, false), (false, true)] {
-            let mut source = parallel_fixture(false, shared, 0);
+            let mut source = parallel_fixture(false, shared, 0, false);
             for op in &mut source.ops {
                 if let Some(alts) = &mut op.const_alternatives {
                     alts.truncate(2);
@@ -730,7 +785,7 @@ mod tests {
         for (shared, pressure, expected) in [(false, 0, [10, 9, 9, 9]), (true, 3, [14, 15, 14, 15])] {
             assert_eq!(
                 schedule_controls(
-                    parallel_fixture(false, shared, pressure),
+                    parallel_fixture(false, shared, pressure, false),
                     ParallelMuxFma,
                     ParallelMuxDelta,
                     crate::cpsat_scheduler::ConstChoiceMode::ForceLoad
@@ -746,7 +801,7 @@ mod tests {
         use crate::cpsat_scheduler::ConstChoiceMode;
         use crate::kernel_builder::config::TransformKind::*;
         for mode in [ConstChoiceMode::Optimize, ConstChoiceMode::ForceAddImm] {
-            let mut source = parallel_fixture(false, false, 0);
+            let mut source = parallel_fixture(false, false, 0, false);
             for op in &mut source.ops {
                 if let Some(alts) = &mut op.const_alternatives {
                     alts.truncate(2);
@@ -754,6 +809,59 @@ mod tests {
             }
             let cycles = schedule_controls(source, ParallelMuxFma, ParallelMuxDelta, mode);
             assert!(cycles[2] <= cycles[0] && cycles[2] <= cycles[1]);
+        }
+    }
+
+    #[test]
+    fn parallel_mux_accepts_one_sided_offsets_and_rejects_unequal_offsets() {
+        let layout = MemoryLayout::problem_with_tree(NODES, BATCH);
+        let original = parallel_fixture(false, false, 0, true);
+        let (forced, report) = apply_parallel_mux(clone_program(&original), layout, true).unwrap();
+        assert_eq!(report.n_sites(), 1);
+        for common in [0, 4, u32::MAX - 2] {
+            for mut input in images() {
+                let values = input[6] as usize;
+                input[values] = common;
+                let mut expected = input.clone();
+                let mut actual = input;
+                interp::run(&original, &mut expected).unwrap();
+                interp::run(&forced, &mut actual).unwrap();
+                assert_eq!(actual, expected);
+            }
+        }
+        let (_, refused) = apply_parallel_mux(parallel_fixture(true, false, 0, true), layout, true).unwrap();
+        assert_eq!(refused.n_sites(), 0);
+        let mut input_dependent = parallel_fixture(false, false, 0, true);
+        let subtraction = input_dependent.ops.iter_mut().find(|op| op.opcode == Opcode::Sub).unwrap();
+        subtraction.srcs[1] = subtraction.srcs[0].clone();
+        let (_, refused) = apply_parallel_mux(input_dependent, layout, true).unwrap();
+        assert_eq!(refused.n_sites(), 0);
+
+        let mut ordered = parallel_fixture(false, false, 0, true);
+        ordered.ops.iter_mut().find(|op| op.opcode == Opcode::Sub).unwrap().earliest_issue = Some(4);
+        let (_, refused) = apply_parallel_mux(ordered, layout, true).unwrap();
+        assert_eq!(refused.n_sites(), 0);
+        let mut forged = parallel_fixture(false, false, 0, true);
+        let offset = forged.ops.iter_mut().find(|op| op.produces_constant == Some(12)).unwrap();
+        offset.const_alternatives =
+            Some(vec![crate::types::ConstEncoding::Load, crate::types::ConstEncoding::AddImm { value: 13 }]);
+        let (_, refused) = apply_parallel_mux(forged, layout, true).unwrap();
+        assert_eq!(refused.refused.as_deref(), Some("collected-field select requires proved constant encodings"));
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn parallel_mux_offset_schedules_and_replays() {
+        use crate::cpsat_scheduler::ConstChoiceMode;
+        use crate::kernel_builder::config::TransformKind::*;
+        for (shared, pressure) in [(false, 0), (true, 3)] {
+            let cycles = schedule_controls(
+                parallel_fixture(false, shared, pressure, true),
+                ParallelMuxFma,
+                ParallelMuxDelta,
+                ConstChoiceMode::ForceLoad,
+            );
+            assert!(cycles[2] <= cycles[0].min(cycles[3]));
         }
     }
 

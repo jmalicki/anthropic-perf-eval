@@ -109,3 +109,68 @@ def minimum_granted_groups(
         **({"witness_total_work": total} if replacement_costs is not None else {}),
         "deterministic": solver.response_proto.deterministic_time,
     }
+
+
+def project_word_dependencies(order, inputs, outputs, replacements, *, check_paths=True):
+    """Contract selectable operations into zero-work, per-word dependency ports.
+
+    Inputs name reaching versions as (operation, output word) pairs. An entry
+    in replacements gives the input versions a furnished output still needs.
+    Other outputs of a replaced operation are available without prerequisites.
+    Unreplaced operations issue atomically. The result maps each real issue to
+    the real predecessors that must already have issued.
+
+    If check_paths is set, also check that retaining an original operation can
+    only strengthen the projected timing graph. A check sees all earlier ports
+    in their contracted form. This is a timing check on named dependencies.
+    The caller must establish the semantic validity of the replacement itself.
+    """
+    bits = {}
+    if check_paths:
+        sources = {v for ports in replacements.values() for deps in ports.values() for v in deps}
+        bits = {v: 1 << i for i, v in enumerate(sources)}
+    visited = set()
+    paths = {}
+    writers = {}
+    projected = {}
+    for node in order:
+        if node in visited:
+            raise ValueError("duplicate operation in projection order")
+        visited.add(node)
+        previous = inputs[node]
+        real = set()
+        seen = 0
+        for version in previous:
+            if version not in writers:
+                raise ValueError("original operand has no earlier word version")
+            real.update(writers[version])
+            if check_paths:
+                seen |= paths[version]
+        ports = replacements.get(node)
+        if ports is None:
+            projected[node] = real
+        elif ports.keys() - outputs[node]:
+            raise ValueError("replacement names an unknown output word")
+        for word in outputs[node]:
+            result = node, word
+            if ports is None:
+                writers[result] = (node,)
+                if check_paths:
+                    paths[result] = seen | bits.get(result, 0)
+                continue
+            parents = set()
+            inherited = bits.get(result, 0)
+            for version in ports.get(word, ()):
+                if version not in writers:
+                    raise ValueError("replacement requires an unavailable version")
+                if check_paths and not seen & bits[version]:
+                    raise ValueError("replacement adds a dependency after earlier ports are contracted")
+                parents.update(writers[version])
+                if check_paths:
+                    inherited |= paths[version]
+            writers[result] = parents
+            if check_paths:
+                paths[result] = inherited
+    if replacements.keys() - visited:
+        raise ValueError("replacement names an unknown operation")
+    return projected
