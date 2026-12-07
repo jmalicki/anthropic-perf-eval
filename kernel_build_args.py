@@ -366,7 +366,7 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "early-select-bit", "tree-access",
                    "memory-forward", "loaded-address-field", "collected-field-select-delta", "parallel-mux-delta", "parallel-mux-fma", "collected-field-select-fma",
                    "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "snapshot-table", "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "address-cse", "observed-vload-lanes", "resident-vector-literal", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "header-load-forward", "pointer-increments", "dead-vstore-padding",
+                   "snapshot-table", "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "address-cse", "observed-vload-lanes", "resident-vector-literal", "pack-xor", "pack-xor-strided", "cancel-xor-masks", "packet-grandchild-bank", "shared-route", "header-read", "header-load-forward", "pointer-increments", "dead-vstore-padding",
                    "compact-child-staging", "vector-constants", "vector-constants-choice", "hash-tail-fold"]
 
 
@@ -500,6 +500,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "forest_height, up to and including the first wrap round (the chain to the first gather). Proof: R18-select-xor-pushdown")
     group.add_argument("--shallow-packet-groups", type=int, nargs="*", default=None, metavar="N",
                        help="depth-3/4 packet group prefixes, one count per complete visit")
+    group.add_argument("--auto-xor-masks", action="store_true",
+                       help="Compare the original and common-XOR-mask cancellation before scheduling the selected emission")
     group.add_argument("--auto-packet-band", action="store_true",
                        help="Place legal native sibling and descendant packet layouts, keeping the fastest ordinary or packet arm")
     group.add_argument("--packet-groups", type=int, default=None, metavar="N",
@@ -1508,6 +1510,10 @@ def args_to_build_kwargs(
     if "choice_restrictions" in cpsat_tuning:
         restr = dict(cpsat_tuning["choice_restrictions"])
         cert_model_options = restr.pop("_model_options", None)
+        if cert_model_options is not None:
+            from solver.count_bounds.pipeline import ADDRESS_REWRITE_DEFAULTS
+
+            cert_model_options = ADDRESS_REWRITE_DEFAULTS | cert_model_options
         cpsat_tuning["choice_restrictions"] = restr
         if (restr.get("fix_not") or restr.get("count_rows")) and cpsat_tuning.get("symmetry_rows", "none") != "none":
             raise ValueError("--choice-restrictions with restrictions needs --cpsat-symmetry-rows none: "
@@ -1597,14 +1603,14 @@ def args_to_build_kwargs(
     }
     git_sha = _get_git_sha() if use_git_sha else None
     enable_cse = False if get("no_cse_groups", False) else None
-    if cpsat_tuning.get("choice_restrictions") and get("auto_packet_band"):
-        raise ValueError("automatic packet bands cannot use choice restrictions from another emission")
-    if cpsat_tuning.get("makespan_lower_bound") and get("auto_packet_band"):
-        raise ValueError("automatic packet bands cannot use a makespan certificate from another emission")
-    if cert_model_options is not None:
-        from solver.count_bounds.pipeline import ADDRESS_REWRITE_DEFAULTS
-
-        cert_model_options = ADDRESS_REWRITE_DEFAULTS | cert_model_options
+    if get("auto_packet_band") and get("auto_xor_masks"):
+        raise ValueError("select one automatic emission policy")
+    auto_emission = get("auto_packet_band") or get("auto_xor_masks")
+    if cpsat_tuning.get("choice_restrictions") and auto_emission:
+        raise ValueError("automatic emission cannot use choice restrictions from another emission")
+    if cpsat_tuning.get("makespan_lower_bound") and auto_emission:
+        raise ValueError("automatic emission cannot use a makespan certificate from another emission")
+    if cert_model_options:
         diff = {k: (v, run_options.get(k)) for k, v in cert_model_options.items() if run_options.get(k) != v}
         if diff:
             raise ValueError(f"the count-bounds certificate is about other model options (certificate, this build): {diff}")
@@ -1706,4 +1712,10 @@ def build_kernel_with_args(
         kwargs, receipt = choose(kwargs)
         if verbose:
             print(f"Packet layout choice: {receipt['selected']} ({receipt['legal_layouts']} legal layouts)", flush=True)
+    if overrides.get("auto_xor_masks", getattr(args, "auto_xor_masks", False)):
+        from solver.ordinary_packet_layout import choose_xor_masks
+
+        kwargs, receipt = choose_xor_masks(kwargs)
+        if verbose:
+            print(f"XOR mask choice: {receipt['selected']}", flush=True)
     return scheduler_rs.build_tick_tock_kernel_ssa(**kwargs)

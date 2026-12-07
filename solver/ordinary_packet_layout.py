@@ -6,11 +6,14 @@ import json
 from problem import SLOT_LIMITS, VLEN
 
 
-_CLEANUP = ["coalesce-loads", "pure-cse", "vector-constants", "hash-tail-fold", "header-read", "pointer-increments"]
+_PREP = ["coalesce-loads", "pure-cse"]
+_LATE_CLEANUP = ["vector-constants", "hash-tail-fold", "header-read", "pointer-increments"]
+_CLEANUP = _PREP + _LATE_CLEANUP
 _BANK = ["packet-grandchild-bank"]
-# The affine matcher consumes typed logical operands. Run it before late
-# header/constant lowering, and retain both the plain and affine layouts.
-_AFFINE_BANK = _CLEANUP[:2] + ["affine-packet-address", *_BANK] + _CLEANUP[2:]
+# The affine matcher consumes typed logical operands. It precedes the late
+# cleanup, as does the strided matcher on the current, already banked SSA.
+_AFFINE_BANK = _PREP + ["affine-packet-address", *_BANK]
+_STRIDED = ["pack-xor-strided"]
 
 
 def fixed_issue_floor(issues):
@@ -60,15 +63,52 @@ def choose(options):
         linked = layout["packet_address_reuse_prefix"] is not None
         name = f"sibling={shallow}/descendant={deep}/carry={carried}/linked={linked}"
         candidates.append((layout, [], name))
+        if shallow and not deep and options["select_choice"] in {"optimize", "vselect"}:
+            candidates.append((layout, _STRIDED, f"{name}/strided"))
         if deep == 3:
             candidates.extend([(layout, _BANK, f"{name}/bank"), (layout, _BANK + _CLEANUP, f"{name}/bank-cleanup")])
             if shallow and linked:
-                candidates.append((layout, _AFFINE_BANK, f"{name}/affine-bank-cleanup"))
+                candidates.append((layout, _AFFINE_BANK + _LATE_CLEANUP, f"{name}/affine-bank-cleanup"))
+                if options["select_choice"] in {"optimize", "vselect"}:
+                    strided = _AFFINE_BANK + _STRIDED
+                    fused = strided + ["pack-xor"] + _LATE_CLEANUP
+                    candidates.extend(
+                        [
+                            (layout, strided + _LATE_CLEANUP, f"{name}/affine-bank-strided"),
+                            (layout, fused, f"{name}/affine-bank-fused"),
+                            (
+                                dict(layout, packet_grandchild_shared_sink=True, relax_dead_sink_waw=True),
+                                fused,
+                                f"{name}/affine-bank-fused-shared",
+                            ),
+                            (
+                                dict(layout, packet_grandchild_shared_sink=True, relax_dead_sink_waw=True),
+                                ["cancel-xor-masks", *fused],
+                                f"{name}/affine-bank-fused-shared-cancel",
+                            ),
+                        ]
+                    )
+
+    return _screen(options, candidates, metadata, "auto_packet_band", {"legal_layouts": len(layouts)})
+
+
+def choose_xor_masks(options):
+    if any(
+        options.get(key)
+        for key in ("transform", "transform_plan", "per_section_optimize_secs", "emit_only", "subprogram_json")
+    ):
+        raise ValueError("automatic XOR masks require an ordinary whole-program build without a separate transform")
+    candidates = [({}, [], "original"), ({}, ["cancel-xor-masks"], "cancel")]
+    return _screen(options, candidates, json.loads(options["run_options_json"]), "auto_xor_masks", {})
+
+
+def _screen(options, candidates, metadata, receipt_key, fields):
+    import scheduler_rs
 
     trials = []
     variants = []
     for layout, rules, name in candidates:
-        updates = dict(layout, transform=rules) if layout else {}
+        updates = dict(layout, transform=rules) if layout or rules else {}
         variant = dict(options, **updates)
         variant_metadata = dict(metadata, **updates)
         trial = dict(variant, use_cpsat=False)
@@ -121,6 +161,6 @@ def choose(options):
     # witness, let the caller's ordinary native pipeline handle the original.
     winner = min(admitted, key=lambda i: (trials[i]["cycles"], i)) if admitted else 0
     picked, picked_metadata = variants[winner]
-    receipt = {"selected": trials[winner]["name"], "trials": trials, "legal_layouts": len(layouts)}
-    picked_metadata["auto_packet_band"] = receipt
+    receipt = dict(fields, selected=trials[winner]["name"], trials=trials)
+    picked_metadata[receipt_key] = receipt
     return dict(picked, run_options_json=json.dumps(picked_metadata)), receipt

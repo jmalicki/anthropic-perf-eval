@@ -2539,6 +2539,8 @@ pub enum TransformKind {
     /// Reuse an already-required uniform vector lane as a scalar literal.
     ResidentVectorLiteral,
     PackXor,
+    PackXorStrided,
+    CancelXorMasks,
     PacketGrandchildBank,
     SharedRoute,
     /// Small lane-uniform constant vectors derived from a dependency-free ones vector
@@ -2558,7 +2560,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 45] = [
+    pub const ALL: [TransformKind; 47] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2594,6 +2596,8 @@ impl TransformKind {
         TransformKind::ObservedVloadLanes,
         TransformKind::ResidentVectorLiteral,
         TransformKind::PackXor,
+        TransformKind::PackXorStrided,
+        TransformKind::CancelXorMasks,
         TransformKind::PacketGrandchildBank,
         TransformKind::SharedRoute,
         TransformKind::HeaderRead,
@@ -2660,6 +2664,8 @@ impl TransformKind {
             TransformKind::ResidentVectorLiteral => "resident-vector-literal",
             TransformKind::PacketGrandchildBank => "packet-grandchild-bank",
             TransformKind::PackXor => "pack-xor",
+            TransformKind::PackXorStrided => "pack-xor-strided",
+            TransformKind::CancelXorMasks => "cancel-xor-masks",
             TransformKind::SharedRoute => "shared-route",
             TransformKind::HeaderRead => "header-read",
             TransformKind::HeaderLoadForward => "header-load-forward",
