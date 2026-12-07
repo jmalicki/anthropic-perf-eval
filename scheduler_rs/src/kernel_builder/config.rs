@@ -776,6 +776,8 @@ impl ProblemSpec {
                     && table.bilinear.is_none()
                     && self.packet_address_reuse_source(round).is_some_and(|(_, source)| {
                         table.depth == source.depth + 2
+                            || (table.depth == source.depth + 4
+                                && source.shared.is_some_and(|layout| layout.joint_digit_stride.is_some()))
                     })
             }) || (self.carry_visit(round).is_none()
                 && self.packet_address_reuse_source(round).is_some_and(|(_, source)| {

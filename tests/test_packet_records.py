@@ -457,12 +457,67 @@ def test_joint_digit_feeds_four_level_tree_pointer(displacement, tmp_path):
             )
             with pytest.raises(ValueError, match="packet_address_reuse_prefix"):
                 build_tick_tock_kernel_ssa(**args_to_build_kwargs(**capped))
+    if displacement == 3:
+        shared["signed_digit_bias"] = True
+        with pytest.raises(ValueError, match="invalid shared record geometry"):
+            build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options))
+        shared.pop("signed_digit_bias")
     graph = tmp_path / "joint.json"
     tape, stats = build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options, output_json=str(graph)))
     assert not stats["budget_exceeded"]
     proof = check(tape, json.loads(graph.read_text()))
     assert proof.ok, proof.findings[:1]
     _replay(tape, options)
+
+
+@pytest.mark.parametrize("digit_offset", [-4, -2])
+def test_signed_digit_drives_both_packet_and_later_address(digit_offset, tmp_path):
+    from verification.kernel_dataflow import check
+
+    if digit_offset == -4:
+        pitch, window, stride, starts, parent, roles = 15, 0, -3, [3, 6, 9, 12], [2, 0, 1], [2, 0, 1]
+    else:
+        pitch, window, stride, starts, parent, roles = 19, 5, -5, [0, 5, 10, 15], [5, 9, 10], [3, 1, 2]
+    shared = dict(
+        row_words=pitch,
+        legacy_start=window,
+        joint_digit_stride=stride,
+        starts=starts,
+        signed_digit_bias=True,
+        parent_fields=parent,
+        descendant_fields=[[a + r for r in roles] for a in starts],
+    )
+    record = dict(depth=3, offset=0, fields=parent, shared=shared, lease_values=True)
+    options = _options(3, 128) | dict(
+        forest_height=8,
+        rounds=9,
+        deep_pointer_mode="window-flow",
+        deep_pointer_prefix=[0] * 7 + [16, 0],
+        packet_address_reuse_prefix=[0] * 7 + [16, 0],
+        packet_address_full_bias_sites=[[7, 1]],
+        packet_records=[record],
+    )
+    graph = tmp_path / "signed.json"
+    tape, stats = build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options, output_json=str(graph)))
+    assert not stats["budget_exceeded"]
+    proof = check(tape, json.loads(graph.read_bytes()))
+    assert proof.ok, proof.findings[:1]
+    _replay(tape, options)
+    if digit_offset == -4:
+        # The same folded digit can feed a compact record four levels later.
+        options.update(
+            batch_size=256,
+            rounds=9,
+            greedy_barriers="none",
+            greedy_stagger_cycles=9,
+            greedy_groups_in_flight=8,
+            deep_pointer_mode="off",
+            deep_pointer_prefix=None,
+            packet_address_reuse_prefix=[0] * 7 + [32, 0],
+            packet_records=[record, dict(depth=7, offset=120, fields=[2, 0, 1], lease_values=True)],
+        )
+        tape, _ = build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options))
+        _replay(tape, options)
 
 
 @pytest.mark.parametrize("reverse_rows", [False, True])

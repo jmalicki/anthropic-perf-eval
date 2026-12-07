@@ -241,6 +241,18 @@ def test_fma_with_non_boolean_factor_is_not_a_select():
     assert T.defs[T.fma(bit, b, a)][0] == "sel"
 
 
+def test_signed_low_bit_exposes_the_bounded_address():
+    terms, layout = _terms()
+    value = terms.mem(terms.const(layout.values_p))
+    bit = terms.binop("&", value, terms.const(1))
+    mask = terms.const(0xFFFF_FFFE)
+    for left, right in ((mask, value), (value, mask)):
+        signed = terms.binop("|", left, right)
+        address = terms.fma(signed, terms.const(-3), terms.const(10))
+        assert address == terms.linear(16, [(bit, -3)])
+        assert terms.iv[address] == (13, 16)
+
+
 def test_constant_select_arms_require_a_bit_to_be_affine():
     T, layout = _terms()
     raw = T.mem(T.const(layout.values_p))
