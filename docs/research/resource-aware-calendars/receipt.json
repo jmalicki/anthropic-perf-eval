@@ -1,0 +1,273 @@
+{
+  "source_sha256": "1aa1e9182d565dd1fcab712c06bdfb73f177169c1d4c13b29c92fd68923f315c",
+  "lowering_source": "57ef0c7d76df",
+  "lowering_extension_sha256": "19107bd2aeaddafb8fe9a0b2dd41839900c24b7c5d1af8d73e3a36411572e127",
+  "workers": 1,
+  "seed": 0,
+  "completion_budget_per_candidate": 0.1,
+  "structural_control": {
+    "source_sha256": "1aa1e9182d565dd1fcab712c06bdfb73f177169c1d4c13b29c92fd68923f315c",
+    "job_count": 1412,
+    "proposals": 32,
+    "incumbent": 129,
+    "best": [
+      [
+        150,
+        "_place:backward:4:0"
+      ],
+      [
+        150,
+        "_place:backward:4:1"
+      ],
+      [
+        150,
+        "_place:backward:4:2"
+      ],
+      [
+        150,
+        "_place:backward:4:3"
+      ],
+      [
+        151,
+        "_place:backward:1:3"
+      ],
+      [
+        151,
+        "_place:backward:2:2"
+      ],
+      [
+        151,
+        "_place:backward:2:3"
+      ],
+      [
+        152,
+        "_place:backward:0:1"
+      ]
+    ]
+  },
+  "diagnostic_only": {
+    "makespan": 123,
+    "valu_window": [
+      3,
+      43
+    ],
+    "capacity": 246,
+    "required_by_all_deadlines": 247,
+    "load_deadlines": {
+      "c592": 37,
+      "c609": 41,
+      "c626": 45,
+      "c643": 49,
+      "c660": 53,
+      "c677": 57,
+      "c694": 60,
+      "c711": 63
+    }
+  },
+  "arms": {
+    "baseline": {
+      "objective": 129,
+      "early_valu_use": 236,
+      "load_dates": {
+        "c592": 41,
+        "c609": 46,
+        "c626": 51,
+        "c643": 55,
+        "c660": 59,
+        "c677": 63,
+        "c694": 66,
+        "c711": 69
+      }
+    },
+    "positive_work": {
+      "objective": 128,
+      "early_valu_use": 238,
+      "load_dates": {
+        "c592": 38,
+        "c609": 45,
+        "c626": 49,
+        "c643": 54,
+        "c660": 58,
+        "c677": 62,
+        "c694": 66,
+        "c711": 70
+      },
+      "proposals": {
+        "source_sha256": "1aa1e9182d565dd1fcab712c06bdfb73f177169c1d4c13b29c92fd68923f315c",
+        "job_count": 1412,
+        "proposals": 88,
+        "incumbent": 129,
+        "best": [
+          [
+            128,
+            "_place:source-hint:4:1:1"
+          ],
+          [
+            128,
+            "_place:source-hint:4:1:2"
+          ],
+          [
+            128,
+            "_place:source-hint:4:1:3"
+          ],
+          [
+            128,
+            "_place:source-hint:4:2:2"
+          ],
+          [
+            128,
+            "_place:source-hint:4:2:3"
+          ],
+          [
+            128,
+            "_place:source-hint:4:4:2"
+          ],
+          [
+            128,
+            "_place:source-hint:4:4:3"
+          ],
+          [
+            128,
+            "_place:source-hint:4:8:1"
+          ]
+        ]
+      },
+      "completion": {
+        "policy": "_place:source-hint:4:1:1",
+        "proposed": 128,
+        "status": "OPTIMAL",
+        "deterministic_time": 3.679999999999975e-06,
+        "objective": 128,
+        "assignment_sha256": "8bce25a72ab3a5168c20f889e8d57f38fb7b88ac3198e5bed34341e4cac95c41"
+      },
+      "physical": {
+        "ordered_instruction_sha256": "f70e96fb12006494dc42e292c697da368b1b61bf55872902ffd300a57f35e04f",
+        "peak_live_words": 512,
+        "selected_alternates": 0,
+        "machine": {
+          "cycles": 128,
+          "samples": [
+            {
+              "layout": "problem",
+              "seed": 123,
+              "cycles": 128
+            },
+            {
+              "layout": "problem",
+              "seed": 9241,
+              "cycles": 128
+            },
+            {
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 123,
+              "cycles": 128
+            },
+            {
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 9241,
+              "cycles": 128
+            }
+          ],
+          "score_kind": "sampled_frozen_max_not_proven_worst",
+          "values_only": true,
+          "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts"
+        }
+      }
+    },
+    "path_only": {
+      "objective": 128,
+      "early_valu_use": 238,
+      "load_dates": {
+        "c592": 38,
+        "c609": 45,
+        "c626": 49,
+        "c643": 54,
+        "c660": 58,
+        "c677": 62,
+        "c694": 66,
+        "c711": 70
+      },
+      "proposals": {
+        "source_sha256": "1aa1e9182d565dd1fcab712c06bdfb73f177169c1d4c13b29c92fd68923f315c",
+        "job_count": 1412,
+        "proposals": 24,
+        "incumbent": 129,
+        "best": [
+          [
+            128,
+            "_place:source-hint:4:0:2"
+          ],
+          [
+            128,
+            "_place:source-hint:4:0:3"
+          ],
+          [
+            129,
+            "_place:source-hint:4:0:1"
+          ],
+          [
+            129,
+            "_place:source-hint:8:0:1"
+          ],
+          [
+            129,
+            "_place:source-hint:8:0:2"
+          ],
+          [
+            129,
+            "_place:source-hint:8:0:3"
+          ],
+          [
+            130,
+            "_place:source-hint:12:0:1"
+          ],
+          [
+            130,
+            "_place:source-hint:12:0:2"
+          ]
+        ]
+      },
+      "completion": {
+        "policy": "_place:source-hint:4:0:2",
+        "proposed": 128,
+        "status": "OPTIMAL",
+        "deterministic_time": 3.679999999999975e-06,
+        "objective": 128,
+        "assignment_sha256": "78d1446610e301d3b6e33d6ab4ddbf534c6aa588cebfca673e2220983464d1c0"
+      },
+      "physical": {
+        "ordered_instruction_sha256": "81b1716f0bae50684d55b7975ee1a570360e74394345365821226760be56c21c",
+        "peak_live_words": 507,
+        "selected_alternates": 0,
+        "machine": {
+          "cycles": 128,
+          "samples": [
+            {
+              "layout": "problem",
+              "seed": 123,
+              "cycles": 128
+            },
+            {
+              "layout": "problem",
+              "seed": 9241,
+              "cycles": 128
+            },
+            {
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 123,
+              "cycles": 128
+            },
+            {
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 9241,
+              "cycles": 128
+            }
+          ],
+          "score_kind": "sampled_frozen_max_not_proven_worst",
+          "values_only": true,
+          "dataflow": "  PROVED - final stored words match the SSA program for benchmark headers and zero initial indices on both 7- and 8-word layouts"
+        }
+      }
+    }
+  }
+}

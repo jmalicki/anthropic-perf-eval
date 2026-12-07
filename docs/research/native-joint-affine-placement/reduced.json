@@ -1,0 +1,216 @@
+{
+  "coverage": {
+    "3": 64,
+    "5": 64
+  },
+  "results": {
+    "0": {
+      "cut": {
+        "bound": 17.0,
+        "cycles": 17,
+        "dt": 0.40792909726578774,
+        "gathers": 16,
+        "issues": {
+          "alu": 20,
+          "flow": 3,
+          "load": 32,
+          "store": 15,
+          "valu": 12
+        },
+        "operations": 82,
+        "stages": 15,
+        "verified_rows": {
+          "('problem', 3)": 8,
+          "('problem', 5)": 32,
+          "('upstream.tests.frozen_problem', 3)": 8,
+          "('upstream.tests.frozen_problem', 5)": 32
+        }
+      },
+      "whole": {
+        "cycles": 233,
+        "samples": {
+          "cycles": 229,
+          "samples": [
+            {
+              "cycles": 229,
+              "layout": "problem",
+              "seed": 123
+            },
+            {
+              "cycles": 229,
+              "layout": "problem",
+              "seed": 9241
+            },
+            {
+              "cycles": 229,
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 123
+            },
+            {
+              "cycles": 229,
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 9241
+            }
+          ],
+          "score_kind": "sampled_frozen_max_not_proven_worst"
+        }
+      }
+    },
+    "1": {
+      "cut": {
+        "bound": 22.0,
+        "cycles": 22,
+        "dt": 0.46764900096909623,
+        "gathers": 16,
+        "issues": {
+          "alu": 21,
+          "flow": 3,
+          "load": 43,
+          "store": 15,
+          "valu": 12
+        },
+        "operations": 94,
+        "stages": 15,
+        "verified_rows": {
+          "('problem', 3)": 8,
+          "('problem', 5)": 32,
+          "('upstream.tests.frozen_problem', 3)": 8,
+          "('upstream.tests.frozen_problem', 5)": 32
+        }
+      },
+      "whole": {
+        "cycles": 234,
+        "samples": {
+          "cycles": 230,
+          "samples": [
+            {
+              "cycles": 230,
+              "layout": "problem",
+              "seed": 123
+            },
+            {
+              "cycles": 230,
+              "layout": "problem",
+              "seed": 9241
+            },
+            {
+              "cycles": 230,
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 123
+            },
+            {
+              "cycles": 230,
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 9241
+            }
+          ],
+          "score_kind": "sampled_frozen_max_not_proven_worst"
+        }
+      }
+    },
+    "2": {
+      "cut": {
+        "bound": 21.0,
+        "cycles": 21,
+        "dt": 0.5518388871580031,
+        "gathers": 16,
+        "issues": {
+          "alu": 21,
+          "flow": 3,
+          "load": 41,
+          "store": 15,
+          "valu": 12
+        },
+        "operations": 92,
+        "stages": 15,
+        "verified_rows": {
+          "('problem', 3)": 8,
+          "('problem', 5)": 32,
+          "('upstream.tests.frozen_problem', 3)": 8,
+          "('upstream.tests.frozen_problem', 5)": 32
+        }
+      },
+      "whole": {
+        "cycles": 234,
+        "samples": {
+          "cycles": 230,
+          "samples": [
+            {
+              "cycles": 230,
+              "layout": "problem",
+              "seed": 123
+            },
+            {
+              "cycles": 230,
+              "layout": "problem",
+              "seed": 9241
+            },
+            {
+              "cycles": 230,
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 123
+            },
+            {
+              "cycles": 230,
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 9241
+            }
+          ],
+          "score_kind": "sampled_frozen_max_not_proven_worst"
+        }
+      }
+    },
+    "3": {
+      "cut": {
+        "bound": 21.0,
+        "cycles": 21,
+        "dt": 0.5076114415353185,
+        "gathers": 16,
+        "issues": {
+          "alu": 21,
+          "flow": 3,
+          "load": 41,
+          "store": 15,
+          "valu": 12
+        },
+        "operations": 92,
+        "stages": 15,
+        "verified_rows": {
+          "('problem', 3)": 8,
+          "('problem', 5)": 32,
+          "('upstream.tests.frozen_problem', 3)": 8,
+          "('upstream.tests.frozen_problem', 5)": 32
+        }
+      },
+      "whole": {
+        "cycles": 232,
+        "samples": {
+          "cycles": 228,
+          "samples": [
+            {
+              "cycles": 228,
+              "layout": "problem",
+              "seed": 123
+            },
+            {
+              "cycles": 228,
+              "layout": "problem",
+              "seed": 9241
+            },
+            {
+              "cycles": 228,
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 123
+            },
+            {
+              "cycles": 228,
+              "layout": "upstream.tests.frozen_problem",
+              "seed": 9241
+            }
+          ],
+          "score_kind": "sampled_frozen_max_not_proven_worst"
+        }
+      }
+    }
+  }
+}

@@ -36,7 +36,7 @@ def lift(tape):
     return fixed, audit, sha256(json.dumps(receipt, separators=(",", ":")).encode()).hexdigest()
 
 
-def ordinal_place(tape, fixed, out):
+def ordinal_place(tape, fixed, out, *, replay_header=None):
     layout = ScratchLayout(tape["instrs"], SCRATCH_SIZE)
     graph = value_dependency_graph(fixed)
     timed = replace(graph, edges=required_edges(graph, layout))
@@ -68,7 +68,8 @@ def ordinal_place(tape, fixed, out):
             shifted = _recover_shifted(timed, clocks, eligible)
             result, accounting = materialize(timed, layout, clocks, shifted)
             for abi in checked_layouts(tape):
-                check_frame(result, abi, [3, 7, 123, 8931])
+                if replay_header is None or replay_header == abi.forest_p:
+                    check_frame(result, abi, [3, 7, 123, 8931])
             verify_reference(tape | {"instrs": result}, tape)
         except ValueError:
             refused += 1
@@ -91,7 +92,10 @@ def run(source, digest, output, mode):
     code = read_tape(source, digest)
     tape = {"forest_height": 10, "batch_size": 256, "rounds": 16, "instrs": code}
     graph, audit, memory_sha = lift(tape)
-    print(json.dumps({"source": digest, "mode": mode, "memory_rows": len(graph.memory), "memory_audit": audit}), flush=True)
+    print(
+        json.dumps({"source": digest, "mode": mode, "memory_rows": len(graph.memory), "memory_audit": audit}),
+        flush=True,
+    )
     if mode == "stock":
         result = reallocate(tape, graph, output, pooled=True, memory_source="audited two-ABI compact frontier")
     else:
