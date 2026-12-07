@@ -104,6 +104,24 @@ def check_fallback():
     assert result == changed and "update limit" in receipt["reason"]
 
 
+def check_guarded_projection_cycle():
+    model = cp_model.CpModel()
+    goal = model.new_int_var(4, 10, "makespan")
+    x = model.new_int_var(1, 8, "issue")
+    y, z = (model.new_int_var(-(10**12), 10**12, name) for name in ("y", "z"))
+    flag = model.new_bool_var("guard")
+    for after, before in [(x, y), (y, z), (z, y)]:
+        model.add(after >= before + 1).only_enforce_if(flag)
+    model.add(goal >= x + 1)
+    unit = model.new_fixed_size_interval_var(x, 1, "")
+    model.add_cumulative([unit], [1], 1).with_name("port")
+    model.minimize(goal)
+    raw = snapshot(model)
+    result, receipt = strengthen(raw, weights={"port": 1}, startup=3, drain=1)
+    assert result == raw and "threshold limit" in receipt["reason"]
+
+
 if __name__ == "__main__":
+    check_guarded_projection_cycle()
     check_arms()
     check_fallback()

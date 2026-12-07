@@ -61,6 +61,7 @@ def project(
     capacities=CAPACITY,
     weights=WEIGHT,
     charged=None,
+    max_thresholds=None,
 ):
     model = cp_model.CpModel()
     n = len(proto.variables)
@@ -80,6 +81,8 @@ def project(
         if tick >= -bounds[n + clock] or tick >= width:
             return True
         if (clock, tick) not in thresholds:
+            if max_thresholds is not None and len(thresholds) >= max_thresholds:
+                raise ValueError("endpoint ancestor projection exceeded the threshold limit")
             thresholds[clock, tick] = model.new_bool_var("")
         return thresholds[clock, tick]
 

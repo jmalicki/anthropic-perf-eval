@@ -63,7 +63,16 @@ def active_minimum(clock, guard, domains, consumers):
 def endpoint_maximum(source, dates, tasks, charged, weights, capacities, width, budget):
     symbols = {}
     relaxation = project(
-        source, *dates[:3], tasks, width, {}, artifacts=symbols, capacities=capacities, weights=weights, charged=charged
+        source,
+        *dates[:3],
+        tasks,
+        width,
+        {},
+        artifacts=symbols,
+        capacities=capacities,
+        weights=weights,
+        charged=charged,
+        max_thresholds=16 * (len(source.constraints) + len(source.variables) + 1),
     )
     encoding_rows(source, relaxation, symbols["guards"])
     solver = cp_model.CpSolver()
