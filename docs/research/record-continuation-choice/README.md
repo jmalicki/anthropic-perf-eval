@@ -44,3 +44,5 @@ PYTHONPATH=. python "$study/provenance.py" "$public" "$tagged"
 PYTHONPATH=. python "$study/compare.py" --budget 1.0
 PYTHONPATH=. python "$study/native.py" "$out/native"
 ```
+
+The [paired-store experiment](paired-stores.md) compares 33 shifted-store placements with register transpose and scalar-store alternatives. Its matched formulation study isolates the effect of one independently proved objective constraint.
