@@ -1139,24 +1139,7 @@ impl SsaTickTockKernelBuilder {
     /// writes cannot hit that lane. Repair the odd lanes after the wide stores.
     pub(super) fn emit_packet_anchor_bank(&mut self, offset: usize, bit: VReg, rows: &[VReg]) -> VReg {
         let first = offset as i64 + 1;
-        let (read_address, on, off) = if let Some(&setup) = self.ctx.packet_anchor_bank_setup.get(&offset) {
-            setup
-        } else {
-            let base = self.ctx.val_p.unwrap();
-            let off = self.emit.emit_const_choice(first);
-            let read_address = self.emit.emit_alu(Opcode::Add, base, off);
-            let (on, true_lanes) = self.emit.fresh_vector_group();
-            let (off, false_lanes) = self.emit.fresh_vector_group();
-            for (lane, (on, off)) in true_lanes.into_iter().zip(false_lanes).enumerate() {
-                let yes = self.emit.emit_const_choice(lane as i64);
-                let no = self.emit.emit_const_choice(Self::anchor_bank_false_offset(lane));
-                self.emit.emit_alu_into(Opcode::Add, read_address, yes, on);
-                self.emit.emit_alu_into(Opcode::Add, read_address, no, off);
-            }
-            let setup = (read_address, on, off);
-            self.ctx.packet_anchor_bank_setup.insert(offset, setup);
-            setup
-        };
+        let (read_address, on, off) = self.packet_anchor_bank_addresses(offset);
         let chosen = self.emit.emit_vselect(bit, on, off);
         let chosen = self.emit.decompose_vector(chosen);
         let output = self.emit.vector_group_lanes[&on].clone();
@@ -1176,6 +1159,81 @@ impl SsaTickTockKernelBuilder {
         }
         self.emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, first, VLEN as u32));
         self.emit.emit_vload(read_address)
+    }
+
+    /// Transfer the ordinary four-field record through two aligned source
+    /// views. The second path bit chooses the shift; the first bit gates the
+    /// view starting at field 2. The even rows must finish in ascending order
+    /// before the odd home words are repaired.
+    pub(super) fn emit_paired_packet_anchor_bank(
+        &mut self, offset: usize, first_bit: VReg, second_bit: VReg, rows: &[VReg], views: &[VReg],
+    ) -> VReg {
+        assert_eq!(rows.len(), VLEN);
+        assert_eq!(views.len(), VLEN / 2);
+        let first = offset as i64 + 1;
+        let sink_offset = offset as i64 + 2 * VLEN as i64;
+        let (read_address, on, off) = self.packet_anchor_bank_addresses(offset);
+        let sink = self.emit.emit_add_imm(read_address, sink_offset - first);
+        let sinks = self.emit.emit_vbroadcast(sink);
+        let chosen = self.emit.emit_vselect(second_bit, on, off);
+        let alternate = self.emit.emit_vselect(first_bit, sinks, chosen);
+        let alternate_home = self.emit.emit_vselect(first_bit, sinks, on);
+        let chosen = self.emit.decompose_vector(chosen);
+        let alternate = self.emit.decompose_vector(alternate);
+        let alternate_home = self.emit.decompose_vector(alternate_home);
+        let homes = self.emit.vector_group_lanes[&on].clone();
+        for (lane, &view) in (0..VLEN).step_by(2).zip(views) {
+            self.emit.set_next_mem_loc(Self::anchor_bank_write(first, lane, VLEN as u32));
+            self.emit.emit_vstore(chosen[lane], rows[lane]);
+            // The two bank starts and the separate eight-word sink fit within
+            // this conservative footprint. Positive WAW edges preserve order.
+            self.emit.set_next_mem_loc(MemLocation {
+                region: MemRegion::Values,
+                offset: MemOffset::Range { lo: first + lane as i64 - 1, hi: sink_offset + 1 },
+                width: VLEN as u32,
+            });
+            self.emit.emit_vstore(alternate[lane], view);
+        }
+        for lane in (1..VLEN).step_by(2) {
+            let fields = self.emit.vector_group_lanes[&rows[lane]].clone();
+            let home = first + lane as i64;
+            self.emit.set_next_mem_loc(MemLocation::word(MemRegion::Values, home));
+            self.emit.emit_store(homes[lane], fields[1]);
+            self.emit.set_next_mem_loc(Self::anchor_bank_write(first, lane, 1));
+            self.emit.emit_store(chosen[lane], fields[0]);
+            self.emit.set_next_mem_loc(MemLocation {
+                region: MemRegion::Values,
+                offset: MemOffset::Pair { first: home, second: sink_offset },
+                width: 1,
+            });
+            self.emit.emit_store(alternate_home[lane], fields[3]);
+            self.emit.set_next_mem_loc(MemLocation::word_in(
+                MemRegion::Values, home, sink_offset.max(first + Self::anchor_bank_false_offset(lane)) + 1,
+            ));
+            self.emit.emit_store(alternate[lane], fields[2]);
+        }
+        self.emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, first, VLEN as u32));
+        self.emit.emit_vload(read_address)
+    }
+
+    fn packet_anchor_bank_addresses(&mut self, offset: usize) -> (VReg, VReg, VReg) {
+        if let Some(&setup) = self.ctx.packet_anchor_bank_setup.get(&offset) {
+            return setup;
+        }
+        let base = self.ctx.val_p.unwrap();
+        let first = self.emit.emit_const_choice(offset as i64 + 1);
+        let read_address = self.emit.emit_alu(Opcode::Add, base, first);
+        let (on, true_lanes) = self.emit.fresh_vector_group();
+        let (off, false_lanes) = self.emit.fresh_vector_group();
+        for (lane, (on, off)) in true_lanes.into_iter().zip(false_lanes).enumerate() {
+            let yes = self.emit.emit_const_choice(lane as i64);
+            let no = self.emit.emit_const_choice(Self::anchor_bank_false_offset(lane));
+            self.emit.emit_alu_into(Opcode::Add, read_address, yes, on);
+            self.emit.emit_alu_into(Opcode::Add, read_address, no, off);
+        }
+        let setup = (read_address, on, off);
+        self.ctx.packet_anchor_bank_setup.insert(offset, setup);
+        setup
     }
 
     fn anchor_bank_false_offset(lane: usize) -> i64 {
