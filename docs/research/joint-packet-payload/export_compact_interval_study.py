@@ -28,7 +28,15 @@ def pinned(path, digest):
         raise ValueError(f"{path.name} SHA-256 {actual} differs from the measured source {digest}")
 
 
-def export(out):
+INTEGRATED = (
+    "e904998a547658637248b08c80a74f883b54a6ae1ae3d03aec603eef3d982c38",
+    "96edc33bc56b33cecf28f9ed4aa65a2c1de9f458f0081e20216f316e95b3c2e7",
+    "458e51111dbe00cf1751ac26a7248f409024e911afcae7ed31b21d858f0ea8eb",
+)
+
+
+def export(out, digests=(TAPE, SSA, MODEL)):
+    tape_digest, ssa_digest, model_digest = digests
     # Use the existing fixture builder so the producer choices remain identical.
     entry = runpy.run_path("docs/research/compact-child-record/build.py")["build"]
     compiler = entry.__globals__["build_kernel_with_args"]
@@ -45,8 +53,8 @@ def export(out):
     tape, _ = compiler(**options)
     kernel = out / "source.json"
     save_kernel_to_json(tape, kernel, 10, 256, 16, 123, memory_contract="graded")
-    pinned(kernel, TAPE)
-    pinned(Path(options.pop("output_json")), SSA)
+    pinned(kernel, tape_digest)
+    pinned(Path(options.pop("output_json")), ssa_digest)
     options.update(
         use_greedy=False,
         scratch_constraint=True,
@@ -69,11 +77,12 @@ def export(out):
     except RuntimeError as error:
         if "export-only: model written without solving" not in str(error):
             raise
-    pinned(model, MODEL)
+    pinned(model, model_digest)
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("out", type=Path)
+    p.add_argument("--integrated", action="store_true", help="verify the wider forced-mux compiler source")
     a = p.parse_args()
-    export(a.out.resolve())
+    export(a.out.resolve(), INTEGRATED if a.integrated else (TAPE, SSA, MODEL))
