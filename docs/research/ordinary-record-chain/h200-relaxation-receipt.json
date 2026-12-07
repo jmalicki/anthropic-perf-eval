@@ -177,6 +177,59 @@
     }
   },
   "matching_support_cases": 686,
+  "neighborhoods": {
+    "compressed_hint_score": [
+      22,
+      4,
+      93
+    ],
+    "cp": {
+      "nearby-shifts": {
+        "branches": 0,
+        "conflicts": 0,
+        "dt": 5.2e-07,
+        "status": "INFEASIBLE"
+      },
+      "one-earlier": {
+        "branches": 0,
+        "conflicts": 0,
+        "dt": 0.0,
+        "status": "INFEASIBLE"
+      },
+      "unrestricted-hint": {
+        "branches": 5622,
+        "conflicts": 0,
+        "dt": 2.000146056292111,
+        "status": "UNKNOWN"
+      }
+    },
+    "hall": {
+      "1": {
+        "engine": "valu",
+        "interval": [
+          48,
+          122
+        ],
+        "jobs": 451,
+        "refuted": true,
+        "slots": 450
+      },
+      "2": {
+        "engine": "alu",
+        "interval": [
+          51,
+          115
+        ],
+        "jobs": 782,
+        "refuted": true,
+        "slots": 780
+      },
+      "3": {
+        "refuted": false,
+        "remaining_dates": 16054
+      }
+    }
+  },
   "region": {
     "eligible_pairs": 4343153,
     "inspected_pairs": 607,

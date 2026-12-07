@@ -285,3 +285,14 @@ PYTHONHASHSEED=0 PYTHONPATH=packages/cpsat_lab:. \
   python docs/research/ordinary-record-chain/h200_relaxation.py \
   short-chain.kernel.json --out "$RESULTS/h200-relaxation"
 ```
+
+The `--neighborhoods` mode checks whether 200 can be reached by compressing
+this particular 201-cycle witness. Letting every issue stay or move one tick
+earlier overloads VALU at 451 jobs for 450 slots in ticks 48–122. Allowing
+every issue to move up to two ticks earlier or one later overloads ALU at
+782 jobs for 780 slots in ticks 51–115. Both Hall deductions replay
+independently with explicit date sets. A wider window of three earlier or
+two later survives Hall filtering, which is only a necessary condition.
+With the compressed calendar as a soft hint and all proved H200 dates
+available, CP-SAT remains UNKNOWN at 2.000146 deterministic units. The
+two overloads constrain neighborhoods of the 201 witness.

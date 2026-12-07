@@ -1,7 +1,7 @@
 """Check matching support, resource lags and the threshold LP on the fixed 201 tape."""
 
 import argparse
-from collections import defaultdict
+from collections import Counter, defaultdict
 from itertools import product
 import json
 from pathlib import Path
@@ -11,13 +11,15 @@ import numpy as np
 from ortools.glop import parameters_pb2
 from ortools.graph.python import max_flow
 from ortools.linear_solver import pywraplp
+from ortools.sat.python import cp_model
 
-from hall_encoding import solve
+from hall_encoding import hall_domains, solve
 from open_fixed_layout import physical_graph
 from order_encoding import replay_dates
 from problem import SLOT_LIMITS
 from scripts.kernel_lift import condense
 from verify_endpoint_windows import check
+from verify_hall_encoding import replay as replay_hall
 
 
 RECORD_TAPE = "f9015324cd63b2588f3cabfde64d8aacb8ad2e5cb977cea0459abbaa3f1b44f9"
@@ -293,10 +295,103 @@ def threshold_lp(g, dom, lags):
     return result
 
 
+def neighborhoods(tape, g, windows, out):
+    # A hint compresses one old date and projects into the uncut proved windows.
+    times = [op.cycle for op in g.ops]
+    eng = [op.engine for op in g.ops]
+    assert max(times) == 200 and len(eng) == 3186
+    H = HORIZON
+    lo = [a for a, b in (windows[i] for i in range(g.n))]
+    hi = [H - 1 - b for a, b in (windows[i] for i in range(g.n))]
+
+    def score(pivot):
+        t = [max(a, min(b, v - int(v >= pivot))) for v, a, b in zip(times, lo, hi)]
+        counts = Counter(zip(eng, t))
+        excess = sum(max(0, n - SLOT_LIMITS[e]) for (e, d), n in counts.items())
+        deficit = sum(max(0, t[a] + lag - t[b]) for (a, b), lag in g.edges.items())
+        return (excess + deficit, deficit, pivot), t
+
+    best, seed = min((score(p) for p in range(H + 1)), key=lambda x: x[0])
+    arms = {}
+    for name in ("one-earlier", "unrestricted-hint", "nearby-shifts"):
+        m = cp_model.CpModel()
+        if name == "one-earlier":
+            s = [m.new_bool_var("") for _ in times]
+            for i, t in enumerate(times):
+                if t > hi[i]:
+                    m.add(s[i] == 1)
+                if t - 1 < lo[i]:
+                    m.add(s[i] == 0)
+                m.add_hint(s[i], int(seed[i] < t))
+            for (a, b), lag in g.edges.items():
+                if times[b] == times[a] + lag:
+                    m.add_implication(s[b], s[a])
+                else:
+                    assert times[b] > times[a] + lag
+            by = defaultdict(list)
+            for i, p in enumerate(eng):
+                by[p, times[i]].append(i)
+            for p in sorted(set(eng)):
+                for t in range(H):
+                    m.add(sum(1 - s[i] for i in by[p, t]) + sum(s[i] for i in by[p, t + 1]) <= SLOT_LIMITS[p])
+        else:
+            limits = list(zip(lo, hi))
+            if name == "nearby-shifts":
+                limits = [(max(a, t - 2), min(b, t + 1)) for t, (a, b) in zip(times, limits)]
+            clocks = [m.new_int_var(a, b, "") for a, b in limits]
+            groups = defaultdict(list)
+            for i, c in enumerate(clocks):
+                groups[eng[i]].append(m.new_fixed_size_interval_var(c, 1, ""))
+                a, b = limits[i]
+                m.add_hint(c, max(a, min(b, seed[i])))
+            for (a, b), lag in g.edges.items():
+                m.add(clocks[b] >= clocks[a] + lag)
+            for p, intervals in groups.items():
+                m.add_cumulative(intervals, [1] * len(intervals), SLOT_LIMITS[p])
+        solver = cp_model.CpSolver()
+        par = solver.parameters
+        par.max_deterministic_time = 2
+        par.num_workers = 1
+        par.random_seed = 0
+        par.repair_hint = True
+        par.hint_conflict_limit = 1000
+        result = solver.solve(m)
+        receipt = dict(
+            status=solver.status_name(result),
+            dt=solver.response_proto.deterministic_time,
+            branches=solver.num_branches,
+            conflicts=solver.num_conflicts,
+        )
+        if result in (cp_model.FEASIBLE, cp_model.OPTIMAL):
+            dates = (
+                [t - solver.value(bit) for t, bit in zip(times, s)]
+                if name == "one-earlier"
+                else [solver.value(c) for c in clocks]
+            )
+            assert all(lo[i] <= v <= hi[i] for i, v in enumerate(dates))
+            assert all(n <= SLOT_LIMITS[p] for (p, t), n in Counter(zip(eng, dates)).items())
+            arm_output = out / name
+            arm_output.mkdir()
+            receipt.update(replay_dates(tape, g, dates, H, arm_output))
+        arms[name] = receipt
+    conflicts = {}
+    for width in (1, 2, 3):
+        limits = {
+            i: (max(windows[i][0], tick - width), max(windows[i][1], H - 1 - (tick + width - 1)))
+            for i, tick in enumerate(times)
+        }
+        masks, proof = hall_domains(g, limits, H, SLOT_LIMITS)
+        confirmed = replay_hall(g, limits, H, SLOT_LIMITS, proof)
+        assert confirmed["refuted"] == (masks is None)
+        conflicts[width] = confirmed
+    return {"compressed_hint_score": best, "cp": arms, "hall": conflicts}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tape", type=Path)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--neighborhoods", action="store_true")
     args = parser.parse_args()
     tape = json.loads(args.tape.read_bytes())
     graph = physical_graph(tape)
@@ -313,10 +408,19 @@ def main():
         "caps": SLOT_LIMITS,
     }
 
+    args.out.mkdir(exist_ok=False)
+    if args.neighborhoods:
+        print(
+            json.dumps(
+                {"source": proof, "neighborhoods": neighborhoods(tape, graph, windows, args.out)},
+                sort_keys=True,
+                indent=2,
+            )
+        )
+        return
     trials = check_small()
     domains, roots, splits = matching_windows(data)
     report = {"source": proof, "matching_support_cases": trials, "root_dates": roots, "complementary_splits": splits}
-    args.out.mkdir(exist_ok=False)
     if domains is not None:
         lags, regional = regional_lags(data)
         arms = {}
