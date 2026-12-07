@@ -2846,11 +2846,12 @@ impl KernelConfig {
     /// (the alternatives are built without them); or when the plan does not fit the problem.
     pub fn check_transforms(&self) -> Result<(), String> {
         // Coalescing checks the whole load footprint and intervening writes.
+        // RouteLanesScratchOne routes through scalar selects without allocating a memory bank.
         // PackXor is scratch-only when no child-arm bank is requested.
         let changes_memory = !self.compiler.child_arm_banks.is_empty()
             || self.compiler.transforms.iter().any(|kind| !matches!(kind,
                 TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::ParallelMuxDelta | TransformKind::ParallelMuxFma | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
-                    | TransformKind::PackXor | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank
+                    | TransformKind::PackXor | TransformKind::RouteLanesScratchOne | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank
                     | TransformKind::HeaderRead | TransformKind::HeaderLoadForward | TransformKind::PointerIncrements
                     | TransformKind::HashTailFold | TransformKind::VectorConstants | TransformKind::EarlySelectBit));
         if self.spec.packet_records.iter().any(|r| r.lease_values) && changes_memory {
