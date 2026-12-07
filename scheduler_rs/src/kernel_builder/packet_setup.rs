@@ -10,6 +10,8 @@ pub(super) struct PacketTable {
     pub levels: usize,
     pub offset: usize,
     pub aligned: bool,
+    pub reverse_rows: bool,
+    pub unit_carry: bool,
     /// Explicit physical slots for the parent, left child and right child.
     pub fields: [usize; 3],
     pub region: MemRegion,
@@ -25,14 +27,34 @@ pub(super) struct PacketTable {
     pub sparse_pitch: Option<usize>,
     /// Records placed relative to their grandparent's record (`PacketRecord::bilinear`).
     pub bilinear: Option<BilinearPlacement>,
+    /// Parent-local signed-digit placement.
+    pub signed_product: Option<SignedProductParent>,
     pub terminal_two_hop: bool,
     pub two_hop_stored_prefix: bool,
 }
 
+/// Four parent rows per prefix, addressed by a selected signed step and low digit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignedProductParent {
+    pub pitch: usize,
+    pub strides: [i64; 2],
+}
+
+impl SignedProductParent {
+    fn start(self, origin: usize, ordinal: usize) -> i64 {
+        let digit = 3 - (ordinal & 3);
+        let base = origin as i128 + self.pitch as i128 * (ordinal >> 2) as i128;
+        let offset = self.strides[digit >> 1] as i128 * ((digit & 1) as i128 - 2);
+        (base + offset).clamp(i64::MIN as i128, i64::MAX as i128) as i64
+    }
+}
+
 /// Chain part C (docs/research/chain-layout-plan.md): the record of the level-d node below the
-/// level-(d-2) record at `source_offset + source_stride * P` (P its index in level order),
-/// reached by branch bits b (at d-2) and b' (at d-1, 1 on the left), starts at
-/// `source_offset + source_stride * P + strides[b] * (b' - 2)`. The emitted address is
+/// level-(d-2) record at p, reached by branch bits b (at d-2) and b' (at d-1,
+/// 1 on the left), starts at `p + strides[b] * (b' - 2)`. The source layout
+/// computes p from its physical linear row or its validated signed-product placement.
+/// The emitted address is
 /// `FMA(select(b, strides[1], strides[0]), lazy | !1, p)` from the grandparent's address p
 /// (R31: `lazy | !1 = b' - 2`; R38: the address equals the placement).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
@@ -41,6 +63,10 @@ pub struct BilinearPlacement {
     pub strides: [i64; 2],
     pub source_offset: usize,
     pub source_stride: usize,
+    pub source_signed_product: Option<SignedProductParent>,
+    /// Derived internally from the source packet descriptor.
+    #[serde(skip)]
+    pub(super) source_reverse_rows: bool,
 }
 
 impl BilinearPlacement {
@@ -50,9 +76,15 @@ impl BilinearPlacement {
         let child = (node - 1) / 2;
         let grand = (child - 1) / 2;
         let left = |n: usize| i64::from(n % 2 == 1);
-        let source = grand - ((1usize << (depth - 2)) - 1);
-        (self.source_offset + self.source_stride * source) as i64
-            + self.strides[left(child) as usize] * (left(node) - 2)
+        let source_rows = 1usize << (depth - 2);
+        let source = grand - (source_rows - 1);
+        let physical_source = if self.source_reverse_rows { source_rows - 1 - source } else { source };
+        let base = self.source_signed_product.map_or_else(
+            || self.source_offset as i128 + self.source_stride as i128 * physical_source as i128,
+            |placement| placement.start(self.source_offset, source) as i128,
+        );
+        let offset = self.strides[left(child) as usize] as i128 * (left(node) - 2) as i128;
+        (base + offset).clamp(i64::MIN as i128, i64::MAX as i128) as i64
     }
 }
 
@@ -135,10 +167,14 @@ pub struct PacketAnchor {
     /// Build later rows from earlier pointers so power-of-two setup increments can be shared.
     #[serde(default)]
     pub chain_setup_offsets: bool,
+    /// Let an anchor field also address the target block's setup store when identical.
+    #[serde(default)]
+    pub share_staging_address: bool,
     /// Store addresses into the original heap rather than a descendant packet table.
     #[serde(default)]
     pub raw_tree: bool,
-    /// Consume the individual loaded words directly in the numeric address readout.
+    /// Consume loaded scalar words in the numeric address readout. For a record target the
+    /// stored word denotes one row past the rightmost sibling, never an actual memory read.
     #[serde(default)]
     pub direct_words: bool,
     pub field: usize,
@@ -146,6 +182,13 @@ pub struct PacketAnchor {
     /// Store all four target addresses in ordinary child order.
     #[serde(default)]
     pub per_descendant: bool,
+    /// Leading child pair followed by anchors ordered with the earlier bit
+    /// varying first. The child and continuation can then share a bank route.
+    #[serde(default)]
+    pub coupled_child: bool,
+    /// Keep the four scalar fields in each loaded record for a late two-bit select.
+    #[serde(default)]
+    pub scalar_descendant_select: bool,
     /// Store the right child's address for each of the two first-bit arms.
     #[serde(default)]
     pub half_anchors: bool,
@@ -159,7 +202,8 @@ impl PacketAnchor {
     fn target_child(self, field: usize) -> Option<usize> {
         let slot = field.checked_sub(self.field)?;
         (slot < self.width()).then(|| {
-            if self.per_descendant { slot } else if self.half_anchors { 2 * slot + 1 } else { 3 }
+            if self.coupled_child { (slot >> 1) | ((slot & 1) << 1) }
+            else if self.per_descendant { slot } else if self.half_anchors { 2 * slot + 1 } else { 3 }
         })
     }
 }
@@ -169,6 +213,12 @@ impl PacketAnchor {
 pub struct AnchorBank {
     /// Start of three aligned output-value blocks. Their final stores restore the frame.
     pub offset: usize,
+    /// A separate restored bank for the coupled child, if it cannot share the
+    /// continuation's backing. The alignment is translated by the offset difference.
+    pub child_offset: Option<usize>,
+    /// Read the adjacent continuation pair from the original packet in scratch.
+    #[serde(default)]
+    pub demanded_views: bool,
     pub users: Vec<usize>,
 }
 
@@ -186,11 +236,26 @@ pub struct SharedRecord {
     pub signed_steps: Option<[i64; 2]>,
     /// Affine displacement per mirrored two-bit digit, shared with the next pointer.
     pub joint_digit_stride: Option<i64>,
+    /// Fold the joint displacement into one signed Boolean before widening the digit.
+    #[serde(default)]
+    pub signed_digit_bias: bool,
     pub parent_fields: [usize; 3],
     pub descendant_fields: [[usize; 3]; 4],
 }
 
 impl SharedRecord {
+    /// The contribution -4 can be folded into the high bit and -2 into the low bit.
+    pub(super) fn signed_digit_offset(self) -> Option<i64> {
+        if !self.signed_digit_bias {
+            return None;
+        }
+        let step = self.joint_digit_stride?;
+        let last = i64::try_from(self.starts[3]).ok()?;
+        let parent = i64::try_from(self.legacy_start).ok()?;
+        let displacement = last.checked_sub(parent)?;
+        [-4, -2].into_iter().find(|&offset| step.checked_mul(offset) == Some(displacement))
+    }
+
     pub(super) fn lanes(self, role: usize) -> [usize; 4] {
         std::array::from_fn(|case| self.descendant_fields[case][role] - self.starts[case])
     }
@@ -219,7 +284,8 @@ impl SharedRecord {
         let in_window = |start, fields: [usize; 3]| {
             start < self.row_words && fields.iter().all(|field| (start..start + VLEN).contains(field))
         };
-        if !(15..=32).contains(&self.row_words)
+        if (self.signed_digit_bias && self.signed_digit_offset().is_none())
+            || !(15..=32).contains(&self.row_words)
             || self.digit_stride != [0, 0]
             || !in_window(self.legacy_start, self.parent_fields)
         {
@@ -257,7 +323,7 @@ impl SharedRecord {
         if self.uses_signed_lookup() {
             return self.valid_windows();
         }
-        if !(15..=32).contains(&self.row_words)
+        if self.signed_digit_bias || !(15..=32).contains(&self.row_words)
             || self.legacy_start > self.row_words - VLEN
             || self.starts.iter().any(|&start| start > self.row_words - VLEN)
             || self.digit_stride.iter().any(|&digit| digit >= self.row_words)
@@ -322,6 +388,12 @@ pub struct PacketRecord {
     /// Physical pitch for sparse linear rows. Setup only writes vector blocks
     /// holding one of the row's fields.
     pub pitch: Option<usize>,
+    /// Place plain records in descending ordinal order within the same storage band.
+    #[serde(default)]
+    pub reverse_rows: bool,
+    /// Use ADD or SUB for an outgoing affine carry whose multiplier is exactly +1 or -1.
+    #[serde(default)]
+    pub unit_carry: bool,
     /// Store the whole table in tree memory at this heap offset (`offset` must then be 0),
     /// overwriting tree words that only setup reads. Permanent placement needs a memory
     /// contract that may write the tree. Set tree_resident_restore to borrow the original
@@ -343,6 +415,8 @@ pub struct PacketRecord {
     pub continue_pointer_flow: bool,
     /// Place records relative to the grandparent record table instead of by stride (part C).
     pub bilinear: Option<BilinearPlacement>,
+    /// Parent-local signed-digit placement.
+    pub signed_product: Option<SignedProductParent>,
     /// Move a single anchor into a vector through one of this many 8-word banks (the
     /// first value blocks; group g uses bank g mod count): eight scalar stores right after the
     /// record loads, then one vload, instead of an 8-lane ALU transpose (the 864 form). The
@@ -373,10 +447,10 @@ pub enum RecordLookup {
 }
 
 impl PacketRecord {
-    pub(super) fn table(&self, batch_size: usize) -> PacketTable {
+    pub(super) fn unlinked_table(&self, batch_size: usize) -> PacketTable {
         PacketTable {
             depth: self.depth, levels: if self.shared.is_some() { 3 } else { 2 },
-            offset: self.tree_resident.unwrap_or(self.offset), aligned: false,
+            offset: self.tree_resident.unwrap_or(self.offset), aligned: false, reverse_rows: self.reverse_rows, unit_carry: self.unit_carry,
             fields: self.fields, anchor: self.anchor, shared: self.shared, lookbehind: self.lookbehind,
             region: match (self.tree_resident, self.lease_values) {
                 (Some(_), _) => MemRegion::Tree,
@@ -388,6 +462,7 @@ impl PacketRecord {
             pad_stride: self.stride,
             sparse_pitch: self.pitch,
             bilinear: self.bilinear,
+            signed_product: self.signed_product,
             terminal_two_hop: self.terminal_two_hop,
             two_hop_stored_prefix: self.two_hop_stored_prefix,
         }
@@ -402,9 +477,11 @@ impl PacketRecord {
                 // halves move by six or nine words per signed low digit.
                 source_offset: start.checked_sub(6)?,
                 source_stride: 15,
+                source_signed_product: None,
                 strides: [-9, -6],
+                source_reverse_rows: false,
             }),
-            ..self.table(batch_size)
+            ..self.unlinked_table(batch_size)
         })
     }
 
@@ -456,15 +533,32 @@ impl PacketTable {
         self.sparse_pitch.unwrap_or_else(|| self.stride())
     }
 
-    /// Cancel the even part of the source stride before modular division.
-    pub(super) fn carry_scale_terms(self, target_stride: u32, levels: usize) -> Option<(u32, u32)> {
-        let old_stride = self.pitch() as u32;
+    pub(super) fn signed_stride(self) -> i64 {
+        let width = self.pitch() as i64;
+        if self.reverse_rows { -width } else { width }
+    }
+
+    /// The address of ordinal zero relative to the table's runtime storage base.
+    pub(super) fn carry_origin(self) -> i64 {
+        self.start_offset() + (self.row_position(0) * self.pitch()) as i64
+    }
+
+    /// Reversal is its own inverse, so physical and logical row ordinals use the same map.
+    pub(super) fn row_position(self, ordinal: usize) -> usize {
+        if self.reverse_rows { self.parents() - 1 - ordinal } else { ordinal }
+    }
+
+    /// Cancel the even part of the signed source stride before modular division.
+    pub(super) fn carry_scale_terms(self, target_stride: i64, levels: usize) -> Option<(u32, u32)> {
+        let old_stride = self.signed_stride();
         if old_stride == 0 {
             return None;
         }
-        let even = old_stride.trailing_zeros();
-        let numerator = target_stride << levels;
-        (numerator.trailing_zeros() >= even).then(|| (numerator >> even, old_stride >> even))
+        let even = old_stride.unsigned_abs().trailing_zeros();
+        let span = 1i64.checked_shl(levels.try_into().ok()?)?;
+        let numerator = target_stride.checked_mul(span)?;
+        (numerator.unsigned_abs().trailing_zeros() >= even)
+            .then(|| ((numerator >> even) as u32, (old_stride >> even) as u32))
     }
 
     pub fn stored_words(self) -> usize {
@@ -479,8 +573,15 @@ impl PacketTable {
         if self.lookbehind { VLEN - self.stride() } else { 0 }
     }
 
-    /// Region offsets of every record start of a bilinear table.
-    pub(super) fn bilinear_starts(self) -> Option<Vec<i64>> {
+    pub(super) fn is_scattered(self) -> bool {
+        self.signed_product.is_some() || self.bilinear.is_some()
+    }
+
+    /// Region offsets of every record start of a signed-product or bilinear table.
+    pub(super) fn scattered_starts(self) -> Option<Vec<i64>> {
+        if let Some(placement) = self.signed_product {
+            return Some((0..self.parents()).map(|parent| placement.start(self.offset, parent)).collect());
+        }
         let placement = self.bilinear?;
         Some((0..self.parents()).map(|parent| placement.start(self.depth, parent)).collect())
     }
@@ -503,8 +604,8 @@ impl PacketTable {
             let end = self.terminal_starts().max().unwrap() + VLEN as i64;
             return end as usize - if self.two_hop_stored_prefix { TerminalTwoHop::PREFIX_TREE_WORDS } else { 0 };
         }
-        if let Some(starts) = self.bilinear_starts() {
-            return (starts.iter().max().unwrap() + VLEN as i64) as usize;
+        if let Some(starts) = self.scattered_starts() {
+            return usize::try_from(starts.iter().max().unwrap().saturating_add(VLEN as i64)).unwrap_or(usize::MAX);
         }
         if let Some(layout) = self.shared.filter(|layout| layout.uses_signed_lookup()) {
             let last_window = layout.legacy_start.max(*layout.starts.iter().max().unwrap());
@@ -537,6 +638,18 @@ impl PacketTable {
     /// Wholly in tree memory, no lease (`PacketRecord::tree_resident`).
     pub(super) fn is_tree_resident(self) -> bool {
         self.region == MemRegion::Tree && self.tree_lease.is_none()
+    }
+
+    /// A tree-resident table whose visits use a single affine base and row stride.
+    pub(super) fn is_linear_tree_carry(self) -> bool {
+        self.is_tree_resident()
+            && self.levels == 2
+            && self.anchor.is_none()
+            && self.shared.is_none()
+            && self.bilinear.is_none()
+            && !self.lookbehind
+            && !self.terminal_two_hop
+            && !self.two_hop_stored_prefix
     }
 
     /// Heap words (half-open) this table holds in tree memory: a tree lease's band, or every
@@ -575,7 +688,7 @@ impl PacketTable {
     /// has physical block offsets. Dense offsets are logical and may cross a
     /// storage boundary through `storage_at`.
     pub(super) fn setup_blocks(self) -> Vec<(usize, [Option<usize>; VLEN])> {
-        let starts = self.bilinear_starts().or_else(|| {
+        let starts = self.scattered_starts().or_else(|| {
             self.sparse_pitch.map(|pitch| (0..self.parents()).map(|row| (self.offset + row * pitch) as i64).collect())
         });
         if let Some(starts) = starts {
@@ -595,7 +708,7 @@ impl PacketTable {
     }
 
     pub(super) fn setup_block_location(self, offset: usize) -> (MemRegion, usize) {
-        if self.sparse_pitch.is_some() || self.bilinear.is_some() {
+        if self.sparse_pitch.is_some() || self.is_scattered() {
             (self.region, offset)
         } else {
             self.storage_at(offset)
@@ -681,7 +794,7 @@ impl PacketTable {
             let hi = self.read_end() as i64 - VLEN as i64 + 1;
             return MemLocation { region: self.region, offset: MemOffset::Range { lo, hi }, width };
         }
-        if let Some(starts) = self.bilinear_starts() {
+        if let Some(starts) = self.scattered_starts() {
             return MemLocation {
                 region: self.region,
                 offset: MemOffset::Range { lo: *starts.iter().min().unwrap(), hi: starts.iter().max().unwrap() + 1 },
@@ -740,7 +853,7 @@ impl SsaTickTockKernelBuilder {
     pub(super) fn check_tree_packet_observers(&self, ops: &[SsaOp]) -> Result<(), String> {
         let mut borrows = Vec::new();
         for record in &self.config.spec.packet_records {
-            let table = record.table(self.config.spec.batch_size);
+            let table = self.config.spec.packet_table(record);
             if let Some(lease) = record.tree_lease {
                 borrows.push((vec![table.read_location()], lease.offset, lease.offset + table.tree_words()));
             } else if record.tree_resident_restore {
@@ -749,7 +862,7 @@ impl SsaTickTockKernelBuilder {
         }
         if self.config.spec.two_hop_stored_prefix() {
             let readers = self.config.spec.packet_records.iter()
-                .map(|record| record.table(self.config.spec.batch_size).read_location()).collect();
+                .map(|record| self.config.spec.packet_table(record).read_location()).collect();
             let start = TerminalTwoHop::PREFIX_TREE_START;
             borrows.push((readers, start, start + TerminalTwoHop::PREFIX_TREE_WORDS));
         }
@@ -991,7 +1104,7 @@ impl SsaTickTockKernelBuilder {
                     self.emit.emit_alu_into(Opcode::Add, copied[word], self.zero_vreg.unwrap(), lane);
                     continue;
                 }
-                let parent = word / table.stride();
+                let parent = table.row_position(word / table.stride());
                 let field = word % table.stride();
                 let pointer = table.anchor.and_then(|anchor| anchor.target_child(field));
                 if table.writes_through(word) {
@@ -1005,8 +1118,12 @@ impl SsaTickTockKernelBuilder {
                         (MemRegion::Tree, (1i64 << (table.depth + 2)) - 1 + (4 * parent + child) as i64)
                     } else {
                         let target = target.expect("validated anchor has a target packet table");
-                        let (region, offset) = target.storage_at(target.stride() * (4 * parent + child));
-                        (region, offset as i64 - target.read_prefix() as i64)
+                        let (region, offset) = target.storage_at(target.stride() * target.row_position(4 * parent + child));
+                        // A direct word is a numeric landmark one row beyond the last sibling.
+                        // Its four nonzero displacements avoid an extra zero-vector supplier,
+                        // and it can coincide with the next block's setup-store address.
+                        let bias = if anchor.direct_words { target.signed_stride() } else { 0 };
+                        (region, offset as i64 - target.read_prefix() as i64 + bias)
                     };
                     let mut source = self.packet_storage_base(region);
                     let mut increment = offset;
@@ -1022,6 +1139,10 @@ impl SsaTickTockKernelBuilder {
                     }
                     let constant = self.emit.emit_const_choice(increment);
                     self.emit.emit_alu_into(Opcode::Add, source, constant, lane);
+                    if anchor.share_staging_address && !anchor.raw_tree {
+                        self.ctx.packet_staging_addresses.entry((anchor.target_depth, region, offset))
+                            .or_insert(lane);
+                    }
                     if anchor.chain_setup_offsets {
                         setup_pointers.insert((parent, child), (region, offset, lane));
                     }
@@ -1042,8 +1163,19 @@ impl SsaTickTockKernelBuilder {
             }
             let (region, offset) = table.setup_block_location(offset);
             let base = self.packet_storage_base(region);
+            // A split tree block's scalar address also serves a late restore.
+            // Keep that lifetime off a lane of the source payload vector.
+            let needs_snapshot = region == MemRegion::Tree
+                && (table.tree_lease.is_some() || copied_fields.is_some());
+            let supplied = if needs_snapshot {
+                None
+            } else {
+                self.ctx.packet_staging_addresses.get(&(table.depth, region, offset as i64)).copied()
+            };
             let address = if offset == 0 {
                 base
+            } else if let Some(address) = supplied {
+                address
             } else {
                 let off = self.emit.emit_const_choice(offset as i64);
                 self.emit.emit_alu(Opcode::Add, base, off)
@@ -1051,7 +1183,7 @@ impl SsaTickTockKernelBuilder {
             let location = MemLocation::block(region, offset as i64, VLEN as u32);
             // Split leases and the signed revisit bank need a separate save.
             // A restored source-band table already saved its original blocks above.
-            if region == MemRegion::Tree && (table.tree_lease.is_some() || copied_fields.is_some()) {
+            if needs_snapshot {
                 self.emit.set_next_mem_loc(location);
                 let original = self.emit.emit_vload(address);
                 saved.push((offset, address, original));
@@ -1073,27 +1205,14 @@ impl SsaTickTockKernelBuilder {
     /// at lane or lane-1, which picks source word zero or one. Later wide
     /// writes cannot hit that lane. Repair the odd lanes after the wide stores.
     pub(super) fn emit_packet_anchor_bank(&mut self, offset: usize, bit: VReg, rows: &[VReg]) -> VReg {
+        self.emit_packet_child_bank(offset, bit, rows).0
+    }
+
+    pub(super) fn emit_packet_child_bank(&mut self, offset: usize, bit: VReg, rows: &[VReg]) -> (VReg, VReg) {
         let first = offset as i64 + 1;
-        let (read_address, on, off) = if let Some(&setup) = self.ctx.packet_anchor_bank_setup.get(&offset) {
-            setup
-        } else {
-            let base = self.ctx.val_p.unwrap();
-            let off = self.emit.emit_const_choice(first);
-            let read_address = self.emit.emit_alu(Opcode::Add, base, off);
-            let (on, true_lanes) = self.emit.fresh_vector_group();
-            let (off, false_lanes) = self.emit.fresh_vector_group();
-            for (lane, (on, off)) in true_lanes.into_iter().zip(false_lanes).enumerate() {
-                let yes = self.emit.emit_const_choice(lane as i64);
-                let no = self.emit.emit_const_choice(Self::anchor_bank_false_offset(lane));
-                self.emit.emit_alu_into(Opcode::Add, read_address, yes, on);
-                self.emit.emit_alu_into(Opcode::Add, read_address, no, off);
-            }
-            let setup = (read_address, on, off);
-            self.ctx.packet_anchor_bank_setup.insert(offset, setup);
-            setup
-        };
-        let chosen = self.emit.emit_vselect(bit, on, off);
-        let chosen = self.emit.decompose_vector(chosen);
+        let (read_address, on, off) = self.packet_anchor_bank_addresses(offset);
+        let route = self.emit.emit_vselect(bit, on, off);
+        let chosen = self.emit.decompose_vector(route);
         let output = self.emit.vector_group_lanes[&on].clone();
         for lane in (0..VLEN).step_by(2) {
             self.emit.set_next_mem_loc(Self::anchor_bank_write(first, lane, VLEN as u32));
@@ -1110,7 +1229,102 @@ impl SsaTickTockKernelBuilder {
             self.emit.emit_store(chosen[lane], source);
         }
         self.emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, first, VLEN as u32));
+        (self.emit.emit_vload(read_address), route)
+    }
+
+    /// Transfer the ordinary four-field record through two aligned source
+    /// views. The second path bit chooses the shift; the first bit gates the
+    /// view starting at field 2. The even rows must finish in ascending order
+    /// before the odd home words are repaired.
+    pub(super) fn emit_paired_packet_anchor_bank(
+        &mut self, offset: usize, first_bit: VReg, second_bit: VReg, rows: &[VReg], views: &[VReg],
+        child_route: Option<(VReg, usize)>, demanded_views: bool,
+    ) -> VReg {
+        assert_eq!(rows.len(), VLEN);
+        assert_eq!(views.len(), if demanded_views { 0 } else if child_route.is_some() { VLEN } else { VLEN / 2 });
+        let first = offset as i64 + 1;
+        let sink_offset = offset as i64 + 2 * VLEN as i64;
+        let (read_address, on, off) = self.packet_anchor_bank_addresses(offset);
+        let sink = self.emit.emit_add_imm(read_address, sink_offset - first);
+        let sinks = self.emit.emit_vbroadcast(sink);
+        let (route, original_lanes) = match child_route {
+            Some((route, source)) if source == offset => (route, true),
+            Some((route, source)) => {
+                let delta = self.v_constant(offset as i64 - source as i64);
+                (self.emit.emit_valu(Opcode::Add, route, delta), false)
+            }
+            None => (self.emit.emit_vselect(second_bit, on, off), false),
+        };
+        let alternate = self.emit.emit_vselect(first_bit, sinks, route);
+        let alternate_home = self.emit.emit_vselect(first_bit, sinks, on);
+        let chosen = if original_lanes {
+            self.emit.vector_group_lanes[&route].clone()
+        } else {
+            self.emit.decompose_vector(route)
+        };
+        let alternate = self.emit.decompose_vector(alternate);
+        let alternate_home = self.emit.decompose_vector(alternate_home);
+        let homes = self.emit.vector_group_lanes[&on].clone();
+        for lane in (0..VLEN).step_by(2) {
+            let (primary, view) = if demanded_views {
+                (rows[lane], rows[lane])
+            } else if child_route.is_some() {
+                (views[lane], views[lane + 1])
+            } else {
+                (rows[lane], views[lane / 2])
+            };
+            self.emit.set_next_mem_loc(Self::anchor_bank_write(first, lane, VLEN as u32));
+            self.emit.emit_vstore_source(chosen[lane], primary, demanded_views.then_some(2));
+            // The two bank starts and the separate eight-word sink fit within
+            // this conservative footprint. Positive WAW edges preserve order.
+            self.emit.set_next_mem_loc(MemLocation {
+                region: MemRegion::Values,
+                offset: MemOffset::Range { lo: first + lane as i64 - 1, hi: sink_offset + 1 },
+                width: VLEN as u32,
+            });
+            self.emit.emit_vstore_source(alternate[lane], view, demanded_views.then_some(4));
+        }
+        for lane in (1..VLEN).step_by(2) {
+            let fields = self.emit.vector_group_lanes[&rows[lane]].clone();
+            let fields = &fields[if child_route.is_some() { 2 } else { 0 }..];
+            let home = first + lane as i64;
+            self.emit.set_next_mem_loc(MemLocation::word(MemRegion::Values, home));
+            self.emit.emit_store(homes[lane], fields[1]);
+            self.emit.set_next_mem_loc(Self::anchor_bank_write(first, lane, 1));
+            self.emit.emit_store(chosen[lane], fields[0]);
+            self.emit.set_next_mem_loc(MemLocation {
+                region: MemRegion::Values,
+                offset: MemOffset::Pair { first: home, second: sink_offset },
+                width: 1,
+            });
+            self.emit.emit_store(alternate_home[lane], fields[3]);
+            self.emit.set_next_mem_loc(MemLocation::word_in(
+                MemRegion::Values, home, sink_offset.max(first + Self::anchor_bank_false_offset(lane)) + 1,
+            ));
+            self.emit.emit_store(alternate[lane], fields[2]);
+        }
+        self.emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, first, VLEN as u32));
         self.emit.emit_vload(read_address)
+    }
+
+    fn packet_anchor_bank_addresses(&mut self, offset: usize) -> (VReg, VReg, VReg) {
+        if let Some(&setup) = self.ctx.packet_anchor_bank_setup.get(&offset) {
+            return setup;
+        }
+        let base = self.ctx.val_p.unwrap();
+        let first = self.emit.emit_const_choice(offset as i64 + 1);
+        let read_address = self.emit.emit_alu(Opcode::Add, base, first);
+        let (on, true_lanes) = self.emit.fresh_vector_group();
+        let (off, false_lanes) = self.emit.fresh_vector_group();
+        for (lane, (on, off)) in true_lanes.into_iter().zip(false_lanes).enumerate() {
+            let yes = self.emit.emit_const_choice(lane as i64);
+            let no = self.emit.emit_const_choice(Self::anchor_bank_false_offset(lane));
+            self.emit.emit_alu_into(Opcode::Add, read_address, yes, on);
+            self.emit.emit_alu_into(Opcode::Add, read_address, no, off);
+        }
+        let setup = (read_address, on, off);
+        self.ctx.packet_anchor_bank_setup.insert(offset, setup);
+        setup
     }
 
     fn anchor_bank_false_offset(lane: usize) -> i64 {
@@ -1170,7 +1384,7 @@ mod tree_span_tests {
             "depth": 3, "offset": 0, "fields": [2, 0, 1], "signed_revisit_tree_offset": 72
         })).unwrap();
         let table = record.signed_revisit_table(256).unwrap();
-        let starts = table.bilinear_starts().unwrap();
+        let starts = table.scattered_starts().unwrap();
         assert_eq!(starts, vec![72, 78, 75, 84, 87, 93, 90, 99]);
         let mut payload_words = std::collections::BTreeSet::new();
         for address in starts {
@@ -1239,8 +1453,8 @@ mod tree_span_tests {
 
     fn table(offset: usize, region: MemRegion, tree_lease: Option<TreePacketLease>) -> PacketTable {
         PacketTable {
-            depth: 5, levels: 2, offset, aligned: false, fields: [0, 1, 2], region,
-            lookbehind: false, anchor: None, shared: None, tree_lease, tree_resident_restore: false, pad_stride: None, sparse_pitch: None, bilinear: None, terminal_two_hop: false, two_hop_stored_prefix: false,
+            depth: 5, levels: 2, offset, aligned: false, reverse_rows: false, unit_carry: false, fields: [0, 1, 2], region,
+            lookbehind: false, anchor: None, shared: None, tree_lease, tree_resident_restore: false, pad_stride: None, sparse_pitch: None, bilinear: None, signed_product: None, terminal_two_hop: false, two_hop_stored_prefix: false,
         }
     }
 

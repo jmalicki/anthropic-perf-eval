@@ -18,13 +18,14 @@
 //!   no dependency on the vector, so the vector dies with the start-up readers whatever the
 //!   scheduler does with the late ones. It costs one LOAD slot per such pointer and no word
 //!   at the peak. A one-lane copy would instead keep the vector live until the copy issues,
-//!   which nothing forces to be early.
+//!   which nothing forces to be early. The opt-in index lane policy lets index store
+//!   addresses use the original vector lane, trading scratch liveness for one LOAD.
 //! * `zero-offset-address`: `d = p + z` with `z` the zero register (or a known 0), read only
 //!   as the address operand of loads and stores and not a lane of a vector group, is removed
 //!   and its readers read `p` (`x + 0 = x` mod 2^32). Lanes of an assembled address vector
 //!   must stay where they are and are not touched.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use crate::kernel_builder::SsaProgram;
 use crate::types::{ConstEncoding, Engine, MemLocation, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
@@ -33,7 +34,7 @@ use super::address_bounds::valid_operand_kinds;
 use super::graph::SsaGraph;
 use super::report::{counts_of, dce_counts, sub, RuleReport};
 use super::surgery::{Finished, Stamp, Surgery};
-use super::values::{MemoryLayout, ValueFacts};
+use super::values::{safe_literals, shadowed_named_suppliers, MemoryLayout, ValueFacts};
 
 /// Header words a vector read from address 0 covers.
 const HEADER_SPAN: i64 = VLEN as i64;
@@ -164,6 +165,14 @@ fn zero_offset_sites(program: &SsaProgram, graph: &SsaGraph, facts: &ValueFacts)
 }
 
 pub(crate) fn apply_header_read(program: SsaProgram, layout: MemoryLayout) -> Result<(SsaProgram, RuleReport), String> {
+    apply_header_read_with_index_lane(program, layout, false)
+}
+
+pub(crate) fn apply_header_read_with_index_lane(
+    program: SsaProgram,
+    layout: MemoryLayout,
+    retain_index_header_lane: bool,
+) -> Result<(SsaProgram, RuleReport), String> {
     let mut report = RuleReport { rule: "header-read", ..Default::default() };
     if program.ops.iter().any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump)) {
         report.refused = Some("control flow requires a dominance proof".into());
@@ -177,11 +186,53 @@ pub(crate) fn apply_header_read(program: SsaProgram, layout: MemoryLayout) -> Re
         report.refused = Some("no reserved zero register to address word 0 with".into());
         return Ok((program, report));
     };
-    let (loads, copies) = {
+    let (loads, copies, named_suppliers) = {
         let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
         let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
-        let loads: Vec<HeaderLoad> = header_loads(&program, &graph, &facts).into_iter().filter(|h| h.early).collect();
-        (loads, zero_offset_sites(&program, &graph, &facts))
+        let mut loads: Vec<HeaderLoad> =
+            header_loads(&program, &graph, &facts).into_iter().filter(|h| h.early).collect();
+        let mut copies = zero_offset_sites(&program, &graph, &facts);
+        let mut named_suppliers = HashSet::new();
+        if retain_index_header_lane {
+            let valid_zero = zero.is_scalar()
+                && graph.def_index(zero).is_none()
+                && graph.element_of(zero).is_none()
+                && graph.group_lanes(zero).is_none();
+            if !valid_zero
+                || program.ops.iter().any(|op| !op.vselect_only_deps.is_empty() || !op.fma_only_deps.is_empty())
+            {
+                report.refused = Some(
+                    "retaining the Indices lane requires an immutable zero and no conditional dependencies".into(),
+                );
+                return Ok((program, report));
+            }
+            let (words, named) = safe_literals(&graph, true, &HashSet::new());
+            named_suppliers = shadowed_named_suppliers(&program.ops, &named);
+            let literal = |src: &Operand| {
+                let v = src.as_vreg().filter(|v| v.is_scalar())?;
+                if v == zero {
+                    Some(0)
+                } else {
+                    words.get(&v).copied()
+                }
+            };
+            loads.retain(|h| {
+                let op = &program.ops[h.index];
+                !has_live_metadata(op)
+                    && op.produces_constant.is_none()
+                    && matches!(op.srcs.as_slice(), [src] if literal(src) == Some(h.word as u32))
+                    && !graph.is_kept_live(h.dest)
+                    && graph.readers(h.index).iter().all(|&i| valid_scalar_reader(&program.ops[i], h.dest))
+            });
+            copies.retain(|&(index, base)| {
+                let op = &program.ops[index];
+                !has_live_metadata(op)
+                    && op.produces_constant.is_none()
+                    && base.is_scalar()
+                    && op.srcs.iter().any(|src| src.as_vreg() != Some(base) && literal(src) == Some(0))
+            });
+        }
+        (loads, copies, named_suppliers)
     };
     if loads.is_empty() && copies.is_empty() {
         return Ok((program, report));
@@ -205,7 +256,10 @@ pub(crate) fn apply_header_read(program: SsaProgram, layout: MemoryLayout) -> Re
         *report.site_classes.entry(("header-vload", delta)).or_default() += 1;
         surgery.insert_before(first.index, vload, &stamp);
         for h in &loads {
-            if !h.late_readers.is_empty() {
+            let retain_lane = retain_index_header_lane && h.word == layout.indices_word && h.word < 7;
+            if !h.late_readers.is_empty() && retain_lane {
+                *report.sites.entry("retained-index-header-lane").or_default() += 1;
+            } else if !h.late_readers.is_empty() {
                 // Re-load the word for the store-address readers (see the module doc).
                 let mut reload = surgery.ops()[h.index].clone();
                 let late = surgery.fresh(false);
@@ -257,7 +311,7 @@ pub(crate) fn apply_header_read(program: SsaProgram, layout: MemoryLayout) -> Re
         report.sites.insert("zero-offset-address", n_copies);
     }
 
-    match surgery.finish_or_refuse()? {
+    match surgery.finish_protecting(|op| named_suppliers.contains(&op.id))? {
         Finished::Refused(p, why) => {
             report.refused = Some(why);
             report.site_classes.clear();
@@ -449,7 +503,7 @@ mod tests {
     /// Start-up as the emitter writes it: three header pointers by scalar loads, a value load
     /// at `values + 0`, a tree load at `forest + 0`, an index load, and final stores at
     /// `values + 8 g` that are the value pointer's only late readers.
-    fn fixture() -> SsaProgram {
+    fn fixture(store_indices: bool) -> SsaProgram {
         let mut emit = SsaEmitContext::new();
         let zero = emit.reserve_zero_vreg();
         let pointer = |emit: &mut SsaEmitContext, word: i64| {
@@ -475,6 +529,11 @@ mod tests {
             let s_addr = emit.emit_alu(Opcode::Add, values, off);
             emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, 8 * g, VLEN as u32));
             emit.emit_vstore(s_addr, if g == 0 { y } else { x });
+        }
+        if store_indices {
+            let s_addr = emit.emit_alu(Opcode::Add, indices, zero);
+            emit.set_next_mem_loc(MemLocation::block(MemRegion::Indices, 0, VLEN as u32));
+            emit.emit_vstore(s_addr, x);
         }
         SsaProgram {
             ops: emit.ops,
@@ -711,7 +770,7 @@ mod tests {
 
     #[test]
     fn one_header_vload_keeps_a_reload_for_store_addresses_and_drops_zero_offsets() {
-        let before = fixture();
+        let before = fixture(false);
         let (after, sites) = rewrite(clone_program(&before));
         assert!(sites >= 2, "header vload and at least one zero-offset address");
         // Three scalar header loads -> one vload plus one re-load of the value pointer for the
@@ -746,6 +805,41 @@ mod tests {
         }
         // Idempotent.
         assert_eq!(rewrite(clone_program(&after)).1, 0);
+    }
+
+    #[test]
+    fn retains_the_index_lane_without_retaining_the_values_lane() {
+        let before = fixture(true);
+        let (control, _) = rewrite(clone_program(&before));
+        let (after, report) =
+            apply_header_read_with_index_lane(clone_program(&before), MemoryLayout::problem(16), true).unwrap();
+        assert_eq!(report.sites["retained-index-header-lane"], 1);
+        assert_eq!(count(&control, Opcode::Load), 2);
+        let reloads: Vec<_> = after.ops.iter().filter(|op| op.opcode == Opcode::Load).map(|op| op.mem_loc).collect();
+        assert_eq!(reloads, [Some(MemLocation::word(MemRegion::Header, 6))]);
+        for header in [7usize, 8] {
+            let mut actual: Vec<u32> = (0..header + 64).map(|i| 1000 + i as u32).collect();
+            actual[4] = header as u32;
+            actual[5] = actual[4] + 16;
+            actual[6] = actual[5] + 16;
+            let mut expected = actual.clone();
+            interp::run(&before, &mut expected).unwrap();
+            interp::run(&after, &mut actual).unwrap();
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
+    fn retaining_the_index_lane_requires_the_actual_header_word() {
+        let mut before = fixture(true);
+        let literal = before.ops.iter_mut().find(|op| op.produces_constant == Some(5)).unwrap();
+        literal.const_alternatives = Some(vec![ConstEncoding::Load, ConstEncoding::AddImm { value: 6 }]);
+        let (after, report) = apply_header_read_with_index_lane(before, MemoryLayout::problem(16), true).unwrap();
+        assert!(!report.sites.contains_key("retained-index-header-lane"));
+        assert!(after
+            .ops
+            .iter()
+            .any(|op| { op.opcode == Opcode::Load && op.mem_loc == Some(MemLocation::word(MemRegion::Header, 5)) }));
     }
 
     #[test]

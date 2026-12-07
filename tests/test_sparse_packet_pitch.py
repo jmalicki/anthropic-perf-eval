@@ -67,6 +67,8 @@ def test_native_sparse_pitch_schedules_and_replays(tree_target, tmp_path):
     [
         ({"pitch": 3}, {}, "pitch greater than its row width"),
         ({"pitch": 39}, {}, "full read windows leave the input lease"),
+        ({"reverse_rows": True}, {}, "sparse packet pitch needs a mirrored input table"),
+        ({}, {"signed_product": {"pitch": 32, "strides": [-8, 8]}}, "without a second bank layout"),
         ({"offset": 241}, {"offset": 81}, "packet records overlap"),
     ],
 )

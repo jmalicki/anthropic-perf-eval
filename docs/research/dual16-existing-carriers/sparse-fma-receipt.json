@@ -1,0 +1,79 @@
+{
+  "ordered_source_sha256": "98fd3b71b24a49beb43809840dd21fd42f6946bfbe6cfcd9fafad7b792877c7c",
+  "source_lanes": 52622,
+  "serial": {
+    "serial_control": {
+      "issues": {
+        "load": 1658,
+        "valu": 5263,
+        "flow": 859,
+        "alu": 10505,
+        "store": 95
+      },
+      "lanes": 52609,
+      "cycles": 882
+    },
+    "digest": "efdbfde7324667905078d7174419310d5ce53790ff0e4cd1d964d3f2ed600f5b",
+    "source_memory_equal": true,
+    "price": {
+      "scratch-dataflow": {
+        "status": "capacity_infeasible",
+        "priced_capacity": 52512,
+        "minimum_priced_work": 52517,
+        "deficit": 5,
+        "operations": 38925,
+        "coissue_groups": 38925,
+        "varying_thresholds": 1116,
+        "projected_implications": 1057,
+        "maximum_flow": 890
+      },
+      "renamed": {
+        "status": "capacity_infeasible",
+        "priced_capacity": 52512,
+        "minimum_priced_work": 52530,
+        "deficit": 18,
+        "operations": 38925,
+        "coissue_groups": 38925,
+        "varying_thresholds": 532,
+        "projected_implications": 532,
+        "maximum_flow": 382
+      },
+      "physical": {
+        "status": "capacity_infeasible",
+        "priced_capacity": 52512,
+        "minimum_priced_work": 52534,
+        "deficit": 22,
+        "operations": 38925,
+        "coissue_groups": 38925,
+        "varying_thresholds": 216,
+        "projected_implications": 232,
+        "maximum_flow": 125
+      }
+    }
+  },
+  "placed": {
+    "retimed": {
+      "components": 9859,
+      "checked_word_reads": 145981,
+      "cycles": 880,
+      "peak_live_words": 983,
+      "synchronous_shifts": 0,
+      "priority": "reallocated-forward-1",
+      "memory_source": "two-header sparse-FMA lift",
+      "instruction_sha": "8bd2562b1bee05165a9243c7465e23e88737ff116d7fd1866968f940625c8cf9"
+    },
+    "physical": {
+      "issues": {
+        "load": 1658,
+        "valu": 5263,
+        "flow": 859,
+        "alu": 10505,
+        "store": 95
+      },
+      "lanes": 52609,
+      "cycles": 880
+    },
+    "source_memory_equal": true,
+    "ordered_sha256": "e71914abf380b68304b4a429871545752cb691983cf87221bd5dfb86b5b2a709"
+  }
+}

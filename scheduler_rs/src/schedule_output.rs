@@ -71,16 +71,15 @@ struct SsaScheduleOutput {
     git_sha: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     comment: Option<String>,
-    /// Solver lower bound on cycles for THIS emission (CP-SAT only): the fewest cycles in which
-    /// the ops this build emitted, under the encoding choices the model offers, can be scheduled.
-    /// When optimal, equals total_cycles; when feasible, solver best_bound in cycles. It is not a
-    /// bound on the problem: an emission with fewer ops has a lower bound (see `lb_scope`).
+    /// Solver lower bound on cycles for the model used by this build (see `lb_scope`).
     #[serde(skip_serializing_if = "Option::is_none")]
     lb_cycles: Option<usize>,
-    /// What `lb_cycles` is a bound on. Always "emission" (written whenever `lb_cycles` is):
-    /// the emitted op set and its encoding choices, not the kernel problem itself.
+    /// What `lb_cycles` is a bound on: the emission or a restricted search inside it.
     #[serde(skip_serializing_if = "Option::is_none")]
     lb_scope: Option<&'static str>,
+    /// Distinguishes checked scope metadata from older unconditional emission labels.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lb_scope_version: Option<u8>,
     /// Scratch words the allocator was allowed (1,536 on the machine). Larger only for the
     /// relaxed-scratch reference, whose kernel is not valid on the machine.
     scratch_size: usize,
@@ -178,7 +177,9 @@ fn serialize_ssa_ops(ssa_ops: &[crate::types::SsaOp]) -> Vec<SsaOpDebugOut> {
             let is_select = op.opcode == Opcode::SelectChoice;
 
             SsaOpDebugOut {
+                vstore_view: op.vstore_view,
                 id: op.id,
+                vstore_padding: (op.vstore_padding != 0).then_some(op.vstore_padding),
                 engine: op.engine.as_str().to_string(),
                 opcode: op.opcode.as_str().to_string(),
                 dest: op.dest.as_ref().map(|v| {
@@ -304,7 +305,12 @@ struct SsaOpBulkMoveOut {
 
 #[derive(Serialize)]
 struct SsaOpDebugOut {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vstore_view: Option<u8>,
     id: usize,
+    /// Full-width VSTORE lanes with deliberately unspecified data.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vstore_padding: Option<u8>,
     engine: String,
     opcode: String,
     dest: Option<String>, // VReg as string
@@ -685,7 +691,8 @@ pub fn write_ssa_schedule_json(
         git_sha,
         comment,
         lb_cycles: result.lb_cycles,
-        lb_scope: result.lb_cycles.map(|_| "emission"),
+        lb_scope: result.lb_scope,
+        lb_scope_version: result.lb_scope.map(|_| 1),
         scratch_size: result.address_result.budget,
         scratch_relaxed: result.scratch_relaxed,
         pure_cse: result.pure_cse.clone(),
