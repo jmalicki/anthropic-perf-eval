@@ -1,0 +1,91 @@
+{
+  "arms": [
+    {
+      "arm": "original",
+      "cycles": 883,
+      "peak_live": 1224,
+      "replays": [
+        {
+          "abi": "problem",
+          "cycles": 883,
+          "seed": 123
+        },
+        {
+          "abi": "problem",
+          "cycles": 883,
+          "seed": 9241
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 883,
+          "seed": 123
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 883,
+          "seed": 9241
+        }
+      ],
+      "slots": {
+        "alu": 10471,
+        "flow": 861,
+        "load": 1655,
+        "store": 95,
+        "valu": 5273
+      },
+      "tape_sha256": "cfb6c2e08b918c64122935d0be3497cf0120ec9c7c4595d99d5c83ffa3a8dac5"
+    },
+    {
+      "arm": "narrowed",
+      "cycles": 883,
+      "peak_live": 1192,
+      "replays": [
+        {
+          "abi": "problem",
+          "cycles": 883,
+          "seed": 123
+        },
+        {
+          "abi": "problem",
+          "cycles": 883,
+          "seed": 9241
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 883,
+          "seed": 123
+        },
+        {
+          "abi": "upstream.tests.frozen_problem",
+          "cycles": 883,
+          "seed": 9241
+        }
+      ],
+      "slots": {
+        "alu": 10471,
+        "flow": 861,
+        "load": 1655,
+        "store": 95,
+        "valu": 5273
+      },
+      "tape_sha256": "ca6bd455334545bd11bbea13d50905f4ba9da598f1f7fb119953478047fbb0c6"
+    }
+  ],
+  "input_sha256": {
+    "certificate": "7b88140cdbeb0d1ae487be195ca322e3c5efbb3d44b144be759b47e14f721293",
+    "options": "4e1b4d583eb4a9662363e1191369853ecf5302e89855a99783b425e0c710c9e2",
+    "plan": "30914845e152f874f55d454bf974112f1e80560e8cc150da380a12fd24a03bca",
+    "source": "6a9b15e4f16693fee6fcb0c9f35679acc89c110d84833e130659d253446ac542"
+  },
+  "selection": {
+    "candidate": [
+      883,
+      1192
+    ],
+    "original": [
+      883,
+      1224
+    ],
+    "selected": "narrowed"
+  }
+}
