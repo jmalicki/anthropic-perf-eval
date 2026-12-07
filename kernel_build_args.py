@@ -1166,7 +1166,7 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
     group.add_argument("--cpsat-gather-pack-choice", action=argparse.BooleanOptionalAction, default=None,
                        help="Let whole-kernel CP-SAT pack eight scalar gather users into a vector operation.")
     group.add_argument("--cpsat-unit-fma-choice", action=argparse.BooleanOptionalAction, default=None,
-                       help="Offer subtraction in place of vector multiply-add by minus one in whole-kernel CP-SAT.")
+                       help="Offer addition or subtraction in place of vector multiply-add by one or minus one in whole-kernel CP-SAT.")
     group.add_argument("--cpsat-constant-materialization", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer alternate SSA scalar constants and broadcasts from proven header lanes.")
     group.add_argument("--cpsat-shared-constant-dag", action=argparse.BooleanOptionalAction, default=None,

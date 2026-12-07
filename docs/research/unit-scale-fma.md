@@ -1,5 +1,10 @@
 # Removing unit multipliers from packet-address FMAs
 
+The current compiler offers both unit-multiplier identities in the native
+[unit-FMA scheduling choice](native-unit-fma-choice/README.md). The earlier eager
+rewrite below is an archived control. Its greedy measurements do not describe the
+open scheduler.
+
 On the [late-CSE native 884 tape](late-packet-setup-sharing.md), `unit-scale-fma` rewrites 32 round-9 address FMAs from `(-1) * digit + pointer` to `pointer - digit`. All 256 rewritten lanes become eligible for scalar ALU issue. Dead-code elimination removes the shared `-1` broadcast and its scalar constant load. The full compiler build saves eight arithmetic lanes and one LOAD. The best matched treatment takes 884 cycles, while the control takes 883 with the existing `reserve` shift policy.
 
 ## Same-source comparison with physical lowering
@@ -16,7 +21,7 @@ Both lowerings save the same work on this source. The native rewrite lets the sc
 
 Replaying the archived reserve pair reproduced 883 and 884, and temporal SSA equivalence proved equal final values and memory outside disposable indices on both headers with zero SMT queries. Applying the current physical pass to the archived reserve control reproduced the published digest `3e7d81a797533fdf71152960d156f77750eed54c9bbf23ed4f28a7c4fd54c729`, proved ordered physical memory equivalence, and replayed at 883.
 
-The native transform remains opt-in for compiling other graphs. The native measurements use archived builds. The branch has been reconciled with current main. Local disk exhaustion prevented a fresh native compile.
+These rows use the archived eager transformation. The current compiler keeps the FMA available in the two-implementation scheduling choice.
 
 ## Whole-kernel arithmetic attribution
 
@@ -50,7 +55,7 @@ The late SSA pass runs after packet address activation, late CSE and address-for
 
 At the pinned setting, the rewritten round-9 digit update issues 16 subtraction lanes on ALU and 240 on VALU. The other 256 round-9 address lanes still issue as VALU FMAs. Across the tape, ALU issues change from 10,431 to 10,463, VALU issues from 5,278 to 5,273, LOADs from 1,656 to 1,655, and peak scratch from 1,216 to 1,240 words. Both arms issue 95 STORE and 860 FLOW instructions. Their instruction-list digests are `ad4e2161b2a8d5bcfb9ec754ea5dae370cd82422ab3fcef24265abd02b44aebc` and `5a252eb8b946e7a46493f4f43f5afa13e30184f02c0663ba5a1d28c22ebd974f`. All matched builds passed machine dataflow, both-layout sampled replay and strict frozen grading with the protected frame. Independent temporal SSA equivalence proved the pinned pair equal on both headers for final values and memory outside disposable indices with zero SMT queries.
 
-With the release native extension installed, create a scratch copy of the 884 plan with `late-pure-cse` appended to `build_options.transform` for the control. The saved plan supplies graded execution and the recorded address forms. Run the pinned pair in a build slot.
+With the archived branch and its release native extension, create a scratch copy of the 884 plan with `late-pure-cse` appended to `build_options.transform` for the control. The saved plan supplies graded execution and the recorded address forms. Run the pinned pair in a build slot.
 
 ```sh
 uv run python scripts/build_slot.py run --slot any-build --who unit-fma \

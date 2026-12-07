@@ -433,7 +433,7 @@ pub struct CpsatTuning {
     pub affine_bit_join: bool,
     /// Let whole-kernel scheduling choose proven loaded address fields.
     pub loaded_address_field_choice: bool,
-    /// Let whole-kernel scheduling replace a multiplication by minus one with subtraction.
+    /// Let whole-kernel scheduling replace vector multiply-add by one or minus one with addition or subtraction.
     pub unit_fma_choice: bool,
     /// Offer one packed vector instruction for eight compatible scalar gather consumers.
     pub gather_pack_choice: bool,
