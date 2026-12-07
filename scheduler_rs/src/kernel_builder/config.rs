@@ -2609,6 +2609,8 @@ pub enum TransformKind {
     FusedLoadWindow,
     /// Compute a terminal packed-tree address through flow selects of shared offsets.
     AffinePacketAddress,
+    /// Force the proved late-bit affine join used by the optional native CP-SAT choice.
+    AffineBitJoin,
     /// Compute a two-bit path update through vector flow selects.
     TwoBitPath,
     /// Discover legal bank route sites without changing SSA.
@@ -2647,7 +2649,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 48] = [
+    pub const ALL: [TransformKind; 49] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2675,6 +2677,7 @@ impl TransformKind {
         TransformKind::RouteLanesBankOne,
         TransformKind::FusedLoadWindow,
         TransformKind::AffinePacketAddress,
+        TransformKind::AffineBitJoin,
         TransformKind::TwoBitPath,
         TransformKind::RouteLanesBankSites,
         TransformKind::PureCse,
@@ -2743,6 +2746,7 @@ impl TransformKind {
             TransformKind::RouteLanesBankOne => "route-lanes-bank-one",
             TransformKind::FusedLoadWindow => "fused-load-window",
             TransformKind::AffinePacketAddress => "affine-packet-address",
+            TransformKind::AffineBitJoin => "affine-bit-join",
             TransformKind::TwoBitPath => "two-bit-path",
             TransformKind::RouteLanesBankSites => "route-lanes-bank-sites",
             TransformKind::PureCse => "pure-cse",
@@ -3076,7 +3080,7 @@ impl KernelConfig {
         // Child staging proves disjointness from all other original effects and stays in Indices.
         let changes_memory = !self.compiler.child_arm_banks.is_empty()
             || self.compiler.transforms.iter().any(|kind| !matches!(kind,
-                TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::ObservedVloadLanes | TransformKind::ResidentVectorLiteral | TransformKind::ParallelMuxDelta | TransformKind::ParallelMuxFma | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
+                TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::ObservedVloadLanes | TransformKind::ResidentVectorLiteral | TransformKind::ParallelMuxDelta | TransformKind::ParallelMuxFma | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress | TransformKind::AffineBitJoin
                     | TransformKind::PackXor | TransformKind::RouteLanesScratchOne | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank
                     | TransformKind::HeaderRead | TransformKind::HeaderLoadForward | TransformKind::PointerIncrements
                     | TransformKind::HashTailFold | TransformKind::VectorConstants | TransformKind::EarlySelectBit
@@ -3097,7 +3101,7 @@ impl KernelConfig {
         }
 
         if let Some(sites) = &self.compiler.route_lane_sites {
-            let terminal = self.compiler.transforms.iter().rfind(|&&kind| !matches!(kind, TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::ObservedVloadLanes | TransformKind::ResidentVectorLiteral | TransformKind::ParallelMuxDelta | TransformKind::ParallelMuxFma));
+            let terminal = self.compiler.transforms.iter().rfind(|&&kind| !matches!(kind, TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::ObservedVloadLanes | TransformKind::ResidentVectorLiteral | TransformKind::ParallelMuxDelta | TransformKind::ParallelMuxFma | TransformKind::AffineBitJoin));
             if self.compiler.route_lane_site.is_some() || terminal != Some(&TransformKind::RouteLanesScratchOne) {
                 return Err("route_lane_sites requires terminal route-lanes-scratch-one without route_lane_site".into());
             }
