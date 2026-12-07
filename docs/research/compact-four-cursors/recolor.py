@@ -4,7 +4,6 @@ import argparse
 from collections import Counter
 from dataclasses import replace
 from hashlib import sha256
-from itertools import groupby, pairwise
 import json
 from pathlib import Path
 import random
@@ -13,64 +12,12 @@ import problem
 from problem import SCRATCH_SIZE
 from scripts.kernel_lift import Graph, NON_SHIFTABLE, asap, scratch_edges
 from scripts.research.constant_issue_repair import checked_layouts, checked_ops, instruction_digest
-from scripts.research.scratch_version_layout import ScratchLayout, _guard_span, _place, _remove
+from scripts.research.scratch_version_layout import ScratchLayout
+from scripts.research.retime_scratch import memory_chronology, recolor
 from scripts.research.shadow_scratch import _logical_operands
 from scripts.research.stored_d9_reallocate import propose
 from scripts.reschedule_kernel import _recover_shifted, emit
 from upstream.tests import frozen_problem
-
-
-def memory_chronology(ops):
-    """Preserve every write epoch and its intervening reads, regardless of address."""
-    previous = []
-    readers = []
-    edges = {}
-    for _, bundle in groupby(ops, key=lambda op: op.cycle):
-        bundle = list(bundle)
-        reads = [op.index for op in bundle if op.engine == "load" and op.slot[0] != "const"]
-        writes = [op.index for op in bundle if op.engine == "store"]
-        edges.update({(old, read): 1 for old in previous for read in reads})
-        readers.extend(reads)
-        if writes:
-            edges.update({(read, write): 0 for read in readers for write in writes})
-            edges.update({(old, write): 1 for old in previous for write in writes})
-            edges.update(dict.fromkeys(pairwise(writes), 0))
-            previous = writes
-            readers = []
-    return edges
-
-
-def recolor(layout, gap):
-    bases = {key: component.origin for key, component in layout.components.items()}
-    occupied = [0] * SCRATCH_SIZE
-    for key, component in layout.components.items():
-        _place(occupied, component, bases[key])
-    rng = random.Random(0)
-    components = sorted(
-        layout.components.items(), key=lambda entry: -sum(span.bit_count() for span in entry[1].spans.values())
-    )
-    for key, component in components:
-        origin = bases[key]
-        _remove(occupied, component, origin)
-        guards = [(lane, (_guard_span(span, 4 * gap) >> (2 * gap)) | span) for lane, span in component.spans.items()]
-
-        def conflicts(base):
-            return sum((occupied[base + lane] & guard).bit_count() for lane, guard in guards)
-
-        best, count = origin, conflicts(origin)
-        if count:
-            capacity = SCRATCH_SIZE - component.width + 1
-            for base in rng.sample(range(capacity), min(64, capacity)):
-                if any(occupied[base + lane] & span for lane, span in component.spans.items()):
-                    continue
-                score = conflicts(base)
-                if score < count:
-                    best, count = base, score
-                    if count == 0:
-                        break
-        _place(occupied, component, best)
-        bases[key] = best
-    return layout.lower(bases)
 
 
 def replay(source, code):
