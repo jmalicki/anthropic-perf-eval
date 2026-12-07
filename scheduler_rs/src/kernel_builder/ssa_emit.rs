@@ -1869,11 +1869,12 @@ impl SsaTickTockKernelBuilder {
             vec![right, left]
         };
         let full = if full_bias {
-            debug_assert_eq!(k, 2);
             // Reuse the two baseline arm constants. Additional constants
-            // pay only for the low-bit-one offsets, once for the whole round.
-            vec![biases[0], adjusted_bias(bias.wrapping_sub(stride_word)),
-                 biases[1], adjusted_bias(bias.wrapping_sub(3u32.wrapping_mul(stride_word)))]
+            // fold the second bit into the rebase. The subsequent bits still
+            // use the tail terms on a carry across a bilinear packet.
+            let second_weight = stride_word.wrapping_mul(span / 4);
+            vec![biases[0], adjusted_bias(bias.wrapping_sub(second_weight)),
+                 biases[1], adjusted_bias(bias.wrapping_sub(3u32.wrapping_mul(second_weight)))]
         } else {
             Vec::new()
         };
@@ -1931,10 +1932,12 @@ impl SsaTickTockKernelBuilder {
         terms: &PacketAddressTerms,
         full_bias: bool,
     ) -> VReg {
-        let (old_round, old_address) = self.ctx.packet_address[group].unwrap_or_else(|| {
+        let (_, old_address) = [
+            self.ctx.packet_address[group],
+            self.ctx.packet_ancestor_address[group],
+        ].into_iter().flatten().find(|&(visited, _)| visited == prior).unwrap_or_else(|| {
             panic!("packet address reuse for group {group} at round {:?} needs a prior packet address (prior round {prior}, depth {depth})", self.emit.current_round)
         });
-        debug_assert_eq!(old_round, prior);
         let PacketAddressTerms { scale, biases: narrow, tail, full, uses_saved_digit } = terms;
         if *uses_saved_digit {
             let (digit_round, digit) = self.ctx.packet_digit[group]
@@ -1968,13 +1971,11 @@ impl SsaTickTockKernelBuilder {
             _ => unreachable!("packet address bias cardinality"),
         };
         let mut address = Self::emit_scaled_packet_address(&mut self.emit, old_address, *scale, bias);
-        if full_bias {
-            return address;
-        }
-        if biases.len() == 4 {
+        if !full_bias && biases.len() == 4 {
             address = self.emit.emit_valu(Opcode::Sub, address, path[depth + 2]);
         } else {
-            for (&bit, &weight) in path[depth + 1..].iter().zip(tail) {
+            let folded = usize::from(full_bias);
+            for (&bit, &weight) in path[depth + 1 + folded..].iter().zip(&tail[folded..]) {
                 address = self.emit.emit_fma(bit, weight, address);
             }
         }
@@ -2970,6 +2971,7 @@ impl SsaTickTockKernelBuilder {
                             let (visited, grandparent) = self.ctx.packet_address[g]
                                 .expect("a bilinear record's users visit the record two levels up");
                             debug_assert_eq!(visited + 2, round);
+                            self.ctx.packet_ancestor_address[g] = Some((visited, grandparent));
                             self.emit_signed_packet_hop(g, tree_depth, grandparent, placement.strides, digit_flow)
                         } else if let Some((prior, depth, _, terms)) =
                             packet_reuse.as_ref().filter(|(_, _, prefix, _)| g < *prefix && self.config.spec.in_family(g))
