@@ -6,11 +6,14 @@ import json
 from problem import SLOT_LIMITS, VLEN
 
 
-_CLEANUP = ["coalesce-loads", "pure-cse", "vector-constants", "hash-tail-fold", "header-read", "pointer-increments"]
+_PREP = ["coalesce-loads", "pure-cse"]
+_LATE_CLEANUP = ["vector-constants", "hash-tail-fold", "header-read", "pointer-increments"]
+_CLEANUP = _PREP + _LATE_CLEANUP
 _BANK = ["packet-grandchild-bank"]
-# The affine matcher consumes typed logical operands. Run it before late
-# header/constant lowering, and retain both the plain and affine layouts.
-_AFFINE_BANK = _CLEANUP[:2] + ["affine-packet-address", *_BANK] + _CLEANUP[2:]
+# The affine matcher consumes typed logical operands. It precedes the late
+# cleanup, as does the strided matcher on the current, already banked SSA.
+_AFFINE_BANK = _PREP + ["affine-packet-address", *_BANK]
+_STRIDED = ["pack-xor-strided"]
 
 
 def fixed_issue_floor(issues):
@@ -60,10 +63,26 @@ def choose(options):
         linked = layout["packet_address_reuse_prefix"] is not None
         name = f"sibling={shallow}/descendant={deep}/carry={carried}/linked={linked}"
         candidates.append((layout, [], name))
+        if shallow and not deep and options["select_choice"] in {"optimize", "vselect"}:
+            candidates.append((layout, _STRIDED, f"{name}/strided"))
         if deep == 3:
             candidates.extend([(layout, _BANK, f"{name}/bank"), (layout, _BANK + _CLEANUP, f"{name}/bank-cleanup")])
             if shallow and linked:
-                candidates.append((layout, _AFFINE_BANK, f"{name}/affine-bank-cleanup"))
+                candidates.append((layout, _AFFINE_BANK + _LATE_CLEANUP, f"{name}/affine-bank-cleanup"))
+                if options["select_choice"] in {"optimize", "vselect"}:
+                    strided = _AFFINE_BANK + _STRIDED
+                    fused = strided + ["pack-xor"] + _LATE_CLEANUP
+                    candidates.extend(
+                        [
+                            (layout, strided + _LATE_CLEANUP, f"{name}/affine-bank-strided"),
+                            (layout, fused, f"{name}/affine-bank-fused"),
+                            (
+                                dict(layout, packet_grandchild_shared_sink=True, relax_dead_sink_waw=True),
+                                fused,
+                                f"{name}/affine-bank-fused-shared",
+                            ),
+                        ]
+                    )
 
     trials = []
     variants = []
