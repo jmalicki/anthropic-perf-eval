@@ -1,0 +1,65 @@
+{
+  "checked_overload": {
+    "available_slots": 2880,
+    "bound": 888,
+    "engine": "valu",
+    "first_tick": 227,
+    "last_tick": 706,
+    "required_issues": 2881
+  },
+  "cp_sat_deterministic_units": 0,
+  "issue_counts": {
+    "alu": 10555,
+    "flow": 847,
+    "load": 1653,
+    "store": 95,
+    "valu": 5303
+  },
+  "ordered_instruction_sha256": "8418d02ad72eade4d8203e8cab75be3894920a1c7e95f22dd614b27c82fbae09",
+  "physical_replays": [
+    {
+      "cycles": 888,
+      "header_words": 7,
+      "seed": 1
+    },
+    {
+      "cycles": 888,
+      "header_words": 7,
+      "seed": 67
+    },
+    {
+      "cycles": 888,
+      "header_words": 7,
+      "seed": 123
+    },
+    {
+      "cycles": 888,
+      "header_words": 7,
+      "seed": 9241
+    },
+    {
+      "cycles": 888,
+      "header_words": 8,
+      "seed": 1
+    },
+    {
+      "cycles": 888,
+      "header_words": 8,
+      "seed": 67
+    },
+    {
+      "cycles": 888,
+      "header_words": 8,
+      "seed": 123
+    },
+    {
+      "cycles": 888,
+      "header_words": 8,
+      "seed": 9241
+    }
+  ],
+  "precedences": 124390,
+  "scratch_edge_sha256": "19407df94db816c79714cd9181a9fd98d2cea2d693306c4f6c028960dadf9300",
+  "strongest_scope": "source physical scratch order and fixed encodings; no main-memory edges in lower bound",
+  "window_issue_sha256": "c1428466d665a57874b44407cfbf33a08c355bc86d95e8daae6bb66c5c8a0155"
+}

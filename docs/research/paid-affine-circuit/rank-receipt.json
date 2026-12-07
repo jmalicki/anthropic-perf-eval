@@ -1,0 +1,121 @@
+{
+  "example_consumer_ticks": {
+    "2248": 47,
+    "6848": 77,
+    "13313": 124,
+    "16961": 141,
+    "20516": 159
+  },
+  "inferred_endpoints": [
+    [
+      34117,
+      245,
+      3,
+      -3
+    ],
+    [
+      34117,
+      217,
+      5,
+      -7
+    ],
+    [
+      34116,
+      503,
+      8,
+      -1
+    ],
+    [
+      34116,
+      1015,
+      9,
+      -1
+    ],
+    [
+      34116,
+      2039,
+      10,
+      -1
+    ]
+  ],
+  "normalized_issues_excluding_shared_setup": 14,
+  "optimistic_last_bit_delays": {
+    "0": 6,
+    "1": 26
+  },
+  "original_issues_excluding_shared_setup": 15,
+  "per_endpoint_delayed_groups": [
+    16,
+    13,
+    21,
+    0,
+    0
+  ],
+  "rows": {
+    "forced": {
+      "deterministic_time": 0.8500748533001954,
+      "issues": {
+        "flow": 5,
+        "load": 3,
+        "valu": 22
+      },
+      "objective": 1176034.0,
+      "objective_bound": 1176034.0,
+      "ready": {
+        "2248": 40,
+        "6848": 78,
+        "13313": 125,
+        "16961": 142,
+        "20516": 159
+      },
+      "scratch_extent": 34,
+      "selected": "normalized",
+      "status": "OPTIMAL",
+      "weighted": 176,
+      "worst_consumer_delay": 1
+    },
+    "open": {
+      "deterministic_time": 0.04728712235533749,
+      "issues": {
+        "flow": 7,
+        "valu": 8
+      },
+      "objective": 64104.0,
+      "objective_bound": 64104.0,
+      "ready": {
+        "2248": 39,
+        "6848": 77,
+        "13313": 124,
+        "16961": 141,
+        "20516": 159
+      },
+      "scratch_extent": 104,
+      "selected": "original",
+      "status": "OPTIMAL",
+      "weighted": 64,
+      "worst_consumer_delay": 0
+    },
+    "original": {
+      "deterministic_time": 0.0032250476999999217,
+      "issues": {
+        "flow": 7,
+        "valu": 8
+      },
+      "objective": 64104.0,
+      "objective_bound": 64104.0,
+      "ready": {
+        "2248": 39,
+        "6848": 77,
+        "13313": 124,
+        "16961": 141,
+        "20516": 159
+      },
+      "scratch_extent": 104,
+      "selected": "original",
+      "status": "OPTIMAL",
+      "weighted": 64,
+      "worst_consumer_delay": 0
+    }
+  },
+  "verified_families": 32
+}

@@ -1,0 +1,123 @@
+{
+  "source_sha256": "cf984ff508db1b4a59edc8b04289619d066de967ef49679cee535094f8cd4a00",
+  "horizon": 880,
+  "outer": [
+    1,
+    1
+  ],
+  "project_valu_shift": true,
+  "rounds": [
+    [
+      {
+        "resource": "store",
+        "start": 877,
+        "stop": 880
+      },
+      {
+        "resource": "store",
+        "start": 878,
+        "stop": 880
+      },
+      {
+        "resource": "store",
+        "start": 879,
+        "stop": 880
+      },
+      {
+        "resource": "flow",
+        "start": 852,
+        "stop": 870
+      },
+      {
+        "resource": "flow",
+        "start": 853,
+        "stop": 870
+      },
+      {
+        "resource": "flow",
+        "start": 854,
+        "stop": 870
+      },
+      {
+        "resource": "flow",
+        "start": 855,
+        "stop": 870
+      },
+      {
+        "resource": "flow",
+        "start": 856,
+        "stop": 870
+      },
+      {
+        "resource": "flow",
+        "start": 857,
+        "stop": 870
+      },
+      {
+        "resource": "flow",
+        "start": 858,
+        "stop": 870
+      },
+      {
+        "resource": "flow",
+        "start": 859,
+        "stop": 870
+      },
+      {
+        "resource": "flow",
+        "start": 860,
+        "stop": 870
+      },
+      {
+        "resource": "flow",
+        "start": 861,
+        "stop": 870
+      },
+      {
+        "resource": "flow",
+        "start": 862,
+        "stop": 870
+      },
+      {
+        "resource": "flow",
+        "start": 863,
+        "stop": 870
+      },
+      {
+        "resource": "flow",
+        "start": 864,
+        "stop": 870
+      },
+      {
+        "resource": "flow",
+        "start": 865,
+        "stop": 870
+      },
+      {
+        "resource": "flow",
+        "start": 866,
+        "stop": 870
+      },
+      {
+        "resource": "flow",
+        "start": 867,
+        "stop": 870
+      },
+      {
+        "resource": "flow",
+        "start": 868,
+        "stop": 870
+      },
+      {
+        "resource": "flow",
+        "start": 869,
+        "stop": 870
+      }
+    ]
+  ],
+  "overload": {
+    "resource": "arithmetic lanes",
+    "start": 3,
+    "stop": 877
+  }
+}

@@ -54,3 +54,34 @@ actual D3 and 32 actual D5 packet reads through original tick 103 in
 each trial, including the selected address and all seven D5 fields.
 This verification stops before the first R7 gather. The D7 and bank
 consumer changes are required for complete execution and frame replay.
+
+## A coordinate that shares native store-address definitions
+
+The aligned arm lays out each D7 row as unused, root, left, right and
+moves its VLOAD start from five to four words before the row. Loaded
+payload lanes remain 5–7. The new absolute D5 field address is
+`slab+16*r+8-4*q`. All 64 D7 setup-store bases occur in that address
+set. Both ABI censuses identify the same scalar source definitions.
+They finish issuing by original tick 54, including the final slab+504
+address. The other 64 fields are the selected base minus four.
+
+The transform first extends the source definitions as logical versions.
+Several original scratch homes have already been reused by tick 54.
+The physical packer then gives each reused scalar one home as both a
+D5 data field and a D7 STORE address. The staged tape passes the checked
+address and payload versions for all STOREs. The routine retains no
+separate copy of those 64 values and removes the original layout's 24
+separate slab-address lifetime extensions.
+
+There are four setup bundles after the header and six midpoint bundles
+after original tick 54. Those bundles carry 66 ALU, three VALU, and
+seven LOAD issues, plus ten existing setup VSTOREs assigned to their
+open slots. Compared with the first producer, this removes 66 ALU,
+one FLOW, and seven inserted bundles with the same total STORE count.
+The staged tape recolors to 1,448 words in 893 bundles. The independent
+prologue executes both ABI Machines and checks all 128 shifted D7
+payload triples as well as every D5 field and sampled gather.
+
+```sh
+python -m scripts.research.native_d5_seven_fields PATH_TO_ARCHIVE --aligned --verify-prefix
+```

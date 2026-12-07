@@ -4,6 +4,7 @@
 //! VALU ops to 8 scalar ALU ops and resolving ConstChoice/SelectChoice
 //! encoding decisions.
 
+use crate::kernel_builder::config::VLEN;
 use crate::kernel_builder::pipeline::{Pass, PipelineContext};
 use crate::kernel_builder::ssa_lower::{lower_ssa_ops_with_shift, LoweringContext};
 
@@ -29,6 +30,26 @@ impl Pass for LowerToOpsPass {
             .as_ref()
             .ok_or_else(|| "LowerToOpsPass requires address assignment result".to_string())?;
 
+        let size = ctx.config.compiler.scratch_size as i64;
+        for op in &ctx.ops {
+            if op.cycle < 0 {
+                continue;
+            }
+            if let Some(offset) = op.vstore_view {
+                let base = op
+                    .srcs
+                    .get(1)
+                    .and_then(|operand| operand.as_vreg())
+                    .and_then(|source| address_result.vreg_to_addr.get(&source))
+                    .ok_or("demanded VSTORE needs an allocated vector source")?;
+                let first = *base + i64::from(offset);
+                if !(0..=size - VLEN as i64).contains(&first) {
+                    return Err(format!(
+                        "demanded VSTORE source at {first} needs eight words within scratch size {size}"
+                    ));
+                }
+            }
+        }
         let decisions = &ctx.final_decisions;
 
         let ctx_lowering = LoweringContext {

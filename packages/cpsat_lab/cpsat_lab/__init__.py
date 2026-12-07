@@ -17,10 +17,13 @@ from .boolean_separator import (
     audit_boolean_separator,
     project_boolean_separator,
 )
+from .case_floor import apply_case_issue_floor, apply_choice_resource_span, case_issue_floor, choice_resource_span
 from .choice_readiness import ReadinessGroup, factor_choice_readiness
 from .choice_windows import choice_window_bound
 from .clock_lags import ClockLag, project_bounded_lags
+from .count_envelope import CountBound, count_bound_envelope
 from .domains import compare_domains
+from .endpoint_windows import diagnose_endpoint_windows, replay_endpoint_certificate
 from .issue_hint import HintPreparation, prepare_issue_hint
 from .linear_aggregation import LinearAggregation, LinearRowSide, add_linear_aggregation
 from .optional_lags import OptionalWindow, find_optional_windows
@@ -52,6 +55,7 @@ __all__ = [
     "BooleanSeparatorRow",
     "ClockLag",
     "Comparison",
+    "CountBound",
     "HintPreparation",
     "LinearAggregation",
     "LinearRowSide",
@@ -69,16 +73,22 @@ __all__ = [
     "WindowCover",
     "add_linear_aggregation",
     "add_unit_window_cover",
+    "apply_case_issue_floor",
+    "apply_choice_resource_span",
     "audit_boolean_separator",
     "build_boolean_lp",
+    "case_issue_floor",
     "check_boolean_lp_bound",
     "check_boolean_lp_point",
+    "choice_resource_span",
     "choice_window_bound",
     "compare_aligned_models",
     "compare_domains",
     "compare_models",
     "compare_proof_effort",
+    "count_bound_envelope",
     "diagnose_boolean_lp",
+    "diagnose_endpoint_windows",
     "discover_resource_lags",
     "explain_boolean_lp_bound",
     "factor_choice_readiness",
@@ -89,6 +99,7 @@ __all__ = [
     "probe_value",
     "project_boolean_separator",
     "project_bounded_lags",
+    "replay_endpoint_certificate",
     "replay_resource_lags",
     "resource_lag_bound",
     "run_suite",
