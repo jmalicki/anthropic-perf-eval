@@ -36,9 +36,9 @@ pub(crate) fn discover(program: &SsaProgram) -> Result<Vec<GatherPack>, String> 
     if program.ops.iter().any(|op| {
         op.trace_id.is_some()
             || op.engine == Engine::Debug
-            || matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt)
+            || matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt | Opcode::Pause)
     }) {
-        return Err("gather packing requires a straight-line program without tracing".into());
+        return Ok(Vec::new());
     }
     let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
     let mut groups: Vec<_> = program.vector_group_lanes.iter().collect();
@@ -81,10 +81,18 @@ pub(crate) fn discover(program: &SsaProgram) -> Result<Vec<GatherPack>, String> 
     let mut next_op = program.ops.iter().map(|op| op.id).max().unwrap_or(0);
     let mut next_reg = program.vreg_count;
     let mut offers = Vec::new();
+    let mut conditional_reads: HashSet<_> = program.ops.iter().filter_map(|op| op.delta_vreg).collect();
+    for op in &program.ops {
+        if op.opcode == Opcode::SelectChoice && op.sub_temp_vreg.is_some() {
+            conditional_reads.extend(op.srcs.iter().skip(1).filter_map(Operand::as_vreg));
+        }
+    }
     let mut packed_outputs = HashSet::new();
     let mut retained_inputs = HashSet::new();
     for (&owner, words) in groups {
         if defs.contains(&owner)
+            || conditional_reads.contains(&owner)
+            || words.iter().any(|word| conditional_reads.contains(word))
             || graph.is_kept_live(owner)
             || words.iter().any(|word| membership.get(word) != Some(&true))
         {
@@ -166,12 +174,22 @@ pub(crate) fn discover(program: &SsaProgram) -> Result<Vec<GatherPack>, String> 
             continue;
         }
         let Some(&other) = ordered_groups.get(others.as_slice()) else { continue };
+        // Follow precisely the physical producer of each source lane. An
+        // overlapping second view cannot stand in for the original operand.
+        let direct = defs.contains(&other);
+        if others.iter().enumerate().any(|(k, &word)| {
+            membership.get(&word) != Some(&true)
+                || if direct {
+                    graph.def_index(word).is_some() || graph.element_of(word) != Some((other, k))
+                } else {
+                    graph.def_index(word).is_none() || graph.element_of(word).is_some()
+                }
+        }) {
+            continue;
+        }
         // A scalar-written operand keeps its original vector allocation in both
         // arms. A concurrent offer cannot also make that allocation conditional.
-        if !defs.contains(&other)
-            && (packed_outputs.contains(&other) || others.iter().any(|word| membership.get(word) != Some(&true)))
-            || retained_inputs.contains(&owner)
-        {
+        if (!direct && packed_outputs.contains(&other)) || retained_inputs.contains(&owner) {
             continue;
         }
         if !defs.contains(&other) {
@@ -191,6 +209,12 @@ pub(crate) fn discover(program: &SsaProgram) -> Result<Vec<GatherPack>, String> 
             vec![Operand::VReg(input_assembly), Operand::VReg(other)],
         );
         packed.dep_ids = parents;
+        if positions.iter().all(|&index| program.ops[index].source_info == first.source_info) {
+            packed.source_info = first.source_info.clone();
+        }
+        if positions.iter().all(|&index| program.ops[index].region == first.region) {
+            packed.region = first.region;
+        }
         offers.push(GatherPack {
             group: AltGroup {
                 inline_ops: positions.iter().map(|&position| program.ops[position].id).collect(),
@@ -221,6 +245,10 @@ mod tests {
     use crate::types::{MachineConfig, MemLocation, MemRegion};
 
     fn fixture(valu_chain: usize, assembled_other: bool) -> SsaProgram {
+        fixture_with_reader(valu_chain, assembled_other, None)
+    }
+
+    fn fixture_with_reader(valu_chain: usize, assembled_other: bool, with_delta: Option<bool>) -> SsaProgram {
         let mut e = SsaEmitContext::new();
         let input = e.emit_const_force(0);
         let output = e.emit_const_force(16);
@@ -249,6 +277,17 @@ mod tests {
         let single_output = e.emit_const_force(24);
         e.set_next_mem_loc(MemLocation::word(MemRegion::Values, 24));
         e.emit_store(single_output, e.vector_group_lanes[&result][3]);
+        if let Some(with_delta) = with_delta {
+            let zero = e.emit_vbroadcast(input);
+            let selected = if with_delta {
+                e.emit_select_choice_with_delta(zero, result, result)
+            } else {
+                e.emit_select_choice(zero, other, result)
+            };
+            let addr = e.emit_const_force(32);
+            e.set_next_mem_loc(MemLocation::block(MemRegion::Values, 32, VLEN as u32));
+            e.emit_vstore(addr, selected);
+        }
         if valu_chain > 0 {
             let chain_output = e.emit_const_force(32);
             let mut chain = other;
@@ -275,7 +314,7 @@ mod tests {
         program
     }
 
-    fn replay(ops: &[SsaOp], defs: &HashMap<VReg, usize>, lanes: &HashMap<VReg, Vec<VReg>>, valu_chain: bool) {
+    fn replay(ops: &[SsaOp], defs: &HashMap<VReg, usize>, lanes: &HashMap<VReg, Vec<VReg>>, valu_chain: bool) -> bool {
         let allocation = assign_addresses(
             ops,
             &AddressAssignConfig {
@@ -302,6 +341,11 @@ mod tests {
             crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture(&lowered, &mut memory);
             assert_eq!(memory, expected);
         }
+        lowered.iter().any(|writer| {
+            lowered.iter().any(|reader| {
+                reader.id != writer.id && reader.cycle == writer.cycle && !writer.writes.is_disjoint(&reader.reads)
+            })
+        })
     }
 
     #[test]
@@ -392,6 +436,10 @@ mod tests {
         .unwrap();
         prune_unused_inputs(&program.ops, &groups, &mut aliases);
         assert!(aliases.contains_key(&input));
+        let packed = program.ops.iter().find(|op| op.engine == Engine::Valu && op.opcode == Opcode::Xor).unwrap();
+        for reader in program.ops.iter().filter(|op| matches!(op.opcode, Opcode::Store | Opcode::Vstore)) {
+            assert!(reader.dep_ids.contains(&packed.id), "resolved SSA must retain the packed RAW edge");
+        }
         replay(&program.ops, &program.vreg_def, &aliases, false);
         eprintln!("gather pack fixture: original {} and open {} cycles", original.makespan, open.makespan);
     }
@@ -455,7 +503,7 @@ mod tests {
             assert!(ops.iter().find(|op| op.opcode == Opcode::Store).unwrap().cycle >= 20);
             let mut resolved_aliases = aliases.clone();
             prune_unused_inputs(&ops, &groups, &mut resolved_aliases);
-            replay(&ops, &defs, &resolved_aliases, false);
+            assert!(replay(&ops, &defs, &resolved_aliases, false), "expected same-cycle physical read/write reuse");
             assert_eq!(resolved_aliases.contains_key(&input), chosen == 1);
             for (alias, lanes) in &program.vector_group_lanes {
                 assert_eq!(resolved_aliases.get(alias), Some(lanes));
@@ -473,6 +521,41 @@ mod tests {
         aliases.insert(VReg::vector(offer.next_vreg_id), aliases[&input].clone());
         let result = Expansion::build(&program.ops, &[offer.group], &SsaOp::is_memory_op, Some(&aliases));
         assert!(result.unwrap_err().contains("shared outside its arm"));
+    }
+
+    #[test]
+    fn native_pipeline_retains_unrepresentable_select_readers_and_original_data() {
+        use crate::kernel_builder::pipeline::passes::{
+            AssignAddressesPass, ComputeBoundsPass, CpSatSchedulePass, GreedySchedulePass, LowerToOpsPass,
+        };
+        use crate::kernel_builder::pipeline::{CpSatPipelineConfig, PipelineConfig, PipelineContext};
+        for with_delta in [None, Some(false), Some(true)] {
+            let program = fixture_with_reader(0, false, with_delta);
+            let mut cp =
+                CpSatPipelineConfig { deterministic_time_limit: Some(1.0), force_zero_gap: true, ..Default::default() };
+            cp.tuning.workers = 1;
+            cp.tuning.gather_pack_choice = true;
+            let mut ctx =
+                PipelineContext::new(program, PipelineConfig { cpsat: Some(cp), verbose: false, ..Default::default() });
+            ctx.run_pass(&ComputeBoundsPass).unwrap();
+            ctx.run_pass(&GreedySchedulePass).unwrap();
+            ctx.run_pass(&CpSatSchedulePass).unwrap();
+            assert!(ctx.transform_sites.contains(&("gather-pack-choice".into(), usize::from(with_delta.is_none()))));
+            ctx.run_pass(&AssignAddressesPass).unwrap();
+            ctx.run_pass(&LowerToOpsPass).unwrap();
+            let lowered = ctx.lowered_ops.unwrap();
+            let mut memory: Vec<u32> = (100..140).collect();
+            let mut expected = memory.clone();
+            for i in 0..VLEN {
+                expected[16 + i] = memory[0] ^ memory[i];
+                if with_delta.is_some() {
+                    expected[32 + i] = expected[16 + i];
+                }
+            }
+            expected[24] = expected[19];
+            crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture(&lowered, &mut memory);
+            assert_eq!(memory, expected);
+        }
     }
 
     #[test]
