@@ -115,6 +115,30 @@ pub(super) fn safe_literals(
     (known, named)
 }
 
+/// Keep the active provider when removal would expose a different producer or
+/// the reserved zero. If a unique nonzero tag disappears, Surgery drops
+/// encodings that name the missing value. Callers introduce no new tags.
+pub(super) fn shadowed_named_suppliers(ops: &[crate::types::SsaOp], named: &HashSet<usize>) -> HashSet<usize> {
+    let mut first = HashMap::new();
+    let mut protected = HashSet::new();
+    for op in ops {
+        let Some(tag) = op.produces_constant else { continue };
+        match first.entry(tag) {
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                if tag == 0 && named.contains(&op.id) {
+                    protected.insert(op.id);
+                }
+                entry.insert(op.id);
+            }
+            std::collections::hash_map::Entry::Occupied(entry) if named.contains(entry.get()) => {
+                protected.insert(*entry.get());
+            }
+            _ => {}
+        }
+    }
+    protected
+}
+
 /// The problem's memory layout (`problem.py` `build_mem_image`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MemoryLayout {

@@ -24,6 +24,9 @@ import sys
 
 from . import bounds, from_ssa
 
+# A certificate produced before these options existed implies their default values.
+ADDRESS_REWRITE_DEFAULTS = {"pointer_immediate_limit": 0, "retain_index_header_lane": False}
+
 # run_options a full-program certificate depends on (emission, choice modes, shift, scratch budget)
 MODEL_OPTIONS = (
     "forest_height",
@@ -43,6 +46,7 @@ MODEL_OPTIONS = (
     "merge_hash_stages",
     "emission_plan",
     "transform",
+    *ADDRESS_REWRITE_DEFAULTS,
     "scratch_size",
     "scratch_model",
     "enable_cse_groups",
@@ -105,7 +109,7 @@ def stage1(sched, time_limit=10.0, det_time=5.0, forms=("load", "add_imm")):
     )
     opts = sched.get("run_options") or {}
     # the model options the certificate is about; a consumer must refuse a build that differs
-    cert["model_options"] = {k: opts.get(k) for k in MODEL_OPTIONS}
+    cert["model_options"] = {k: opts.get(k, ADDRESS_REWRITE_DEFAULTS.get(k)) for k in MODEL_OPTIONS}
     cert["git_sha"] = sched.get("git_sha")
     if cert["U"] is not None:
         bounds.check_contains(cert, source["encoding"])
