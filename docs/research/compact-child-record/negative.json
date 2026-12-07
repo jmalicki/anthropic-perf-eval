@@ -1,0 +1,4 @@
+{
+  "cleared_mask": "unexpected immutable source or XOR mask at D7 row 0",
+  "copied_previous_output": "final write mismatch at (15, 31, 0)"
+}

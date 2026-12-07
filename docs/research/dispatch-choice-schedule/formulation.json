@@ -1,0 +1,818 @@
+{
+  "deterministic_budget_per_solve": 2.0,
+  "entry_conditions": "arm-setup-paid",
+  "ortools": "9.15.6755",
+  "runs": [
+    {
+      "arms": [
+        {
+          "physical_witness": {
+            "cycles": 52,
+            "machines": [
+              "frozen",
+              "local"
+            ],
+            "seeds": [
+              0,
+              67
+            ],
+            "sha256": "82b9fc205df1a4414c496a05f98856125bfcdca60e0914d946b134bc082d818b"
+          },
+          "prices": false,
+          "separate_capacity_rows": false,
+          "solve": {
+            "bound": 16.0,
+            "branches": 119250,
+            "cycles": 52,
+            "deterministic": 2.0000389652593213,
+            "implementation": "native-gather",
+            "reported_incumbents": [
+              {
+                "bound": 16.0,
+                "branches": 1063,
+                "cycles": 73
+              },
+              {
+                "bound": 16.0,
+                "branches": 4162,
+                "cycles": 52
+              }
+            ],
+            "status": "FEASIBLE",
+            "window_bounds": {
+              "native-chain": 73,
+              "native-chain-promoted": 37,
+              "native-gather": 40
+            }
+          },
+          "static_selector_hint": false
+        },
+        {
+          "physical_witness": {
+            "cycles": 46,
+            "machines": [
+              "frozen",
+              "local"
+            ],
+            "seeds": [
+              0,
+              67
+            ],
+            "sha256": "b0db9412679576b6a711f6846eb1a61bf5671dc133c19bcd43c8886d5fa34260"
+          },
+          "prices": true,
+          "separate_capacity_rows": false,
+          "solve": {
+            "bound": 37.0,
+            "branches": 392130,
+            "cycles": 46,
+            "deterministic": 2.0068541349082842,
+            "implementation": "native-gather",
+            "reported_incumbents": [
+              {
+                "bound": 37.0,
+                "branches": 1063,
+                "cycles": 73
+              },
+              {
+                "bound": 37.0,
+                "branches": 4157,
+                "cycles": 52
+              },
+              {
+                "bound": 37.0,
+                "branches": 105508,
+                "cycles": 51
+              },
+              {
+                "bound": 37.0,
+                "branches": 186198,
+                "cycles": 50
+              },
+              {
+                "bound": 37.0,
+                "branches": 210333,
+                "cycles": 49
+              },
+              {
+                "bound": 37.0,
+                "branches": 231246,
+                "cycles": 48
+              },
+              {
+                "bound": 37.0,
+                "branches": 301891,
+                "cycles": 47
+              },
+              {
+                "bound": 37.0,
+                "branches": 310151,
+                "cycles": 46
+              }
+            ],
+            "status": "FEASIBLE",
+            "window_bounds": {
+              "native-chain": 73,
+              "native-chain-promoted": 37,
+              "native-gather": 40
+            }
+          },
+          "static_selector_hint": false
+        },
+        {
+          "physical_witness": {
+            "cycles": 50,
+            "machines": [
+              "frozen",
+              "local"
+            ],
+            "seeds": [
+              0,
+              67
+            ],
+            "sha256": "1d65698c65d0c0511ce400eeeb4da43da9da0634f9c6272f80415b5547a2ea04"
+          },
+          "prices": true,
+          "separate_capacity_rows": true,
+          "solve": {
+            "bound": 37.0,
+            "branches": 267521,
+            "cycles": 50,
+            "deterministic": 2.0284737112842746,
+            "implementation": "native-gather",
+            "reported_incumbents": [
+              {
+                "bound": 37.0,
+                "branches": 1063,
+                "cycles": 73
+              },
+              {
+                "bound": 37.0,
+                "branches": 4157,
+                "cycles": 52
+              },
+              {
+                "bound": 37.0,
+                "branches": 48697,
+                "cycles": 51
+              },
+              {
+                "bound": 37.0,
+                "branches": 200298,
+                "cycles": 50
+              }
+            ],
+            "status": "FEASIBLE",
+            "window_bounds": {
+              "native-chain": 73,
+              "native-chain-promoted": 37,
+              "native-gather": 40
+            }
+          },
+          "static_selector_hint": false
+        },
+        {
+          "physical_witness": {
+            "cycles": 37,
+            "machines": [
+              "frozen",
+              "local"
+            ],
+            "seeds": [
+              0,
+              67
+            ],
+            "sha256": "1febc5ec39730bc2fba6c8cf87132eaaa317286492b60349934c2bcf9977d239"
+          },
+          "prices": true,
+          "separate_capacity_rows": false,
+          "solve": {
+            "bound": 37.0,
+            "branches": 966,
+            "cycles": 37,
+            "deterministic": 0.002545403699999861,
+            "implementation": "native-chain-promoted",
+            "reported_incumbents": [
+              {
+                "bound": 37.0,
+                "branches": 966,
+                "cycles": 37
+              }
+            ],
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain": 73,
+              "native-chain-promoted": 37,
+              "native-gather": 40
+            }
+          },
+          "static_selector_hint": true
+        },
+        {
+          "physical_witness": {
+            "cycles": 37,
+            "machines": [
+              "frozen",
+              "local"
+            ],
+            "seeds": [
+              0,
+              67
+            ],
+            "sha256": "1febc5ec39730bc2fba6c8cf87132eaaa317286492b60349934c2bcf9977d239"
+          },
+          "prices": true,
+          "separate_capacity_rows": true,
+          "solve": {
+            "bound": 37.0,
+            "branches": 966,
+            "cycles": 37,
+            "deterministic": 0.002569803699999851,
+            "implementation": "native-chain-promoted",
+            "reported_incumbents": [
+              {
+                "bound": 37.0,
+                "branches": 966,
+                "cycles": 37
+              }
+            ],
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain": 73,
+              "native-chain-promoted": 37,
+              "native-gather": 40
+            }
+          },
+          "static_selector_hint": true
+        }
+      ],
+      "background": [
+        192,
+        96,
+        32,
+        16
+      ],
+      "case": "mixed",
+      "groups": 4,
+      "layout": "frozen7",
+      "source_sha256": {
+        "native-chain": "bb2dab5e4519e91ad4cf0864e38c2a81273161213a6cf5ab6bdee817649c84f3",
+        "native-chain-promoted": "707f8280c479f7c526ac33dc72d77511829ffeb966c15b8611045707f519b315",
+        "native-gather": "e7261cd7947a47a47060a150d2ef2d19cbd71041f91bad2d9f223081ca50f3a6"
+      }
+    },
+    {
+      "arms": [
+        {
+          "physical_witness": {
+            "cycles": 65,
+            "machines": [
+              "frozen",
+              "local"
+            ],
+            "seeds": [
+              0,
+              67
+            ],
+            "sha256": "b44ebd877e6db9b8ee866d0791dbfce4c4201311652548f91ed591af1fffecb4"
+          },
+          "prices": false,
+          "separate_capacity_rows": false,
+          "solve": {
+            "bound": 40.0,
+            "branches": 332214,
+            "cycles": 65,
+            "deterministic": 2.0000156251788987,
+            "implementation": "native-chain",
+            "reported_incumbents": [
+              {
+                "bound": 40.0,
+                "branches": 726,
+                "cycles": 66
+              },
+              {
+                "bound": 40.0,
+                "branches": 7161,
+                "cycles": 65
+              }
+            ],
+            "status": "FEASIBLE",
+            "window_bounds": {
+              "native-chain": 65,
+              "native-chain-promoted": 58,
+              "native-gather": 64
+            }
+          },
+          "static_selector_hint": false
+        },
+        {
+          "physical_witness": {
+            "cycles": 65,
+            "machines": [
+              "frozen",
+              "local"
+            ],
+            "seeds": [
+              0,
+              67
+            ],
+            "sha256": "b44ebd877e6db9b8ee866d0791dbfce4c4201311652548f91ed591af1fffecb4"
+          },
+          "prices": true,
+          "separate_capacity_rows": false,
+          "solve": {
+            "bound": 58.0,
+            "branches": 161159,
+            "cycles": 65,
+            "deterministic": 2.030510123179474,
+            "implementation": "native-chain",
+            "reported_incumbents": [
+              {
+                "bound": 58.0,
+                "branches": 726,
+                "cycles": 66
+              },
+              {
+                "bound": 58.0,
+                "branches": 7161,
+                "cycles": 65
+              }
+            ],
+            "status": "FEASIBLE",
+            "window_bounds": {
+              "native-chain": 65,
+              "native-chain-promoted": 58,
+              "native-gather": 64
+            }
+          },
+          "static_selector_hint": false
+        },
+        {
+          "physical_witness": {
+            "cycles": 65,
+            "machines": [
+              "frozen",
+              "local"
+            ],
+            "seeds": [
+              0,
+              67
+            ],
+            "sha256": "b44ebd877e6db9b8ee866d0791dbfce4c4201311652548f91ed591af1fffecb4"
+          },
+          "prices": true,
+          "separate_capacity_rows": true,
+          "solve": {
+            "bound": 58.0,
+            "branches": 139339,
+            "cycles": 65,
+            "deterministic": 2.000019934449108,
+            "implementation": "native-chain",
+            "reported_incumbents": [
+              {
+                "bound": 58.0,
+                "branches": 726,
+                "cycles": 66
+              },
+              {
+                "bound": 58.0,
+                "branches": 7161,
+                "cycles": 65
+              }
+            ],
+            "status": "FEASIBLE",
+            "window_bounds": {
+              "native-chain": 65,
+              "native-chain-promoted": 58,
+              "native-gather": 64
+            }
+          },
+          "static_selector_hint": false
+        },
+        {
+          "physical_witness": {
+            "cycles": 58,
+            "machines": [
+              "frozen",
+              "local"
+            ],
+            "seeds": [
+              0,
+              67
+            ],
+            "sha256": "5e9d06e39f611c830bf20c8d3a3786e42c4f3702a5d4b787e1d92791c31cc215"
+          },
+          "prices": true,
+          "separate_capacity_rows": false,
+          "solve": {
+            "bound": 58.0,
+            "branches": 13314,
+            "cycles": 58,
+            "deterministic": 0.02173268623959968,
+            "implementation": "native-chain-promoted",
+            "reported_incumbents": [
+              {
+                "bound": 58.0,
+                "branches": 711,
+                "cycles": 60
+              },
+              {
+                "bound": 58.0,
+                "branches": 13314,
+                "cycles": 58
+              }
+            ],
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain": 65,
+              "native-chain-promoted": 58,
+              "native-gather": 64
+            }
+          },
+          "static_selector_hint": true
+        },
+        {
+          "physical_witness": {
+            "cycles": 58,
+            "machines": [
+              "frozen",
+              "local"
+            ],
+            "seeds": [
+              0,
+              67
+            ],
+            "sha256": "5e9d06e39f611c830bf20c8d3a3786e42c4f3702a5d4b787e1d92791c31cc215"
+          },
+          "prices": true,
+          "separate_capacity_rows": true,
+          "solve": {
+            "bound": 58.0,
+            "branches": 13314,
+            "cycles": 58,
+            "deterministic": 0.01964559423959844,
+            "implementation": "native-chain-promoted",
+            "reported_incumbents": [
+              {
+                "bound": 58.0,
+                "branches": 711,
+                "cycles": 60
+              },
+              {
+                "bound": 58.0,
+                "branches": 13314,
+                "cycles": 58
+              }
+            ],
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain": 65,
+              "native-chain-promoted": 58,
+              "native-gather": 64
+            }
+          },
+          "static_selector_hint": true
+        }
+      ],
+      "background": [
+        0,
+        0,
+        80,
+        0
+      ],
+      "case": "load",
+      "groups": 4,
+      "layout": "frozen7",
+      "source_sha256": {
+        "native-chain": "256bd35007e952eef26893d1361e642f31079d6b5ff0a4f56da82e8e3119bc78",
+        "native-chain-promoted": "51659a9f6c4357f0b811e9cb10777328cbf3f4d69bf903bc768c757a8a47c534",
+        "native-gather": "e7261cd7947a47a47060a150d2ef2d19cbd71041f91bad2d9f223081ca50f3a6"
+      }
+    },
+    {
+      "arms": [
+        {
+          "physical_witness": {
+            "cycles": 56,
+            "machines": [
+              "frozen",
+              "local"
+            ],
+            "seeds": [
+              0,
+              67
+            ],
+            "sha256": "ef1a227af091f74bfc5d0a473bf8ad5b35cc85db65369acd0296f2f8eb36a043"
+          },
+          "prices": false,
+          "separate_capacity_rows": false,
+          "solve": {
+            "bound": 56.0,
+            "branches": 44424,
+            "cycles": 56,
+            "deterministic": 0.08977274059845475,
+            "implementation": "native-gather",
+            "reported_incumbents": [
+              {
+                "bound": 40.0,
+                "branches": 719,
+                "cycles": 97
+              },
+              {
+                "bound": 40.0,
+                "branches": 3074,
+                "cycles": 63
+              },
+              {
+                "bound": 40.0,
+                "branches": 15254,
+                "cycles": 62
+              },
+              {
+                "bound": 40.0,
+                "branches": 26656,
+                "cycles": 61
+              },
+              {
+                "bound": 40.0,
+                "branches": 29048,
+                "cycles": 60
+              },
+              {
+                "bound": 40.0,
+                "branches": 29835,
+                "cycles": 59
+              },
+              {
+                "bound": 40.0,
+                "branches": 38471,
+                "cycles": 58
+              },
+              {
+                "bound": 40.0,
+                "branches": 39894,
+                "cycles": 57
+              },
+              {
+                "bound": 40.0,
+                "branches": 44423,
+                "cycles": 56
+              }
+            ],
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain": 97,
+              "native-chain-promoted": 61,
+              "native-gather": 56
+            }
+          },
+          "static_selector_hint": false
+        },
+        {
+          "physical_witness": {
+            "cycles": 56,
+            "machines": [
+              "frozen",
+              "local"
+            ],
+            "seeds": [
+              0,
+              67
+            ],
+            "sha256": "aa6b5fc37adffd4157406e7bf022e4a87049a2ec1d56dbbd8b2337f4aa53f142"
+          },
+          "prices": true,
+          "separate_capacity_rows": false,
+          "solve": {
+            "bound": 56.0,
+            "branches": 39304,
+            "cycles": 56,
+            "deterministic": 0.3348106964093464,
+            "implementation": "native-gather",
+            "reported_incumbents": [
+              {
+                "bound": 56.0,
+                "branches": 719,
+                "cycles": 97
+              },
+              {
+                "bound": 56.0,
+                "branches": 3068,
+                "cycles": 63
+              },
+              {
+                "bound": 56.0,
+                "branches": 10657,
+                "cycles": 62
+              },
+              {
+                "bound": 56.0,
+                "branches": 12804,
+                "cycles": 61
+              },
+              {
+                "bound": 56.0,
+                "branches": 26919,
+                "cycles": 60
+              },
+              {
+                "bound": 56.0,
+                "branches": 27691,
+                "cycles": 59
+              },
+              {
+                "bound": 56.0,
+                "branches": 30142,
+                "cycles": 58
+              },
+              {
+                "bound": 56.0,
+                "branches": 36320,
+                "cycles": 57
+              },
+              {
+                "bound": 56.0,
+                "branches": 39304,
+                "cycles": 56
+              }
+            ],
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain": 97,
+              "native-chain-promoted": 61,
+              "native-gather": 56
+            }
+          },
+          "static_selector_hint": false
+        },
+        {
+          "physical_witness": {
+            "cycles": 56,
+            "machines": [
+              "frozen",
+              "local"
+            ],
+            "seeds": [
+              0,
+              67
+            ],
+            "sha256": "d880e72e83265688e5301ca0ba3d995014fcc7baf4698a1ecd7ba487059345aa"
+          },
+          "prices": true,
+          "separate_capacity_rows": true,
+          "solve": {
+            "bound": 56.0,
+            "branches": 33794,
+            "cycles": 56,
+            "deterministic": 0.13129199569841402,
+            "implementation": "native-gather",
+            "reported_incumbents": [
+              {
+                "bound": 56.0,
+                "branches": 719,
+                "cycles": 97
+              },
+              {
+                "bound": 56.0,
+                "branches": 3068,
+                "cycles": 63
+              },
+              {
+                "bound": 56.0,
+                "branches": 10657,
+                "cycles": 62
+              },
+              {
+                "bound": 56.0,
+                "branches": 12804,
+                "cycles": 61
+              },
+              {
+                "bound": 56.0,
+                "branches": 26919,
+                "cycles": 60
+              },
+              {
+                "bound": 56.0,
+                "branches": 27691,
+                "cycles": 59
+              },
+              {
+                "bound": 56.0,
+                "branches": 30142,
+                "cycles": 58
+              },
+              {
+                "bound": 56.0,
+                "branches": 33003,
+                "cycles": 57
+              },
+              {
+                "bound": 56.0,
+                "branches": 33794,
+                "cycles": 56
+              }
+            ],
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain": 97,
+              "native-chain-promoted": 61,
+              "native-gather": 56
+            }
+          },
+          "static_selector_hint": false
+        },
+        {
+          "physical_witness": {
+            "cycles": 56,
+            "machines": [
+              "frozen",
+              "local"
+            ],
+            "seeds": [
+              0,
+              67
+            ],
+            "sha256": "45bea5a39f37b2029a8e3cc486d5826ce8886da81983b16a40abb50d1b2d7d65"
+          },
+          "prices": true,
+          "separate_capacity_rows": false,
+          "solve": {
+            "bound": 56.0,
+            "branches": 689,
+            "cycles": 56,
+            "deterministic": 0.003107174500000343,
+            "implementation": "native-gather",
+            "reported_incumbents": [
+              {
+                "bound": 56.0,
+                "branches": 689,
+                "cycles": 56
+              }
+            ],
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain": 97,
+              "native-chain-promoted": 61,
+              "native-gather": 56
+            }
+          },
+          "static_selector_hint": true
+        },
+        {
+          "physical_witness": {
+            "cycles": 56,
+            "machines": [
+              "frozen",
+              "local"
+            ],
+            "seeds": [
+              0,
+              67
+            ],
+            "sha256": "45bea5a39f37b2029a8e3cc486d5826ce8886da81983b16a40abb50d1b2d7d65"
+          },
+          "prices": true,
+          "separate_capacity_rows": true,
+          "solve": {
+            "bound": 56.0,
+            "branches": 689,
+            "cycles": 56,
+            "deterministic": 0.003123074500000336,
+            "implementation": "native-gather",
+            "reported_incumbents": [
+              {
+                "bound": 56.0,
+                "branches": 689,
+                "cycles": 56
+              }
+            ],
+            "status": "OPTIMAL",
+            "window_bounds": {
+              "native-chain": 97,
+              "native-chain-promoted": 61,
+              "native-gather": 56
+            }
+          },
+          "static_selector_hint": true
+        }
+      ],
+      "background": [
+        0,
+        0,
+        0,
+        40
+      ],
+      "case": "flow",
+      "groups": 4,
+      "layout": "frozen7",
+      "source_sha256": {
+        "native-chain": "bcef42df5a08e0c6b97726cbd1915efdf3f2ede8ec0ef4c7c84204496ed14415",
+        "native-chain-promoted": "6ce1fb91bfe1552fa95e849fe8b7ada0bbbd13cd27332dd6d1eb3a789b914700",
+        "native-gather": "e7261cd7947a47a47060a150d2ef2d19cbd71041f91bad2d9f223081ca50f3a6"
+      }
+    }
+  ],
+  "seed": 0,
+  "workers": 1
+}

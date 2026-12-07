@@ -76,6 +76,10 @@ def build(
     two_anchor_groups=(),
     dual_reload=False,
 ):
+    r5_groups = tuple(r5_groups)
+    two_anchor_groups = tuple(two_anchor_groups)
+    if interleaved and (r5_groups or extend):
+        raise ValueError("interleaved layout cannot combine with joint R5 or lifetime extension")
     if two_anchor_groups and (
         not interleaved
         or not stream_anchor

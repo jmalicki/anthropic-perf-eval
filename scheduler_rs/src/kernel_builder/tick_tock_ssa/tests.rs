@@ -2438,6 +2438,45 @@ fn test_greedy_budget_pools_excludes_reserved_zero_word() {
     assert_eq!(make(ScratchModel::Pools, 35).greedy_budget(), 1500);
 }
 
+/// Policy-only CP-SAT hints use the same pressure denominator as standalone greedy.
+#[cfg(feature = "cpsat")]
+#[test]
+fn test_greedy_budget_policy_only_matches_standalone() {
+    use crate::kernel_builder::pipeline::{CpSatPipelineConfig, PipelineConfig, PipelineContext};
+    use crate::kernel_builder::ssa_program::SsaProgram;
+
+    let mut config = PipelineConfig::default();
+    config.compiler.scratch_size = 257;
+    config.compiler.greedy_budget_headroom = 5;
+    config.compiler.cpsat_greedy_policy_bounds = true;
+    config.scratch_budget = 256;
+    let program = SsaProgram {
+        ops: vec![],
+        vreg_def: HashMap::new(),
+        vreg_count: 1,
+        const_alternatives: vec![],
+        zero_vreg: Some(VReg::scalar(0)),
+        vector_group_lanes: HashMap::new(),
+    };
+    let mut ctx = PipelineContext::new(program, config);
+    let standalone = ctx.greedy_budget();
+    assert_eq!(standalone, 251);
+
+    ctx.config.scratch_budget = 257;
+    ctx.config.cpsat = Some(CpSatPipelineConfig::default());
+    assert_eq!(ctx.greedy_budget(), standalone);
+    assert_eq!(ctx.cpsat_scratch_budget(), 256);
+
+    ctx.config.bounds.greedy_use_full_bounds = true;
+    assert_eq!(ctx.greedy_budget(), 252);
+    ctx.config.bounds.greedy_use_full_bounds = false;
+    ctx.config.compiler.cpsat_greedy_policy_bounds = false;
+    assert_eq!(ctx.greedy_budget(), 252);
+    ctx.config.compiler.cpsat_greedy_policy_bounds = true;
+    ctx.zero_vreg = None;
+    assert_eq!(ctx.greedy_budget(), 252);
+}
+
 /// Headroom lowers the budget the greedy schedules against, and with it the peak.
 #[test]
 fn test_greedy_budget_headroom_lowers_peak() {

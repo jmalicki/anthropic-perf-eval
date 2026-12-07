@@ -1,0 +1,130 @@
+{
+  "all": {
+    "ssa_sha256": "da637de227df6ffb812af9b87a2443aa2bd3b7e2e49db06df06c7bf94427406d",
+    "tape_sha256": "fc90ac6e35d04decadaf9862a2dd4d8e33d0a385f6beb9feca6da38be0e19d8c",
+    "cycles": 996,
+    "scenarios": [
+      {
+        "replaced_R7": 0,
+        "window": {
+          "head": 1,
+          "tail": 1,
+          "work": 51588,
+          "capacity_per_tick": 60,
+          "lower_bound": 862
+        },
+        "retained_engines": {
+          "alu": 7708,
+          "flow": 659,
+          "load": 1155,
+          "store": 1279,
+          "valu": 5486
+        }
+      },
+      {
+        "replaced_R7": 32,
+        "window": {
+          "head": 1,
+          "tail": 1,
+          "work": 51553,
+          "capacity_per_tick": 60,
+          "lower_bound": 862
+        },
+        "retained_engines": {
+          "alu": 7673,
+          "flow": 562,
+          "load": 1123,
+          "store": 255,
+          "valu": 5486
+        }
+      }
+    ],
+    "interior_roles": {
+      "123": {
+        "broadcast": 168,
+        "constant/setup": 170,
+        "hash": 40960,
+        "hash C5 repair": 1024,
+        "index/address": 1296,
+        "node xor": 4096,
+        "parity": 3584,
+        "tree preprocessing": 255
+      },
+      "9241": {
+        "broadcast": 168,
+        "constant/setup": 170,
+        "hash": 40960,
+        "hash C5 repair": 1024,
+        "index/address": 1296,
+        "node xor": 4096,
+        "parity": 3584,
+        "tree preprocessing": 255
+      }
+    }
+  },
+  "single": {
+    "ssa_sha256": "0f5fc70426b2880b0385e1ef33e1eadfd146e5437dd9f88726fe7e58220df3cf",
+    "tape_sha256": "4ad04a43a308388b95ffc35ee53dafc47c75c7f9dede9d67d1b5cceafd8033f4",
+    "cycles": 886,
+    "scenarios": [
+      {
+        "replaced_R7": 0,
+        "window": {
+          "head": 1,
+          "tail": 1,
+          "work": 51784,
+          "capacity_per_tick": 60,
+          "lower_bound": 866
+        },
+        "retained_engines": {
+          "alu": 10512,
+          "flow": 562,
+          "load": 1156,
+          "store": 1279,
+          "valu": 5160
+        }
+      },
+      {
+        "replaced_R7": 32,
+        "window": {
+          "head": 1,
+          "tail": 1,
+          "work": 51749,
+          "capacity_per_tick": 60,
+          "lower_bound": 865
+        },
+        "retained_engines": {
+          "alu": 10477,
+          "flow": 466,
+          "load": 1123,
+          "store": 255,
+          "valu": 5160
+        }
+      }
+    ],
+    "interior_roles": {
+      "123": {
+        "broadcast": 200,
+        "constant/setup": 182,
+        "hash": 40960,
+        "hash C5 repair": 1024,
+        "index/address": 1296,
+        "node xor": 4096,
+        "parity": 3584,
+        "select/route": 152,
+        "tree preprocessing": 255
+      },
+      "9241": {
+        "broadcast": 200,
+        "constant/setup": 182,
+        "hash": 40960,
+        "hash C5 repair": 1024,
+        "index/address": 1296,
+        "node xor": 4096,
+        "parity": 3584,
+        "select/route": 152,
+        "tree preprocessing": 255
+      }
+    }
+  }
+}
