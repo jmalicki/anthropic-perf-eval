@@ -1,0 +1,275 @@
+{
+  "abi_replay": {
+    "full_width": true,
+    "layouts": [
+      "local8",
+      "frozen7"
+    ],
+    "profiles_per_layout": 3
+  },
+  "full_greedy": [
+    {
+      "arithmetic": 60771,
+      "cycles": 1018,
+      "engines": {
+        "alu": 12107,
+        "flow": 506,
+        "load": 1941,
+        "store": 63,
+        "valu": 6083
+      },
+      "routed": 0,
+      "scratch": 1096,
+      "separate": true,
+      "solver": {
+        "cpsat_deterministic_time": null,
+        "cpsat_issue_hint": null,
+        "cpsat_status": null,
+        "cpsat_stop": null
+      },
+      "tape_sha256": "3c873582bd6b2b64ebb9324f6fb187453607e6f5fa518db3a02e0ba2325171ac",
+      "workload": "full-packets"
+    },
+    {
+      "arithmetic": 60767,
+      "cycles": 1025,
+      "engines": {
+        "alu": 12007,
+        "flow": 533,
+        "load": 1964,
+        "store": 135,
+        "valu": 6095
+      },
+      "routed": 2,
+      "scratch": 1200,
+      "separate": true,
+      "solver": {
+        "cpsat_deterministic_time": null,
+        "cpsat_issue_hint": null,
+        "cpsat_status": null,
+        "cpsat_stop": null
+      },
+      "tape_sha256": "b50ced5f15a1990149671eb8704ff436383c575c524ae849a5b8b876c0a97e4a",
+      "workload": "full-packets"
+    },
+    {
+      "arithmetic": 60629,
+      "cycles": 1155,
+      "engines": {
+        "alu": 10165,
+        "flow": 580,
+        "load": 2024,
+        "store": 351,
+        "valu": 6308
+      },
+      "routed": 8,
+      "scratch": 1197,
+      "separate": true,
+      "solver": {
+        "cpsat_deterministic_time": null,
+        "cpsat_issue_hint": null,
+        "cpsat_status": null,
+        "cpsat_stop": null
+      },
+      "tape_sha256": "fb57d896379049963a51da8a48cca635f47b936008b57b8e64ead4deebe3795a",
+      "workload": "full-packets"
+    }
+  ],
+  "full_greedy_rejected": {
+    "disjoint_32": {
+      "budget": 1536,
+      "peak_live": 3778
+    },
+    "shared_2_D5_only": {
+      "budget": 1536,
+      "peak_live": 2235
+    }
+  },
+  "native_cp": {
+    "anchored": {
+      "forced": [
+        {
+          "arithmetic": 21907,
+          "bound": 366.0,
+          "cycles": 635,
+          "engines": {
+            "alu": 1763,
+            "flow": 202,
+            "load": 628,
+            "store": 114,
+            "valu": 2518
+          },
+          "routed": 2,
+          "scratch": 1273,
+          "solver": {
+            "cpsat_deterministic_time": 1.0166084092959355,
+            "cpsat_issue_hint": null,
+            "cpsat_status": "Feasible",
+            "cpsat_stop": "deterministic budget"
+          },
+          "workload": "anchored"
+        }
+      ],
+      "open": [
+        {
+          "arithmetic": 21970,
+          "bound": 367.0,
+          "cycles": 621,
+          "engines": {
+            "alu": 1954,
+            "flow": 185,
+            "load": 603,
+            "store": 42,
+            "valu": 2502
+          },
+          "routed": 0,
+          "scratch": 1289,
+          "solver": {
+            "cpsat_deterministic_time": 0.5001861940066813,
+            "cpsat_issue_hint": null,
+            "cpsat_status": "Feasible",
+            "cpsat_stop": "deterministic budget"
+          },
+          "workload": "anchored"
+        },
+        {
+          "arithmetic": 21907,
+          "bound": 366.0,
+          "cycles": 635,
+          "engines": {
+            "alu": 1763,
+            "flow": 202,
+            "load": 628,
+            "store": 114,
+            "valu": 2518
+          },
+          "routed": 2,
+          "scratch": 1273,
+          "solver": {
+            "cpsat_deterministic_time": 0.5008091580082228,
+            "cpsat_issue_hint": null,
+            "cpsat_status": "Feasible",
+            "cpsat_stop": "deterministic budget"
+          },
+          "workload": "anchored"
+        }
+      ],
+      "original": [
+        {
+          "arithmetic": 21970,
+          "bound": 367.0,
+          "cycles": 621,
+          "engines": {
+            "alu": 1954,
+            "flow": 185,
+            "load": 603,
+            "store": 42,
+            "valu": 2502
+          },
+          "routed": 0,
+          "scratch": 1289,
+          "solver": {
+            "cpsat_deterministic_time": 1.021123956311196,
+            "cpsat_issue_hint": null,
+            "cpsat_status": "Feasible",
+            "cpsat_stop": "deterministic budget"
+          },
+          "workload": "anchored"
+        }
+      ]
+    },
+    "raw": {
+      "forced": [
+        {
+          "arithmetic": 12024,
+          "bound": 201.0,
+          "cycles": 394,
+          "engines": {
+            "alu": 896,
+            "flow": 125,
+            "load": 382,
+            "store": 92,
+            "valu": 1391
+          },
+          "routed": 2,
+          "scratch": 911,
+          "solver": {
+            "cpsat_deterministic_time": 1.0037721913707034,
+            "cpsat_issue_hint": null,
+            "cpsat_status": "Feasible",
+            "cpsat_stop": "deterministic budget"
+          },
+          "workload": "raw"
+        }
+      ],
+      "open": [
+        {
+          "arithmetic": 12087,
+          "bound": 202.0,
+          "cycles": 373,
+          "engines": {
+            "alu": 999,
+            "flow": 108,
+            "load": 357,
+            "store": 20,
+            "valu": 1386
+          },
+          "routed": 0,
+          "scratch": 863,
+          "solver": {
+            "cpsat_deterministic_time": 0.5042877950303142,
+            "cpsat_issue_hint": null,
+            "cpsat_status": "Feasible",
+            "cpsat_stop": "deterministic budget"
+          },
+          "workload": "raw"
+        },
+        {
+          "arithmetic": 12024,
+          "bound": 201.0,
+          "cycles": 394,
+          "engines": {
+            "alu": 896,
+            "flow": 125,
+            "load": 382,
+            "store": 92,
+            "valu": 1391
+          },
+          "routed": 2,
+          "scratch": 911,
+          "solver": {
+            "cpsat_deterministic_time": 0.5094981080281527,
+            "cpsat_issue_hint": null,
+            "cpsat_status": "Feasible",
+            "cpsat_stop": "deterministic budget"
+          },
+          "workload": "raw"
+        }
+      ],
+      "original": [
+        {
+          "arithmetic": 12087,
+          "bound": 202.0,
+          "cycles": 373,
+          "engines": {
+            "alu": 999,
+            "flow": 108,
+            "load": 357,
+            "store": 20,
+            "valu": 1386
+          },
+          "routed": 0,
+          "scratch": 863,
+          "solver": {
+            "cpsat_deterministic_time": 1.000246626379544,
+            "cpsat_issue_hint": null,
+            "cpsat_status": "Feasible",
+            "cpsat_stop": "deterministic budget"
+          },
+          "workload": "raw"
+        }
+      ]
+    }
+  },
+  "parent_compiler": "80f15c39c31b9aadd1d37090640c9354dfea5ff1"
+}

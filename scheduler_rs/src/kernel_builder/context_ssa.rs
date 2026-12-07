@@ -131,6 +131,7 @@ pub struct SsaScratchContext {
     pub packet_anchor_rows: Vec<Vec<VReg>>,
     /// The second views of even rows for a paired anchor transfer.
     pub packet_anchor_views: Vec<Vec<VReg>>,
+    pub packet_child_bank_route: Vec<Option<(VReg, usize)>>,
     /// Shared address vectors by restored values-bank start.
     pub packet_anchor_bank_setup: std::collections::BTreeMap<usize, (VReg, VReg, VReg)>,
     /// Per single-anchor bank k: its eight word addresses (`PacketRecord::anchor_bank_count`).
@@ -270,6 +271,7 @@ impl SsaScratchContext {
             packet_anchors: vec![Vec::new(); n_groups],
             packet_anchor_rows: vec![Vec::new(); n_groups],
             packet_anchor_views: vec![Vec::new(); n_groups],
+            packet_child_bank_route: vec![None; n_groups],
             packet_anchor_bank_setup: Default::default(),
             single_anchor_banks: Default::default(),
             constant_select_pairs: Default::default(),

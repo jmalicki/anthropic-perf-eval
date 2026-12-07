@@ -143,6 +143,10 @@ pub struct PacketAnchor {
     /// Store all four target addresses in ordinary child order.
     #[serde(default)]
     pub per_descendant: bool,
+    /// Leading child pair followed by anchors ordered with the earlier bit
+    /// varying first. The child and continuation can then share a bank route.
+    #[serde(default)]
+    pub coupled_child: bool,
     /// Keep the four scalar fields in each loaded record for a late two-bit select.
     #[serde(default)]
     pub scalar_descendant_select: bool,
@@ -159,7 +163,8 @@ impl PacketAnchor {
     fn target_child(self, field: usize) -> Option<usize> {
         let slot = field.checked_sub(self.field)?;
         (slot < self.width()).then(|| {
-            if self.per_descendant { slot } else if self.half_anchors { 2 * slot + 1 } else { 3 }
+            if self.coupled_child { (slot >> 1) | ((slot & 1) << 1) }
+            else if self.per_descendant { slot } else if self.half_anchors { 2 * slot + 1 } else { 3 }
         })
     }
 }
@@ -169,6 +174,9 @@ impl PacketAnchor {
 pub struct AnchorBank {
     /// Start of three aligned output-value blocks. Their final stores restore the frame.
     pub offset: usize,
+    /// A separate restored bank for the coupled child, if it cannot share the
+    /// continuation's backing. The alignment is translated by the offset difference.
+    pub child_offset: Option<usize>,
     pub users: Vec<usize>,
 }
 
@@ -1020,10 +1028,14 @@ impl SsaTickTockKernelBuilder {
     /// at lane or lane-1, which picks source word zero or one. Later wide
     /// writes cannot hit that lane. Repair the odd lanes after the wide stores.
     pub(super) fn emit_packet_anchor_bank(&mut self, offset: usize, bit: VReg, rows: &[VReg]) -> VReg {
+        self.emit_packet_child_bank(offset, bit, rows).0
+    }
+
+    pub(super) fn emit_packet_child_bank(&mut self, offset: usize, bit: VReg, rows: &[VReg]) -> (VReg, VReg) {
         let first = offset as i64 + 1;
         let (read_address, on, off) = self.packet_anchor_bank_addresses(offset);
-        let chosen = self.emit.emit_vselect(bit, on, off);
-        let chosen = self.emit.decompose_vector(chosen);
+        let route = self.emit.emit_vselect(bit, on, off);
+        let chosen = self.emit.decompose_vector(route);
         let output = self.emit.vector_group_lanes[&on].clone();
         for lane in (0..VLEN).step_by(2) {
             self.emit.set_next_mem_loc(Self::anchor_bank_write(first, lane, VLEN as u32));
@@ -1040,7 +1052,7 @@ impl SsaTickTockKernelBuilder {
             self.emit.emit_store(chosen[lane], source);
         }
         self.emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, first, VLEN as u32));
-        self.emit.emit_vload(read_address)
+        (self.emit.emit_vload(read_address), route)
     }
 
     /// Transfer the ordinary four-field record through two aligned source
@@ -1049,24 +1061,41 @@ impl SsaTickTockKernelBuilder {
     /// before the odd home words are repaired.
     pub(super) fn emit_paired_packet_anchor_bank(
         &mut self, offset: usize, first_bit: VReg, second_bit: VReg, rows: &[VReg], views: &[VReg],
+        child_route: Option<(VReg, usize)>,
     ) -> VReg {
         assert_eq!(rows.len(), VLEN);
-        assert_eq!(views.len(), VLEN / 2);
+        assert_eq!(views.len(), if child_route.is_some() { VLEN } else { VLEN / 2 });
         let first = offset as i64 + 1;
         let sink_offset = offset as i64 + 2 * VLEN as i64;
         let (read_address, on, off) = self.packet_anchor_bank_addresses(offset);
         let sink = self.emit.emit_add_imm(read_address, sink_offset - first);
         let sinks = self.emit.emit_vbroadcast(sink);
-        let chosen = self.emit.emit_vselect(second_bit, on, off);
-        let alternate = self.emit.emit_vselect(first_bit, sinks, chosen);
+        let (route, original_lanes) = match child_route {
+            Some((route, source)) if source == offset => (route, true),
+            Some((route, source)) => {
+                let delta = self.v_constant(offset as i64 - source as i64);
+                (self.emit.emit_valu(Opcode::Add, route, delta), false)
+            }
+            None => (self.emit.emit_vselect(second_bit, on, off), false),
+        };
+        let alternate = self.emit.emit_vselect(first_bit, sinks, route);
         let alternate_home = self.emit.emit_vselect(first_bit, sinks, on);
-        let chosen = self.emit.decompose_vector(chosen);
+        let chosen = if original_lanes {
+            self.emit.vector_group_lanes[&route].clone()
+        } else {
+            self.emit.decompose_vector(route)
+        };
         let alternate = self.emit.decompose_vector(alternate);
         let alternate_home = self.emit.decompose_vector(alternate_home);
         let homes = self.emit.vector_group_lanes[&on].clone();
-        for (lane, &view) in (0..VLEN).step_by(2).zip(views) {
+        for lane in (0..VLEN).step_by(2) {
+            let (primary, view) = if child_route.is_some() {
+                (views[lane], views[lane + 1])
+            } else {
+                (rows[lane], views[lane / 2])
+            };
             self.emit.set_next_mem_loc(Self::anchor_bank_write(first, lane, VLEN as u32));
-            self.emit.emit_vstore(chosen[lane], rows[lane]);
+            self.emit.emit_vstore(chosen[lane], primary);
             // The two bank starts and the separate eight-word sink fit within
             // this conservative footprint. Positive WAW edges preserve order.
             self.emit.set_next_mem_loc(MemLocation {
@@ -1078,6 +1107,7 @@ impl SsaTickTockKernelBuilder {
         }
         for lane in (1..VLEN).step_by(2) {
             let fields = self.emit.vector_group_lanes[&rows[lane]].clone();
+            let fields = &fields[if child_route.is_some() { 2 } else { 0 }..];
             let home = first + lane as i64;
             self.emit.set_next_mem_loc(MemLocation::word(MemRegion::Values, home));
             self.emit.emit_store(homes[lane], fields[1]);
