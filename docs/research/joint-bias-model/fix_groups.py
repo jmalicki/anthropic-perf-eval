@@ -1,9 +1,10 @@
-"""Compare the compact model and a literal-fixed slice of the expanded model."""
+"""Compare exact native models, literal-fixed slices, or first-hint checkpoints."""
 
 import argparse
 import json
 import math
 from pathlib import Path
+import re
 
 from audit import alternatives, read_arm
 from cpsat_lab._model import load_model
@@ -21,7 +22,22 @@ def completion(response, proved, budget, wall_backstop):
     return "incomplete"
 
 
-def solve(mode, model, source_dir, source, selectors, out, wall_backstop):
+class FirstSolution(cp_model.CpSolverSolutionCallback):
+    def __init__(self):
+        super().__init__()
+        self.events = []
+
+    def on_solution_callback(self):
+        self.events.append(
+            {
+                "objective": self.objective_value,
+                "bound": self.best_objective_bound,
+                "deterministic_time": self.deterministic_time,
+            }
+        )
+
+
+def solve(mode, model, source_dir, source, selectors, options):
     solver = cp_model.CpSolver()
     p = solver.parameters
     p.num_workers = 1
@@ -30,16 +46,34 @@ def solve(mode, model, source_dir, source, selectors, out, wall_backstop):
     p.interleave_search = True
     p.linearization_level = 2
     p.cp_model_probing_level = 2
-    p.max_deterministic_time = 4
-    p.max_time_in_seconds = wall_backstop
-    status = solver.solve(model)
+    p.max_deterministic_time = options.budget
+    p.max_time_in_seconds = options.wall_backstop
+    p.stop_after_first_solution = options.first_hint
+    callback = None
+    events = []
+    if options.first_hint:
+        callback = FirstSolution()
+        p.log_search_progress = True
+        p.log_to_stdout = False
+
+        def on_log(line):
+            match = re.search(r"next:\[(\d+),[^]]*\]\s+initial_domain", line)
+            if match:
+                events.append({"initial_domain_bound": int(match[1])})
+            if "complete_hint" in line and line.startswith("#"):
+                events.append({"complete_hint_accepted": True})
+
+        solver.log_callback = on_log
+    status = solver.solve(model, callback)
     if status == cp_model.MODEL_INVALID:
         raise ValueError(f"{mode}: solver rejected the model")
     response = solver.response_proto
     incumbent = status in (cp_model.OPTIMAL, cp_model.FEASIBLE)
     finish = completion(
-        response, status in (cp_model.OPTIMAL, cp_model.INFEASIBLE), p.max_deterministic_time, wall_backstop
+        response, status in (cp_model.OPTIMAL, cp_model.INFEASIBLE), options.budget, options.wall_backstop
     )
+    if options.first_hint and incumbent and finish == "incomplete":
+        finish = "first-solution"
     names = {v.name: i for i, v in enumerate(model.proto.variables)}
     selected = None
     if incumbent:
@@ -61,7 +95,10 @@ def solve(mode, model, source_dir, source, selectors, out, wall_backstop):
         constraint_count=len(model.proto.constraints),
         selected=selected,
     )
-    dest = out / mode
+    if callback is not None:
+        row["incumbent_callbacks"] = callback.events
+        row["events"] = events
+    dest = options.out / mode
     dest.mkdir()
     (dest / "receipt.json").write_text(json.dumps(row, indent=2) + "\n")
     if incumbent:
@@ -79,13 +116,35 @@ def main():
     parser.add_argument("expanded", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--wall-backstop", type=float, default=480)
+    parser.add_argument("--budget", type=float, default=4)
+    parser.add_argument(
+        "--first-hint",
+        action="store_true",
+        help="Compare an expanded stock model and the same model plus pooled rows, stopping at the first solution.",
+    )
     args = parser.parse_args()
+    if not math.isfinite(args.budget) or args.budget <= 0:
+        parser.error("deterministic budget must be positive and finite")
     if not math.isfinite(args.wall_backstop) or args.wall_backstop <= 0:
         parser.error("wall backstop must be positive and finite")
 
     compact, left = read_arm(args.shallow)
     expanded, right = read_arm(args.expanded)
     before, after = alternatives(compact), alternatives(expanded)
+    if args.first_hint:
+        unpooled = type(expanded)()
+        unpooled.CopyFrom(expanded)
+        del unpooled.constraints[:]
+        unpooled.constraints.extend(row for row in expanded.constraints if not row.name.startswith("pooled_issue_"))
+        if before != after or unpooled != compact or len(expanded.constraints) == len(compact.constraints):
+            raise ValueError("the second model must add only pooled issue rows to the first")
+        args.out.mkdir()
+        rows = [
+            solve("stock", load_model(compact), args.shallow, left, before, args),
+            solve("pooled", load_model(expanded), args.expanded, right, after, args),
+        ]
+        return int(any(row["completion"].startswith("incomplete") for row in rows))
+
     left_stats = dict(left["transform_sites"])
     right_stats = dict(right["transform_sites"])
     if (
@@ -109,9 +168,9 @@ def main():
 
     args.out.mkdir()
     rows = [
-        solve("compact", load_model(compact), args.shallow, left, before, args.out, args.wall_backstop),
-        solve("expanded", load_model(expanded), args.expanded, right, after, args.out, args.wall_backstop),
-        solve("fixed-expanded", fixed, args.expanded, right, after, args.out, args.wall_backstop),
+        solve("compact", load_model(compact), args.shallow, left, before, args),
+        solve("expanded", load_model(expanded), args.expanded, right, after, args),
+        solve("fixed-expanded", fixed, args.expanded, right, after, args),
     ]
     if rows[-1]["selected"] is not None and any(rows[-1]["selected"][-new_count:]):
         raise ValueError("the checked assignment violates an original-arm pin")

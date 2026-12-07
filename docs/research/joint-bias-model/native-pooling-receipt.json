@@ -115,5 +115,89 @@
     "pooled_issue_flow_weight": null,
     "variables": 76228,
     "constraints": 357529
+  },
+  "standalone_first_hint_checkpoints": {
+    "pooled-early": [
+      {
+        "model_sha256": "d18cb23640169f5bce454d630966a63b0b5c992f36ca86cb1d3f68ded8860713",
+        "solver": "9.15.6755",
+        "status": "UNKNOWN",
+        "budget": 2,
+        "stop_after_first_solution": true,
+        "deterministic_time": 2.0028350692810055,
+        "incumbent": null,
+        "bound": 0.0,
+        "incumbent_callbacks": [],
+        "events": [],
+        "wall_backstop_possible": false
+      },
+      {
+        "model_sha256": "2869e68acb991c0ee50386a553947d2e1f251cd705f498d99752987d5419f1e0",
+        "solver": "9.15.6755",
+        "status": "UNKNOWN",
+        "budget": 2,
+        "stop_after_first_solution": true,
+        "deterministic_time": 2.0027094592803882,
+        "incumbent": null,
+        "bound": 0.0,
+        "incumbent_callbacks": [],
+        "events": [],
+        "wall_backstop_possible": false
+      }
+    ],
+    "pooled-first-hint": [
+      {
+        "model_sha256": "d18cb23640169f5bce454d630966a63b0b5c992f36ca86cb1d3f68ded8860713",
+        "solver": "9.15.6755",
+        "status": "FEASIBLE",
+        "budget": 4.0,
+        "stop_after_first_solution": true,
+        "deterministic_time": 2.1925174872954134,
+        "incumbent": 883.0,
+        "bound": 867.0,
+        "incumbent_callbacks": [
+          {
+            "objective": 883.0,
+            "bound": 867.0,
+            "deterministic_time": 2.1925174872954134
+          }
+        ],
+        "events": [
+          {
+            "initial_domain_bound": 867
+          },
+          {
+            "complete_hint_accepted": true
+          }
+        ],
+        "wall_backstop_possible": false
+      },
+      {
+        "model_sha256": "2869e68acb991c0ee50386a553947d2e1f251cd705f498d99752987d5419f1e0",
+        "solver": "9.15.6755",
+        "status": "FEASIBLE",
+        "budget": 4.0,
+        "stop_after_first_solution": true,
+        "deterministic_time": 2.1987848232954215,
+        "incumbent": 883.0,
+        "bound": 876.0,
+        "incumbent_callbacks": [
+          {
+            "objective": 883.0,
+            "bound": 876.0,
+            "deterministic_time": 2.1987848232954215
+          }
+        ],
+        "events": [
+          {
+            "initial_domain_bound": 876
+          },
+          {
+            "complete_hint_accepted": true
+          }
+        ],
+        "wall_backstop_possible": false
+      }
+    ]
   }
 }

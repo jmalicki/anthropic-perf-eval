@@ -46,6 +46,23 @@ form uses the full exact per-engine maps. The separate
 [whole-calendar study](whole-service.md) derives its smaller charged
 subset from exported clock implications.
 
+## Initial bound and incumbent
+
+The native logs report the bound at `initial_domain` and accept the
+883 incumbent as `complete_hint` before search. They give no deterministic
+timestamp for the bound event. On the same exports in standalone
+OR-Tools 9.15.6755, the two-unit controls stop UNKNOWN before either
+event. With a four-unit cap and stop-after-first-solution enabled, the
+first incumbent callbacks report:
+
+| Source | Bound at the first incumbent | First incumbent | Consumed deterministic time |
+|---|---:|---:|---:|
+| Stock floor | 867 | 883 | 2.192517487 |
+| Floor with pooled FLOW weight 4 | 876 | 883 | 2.198784823 |
+
+Each callback supplies an upper endpoint for reaching both the bound
+and the incumbent in that matched standalone run.
+
 The reduced test checks 16 selector/horizon cases at ALU/VALU/FLOW
 capacities 3/2/2, with a paid exterior ALU reservation outside makespan.
 Each feasible original case also fixes all original solver variables
@@ -61,6 +78,8 @@ commands. Supply new output paths.
 study=docs/research/joint-bias-model
 python "$study/build.py" expanded "$scratch/pooled-arithmetic" --pool-flow-weight 0
 python "$study/build.py" expanded "$scratch/pooled-flow4" --pool-flow-weight 4
+PYTHONPATH=.:packages/cpsat_lab python "$study/fix_groups.py" \
+  "$scratch/expanded" "$scratch/pooled-flow4" "$scratch/first-hint" --first-hint
 ```
 
 [Exact native pooling receipts](native-pooling-receipt.json)
