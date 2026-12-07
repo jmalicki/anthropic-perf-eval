@@ -173,6 +173,7 @@ def cmd_schedule(args) -> int:
     summary = {
         "cycles": stats["cycles"],
         "lb_cycles": lb,
+        "lb_scope": stats.get("lb_scope"),
         "status": status,
         "ops": len(cut["ops"]),
         "live_ins": len(stats.get("subprogram_live_ins", {})),

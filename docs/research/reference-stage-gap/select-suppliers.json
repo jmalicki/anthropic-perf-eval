@@ -1,0 +1,438 @@
+{
+  "861": {
+    "digest": "e25422b9281428cbde21b50e12606a9d672e9c34ecf706ed186b18c98572b4d4",
+    "seeds": {
+      "123": {
+        "arm_source": {
+          "+": 21,
+          "-": 1,
+          "load of stored word": 354,
+          "mixed": 731,
+          "multiply_add": 3,
+          "vbroadcast": 162,
+          "vselect": 366
+        },
+        "cycles": 861,
+        "full_footprint_of_immediate_store_issues": {
+          "indices": 19
+        },
+        "mixed_one_definition_all_copy_issues": {
+          "store": 31,
+          "vload": 8,
+          "vstore": 25
+        },
+        "mixed_one_definition_all_copy_store_words": {
+          "indices": 13
+        },
+        "mixed_one_definition_distinct_immediate_store_issues": {
+          "store": 31,
+          "vstore": 25
+        },
+        "mixed_one_definition_distinct_load_issues": 8,
+        "mixed_one_definition_load_issues_per_arm": {
+          "1": 472
+        },
+        "mixed_one_definition_origin_words_by_engine": {
+          "alu": 8
+        },
+        "mixed_one_definition_packets": {
+          "1 +, 7 load of stored word": 95,
+          "1 -, 7 load of stored word": 121,
+          "1 ^, 7 load of stored word": 256
+        },
+        "mixed_one_definition_stored_words_by_region": {
+          "indices": 13
+        },
+        "number_of_distinct_arm_definitions": {
+          "1": 699,
+          "2": 3,
+          "3": 1,
+          "4": 22,
+          "5": 25,
+          "6": 93,
+          "7": 35,
+          "8": 760
+        },
+        "one_definition_source": {
+          "load of stored word": 65,
+          "mixed": 472,
+          "vbroadcast": 162
+        },
+        "seven_load_lanes_select_base_minus_load_base": {
+          "-1": 408,
+          "1": 64
+        },
+        "vselect": 819
+      },
+      "9241": {
+        "arm_source": {
+          "+": 21,
+          "-": 1,
+          "load of stored word": 354,
+          "mixed": 731,
+          "multiply_add": 3,
+          "vbroadcast": 162,
+          "vselect": 366
+        },
+        "cycles": 861,
+        "full_footprint_of_immediate_store_issues": {
+          "indices": 19
+        },
+        "mixed_one_definition_all_copy_issues": {
+          "store": 31,
+          "vload": 8,
+          "vstore": 25
+        },
+        "mixed_one_definition_all_copy_store_words": {
+          "indices": 13
+        },
+        "mixed_one_definition_distinct_immediate_store_issues": {
+          "store": 31,
+          "vstore": 25
+        },
+        "mixed_one_definition_distinct_load_issues": 8,
+        "mixed_one_definition_load_issues_per_arm": {
+          "1": 472
+        },
+        "mixed_one_definition_origin_words_by_engine": {
+          "alu": 8
+        },
+        "mixed_one_definition_packets": {
+          "1 +, 7 load of stored word": 95,
+          "1 -, 7 load of stored word": 121,
+          "1 ^, 7 load of stored word": 256
+        },
+        "mixed_one_definition_stored_words_by_region": {
+          "indices": 13
+        },
+        "number_of_distinct_arm_definitions": {
+          "1": 699,
+          "2": 2,
+          "4": 19,
+          "5": 14,
+          "6": 97,
+          "7": 39,
+          "8": 768
+        },
+        "one_definition_source": {
+          "load of stored word": 65,
+          "mixed": 472,
+          "vbroadcast": 162
+        },
+        "seven_load_lanes_select_base_minus_load_base": {
+          "-1": 408,
+          "1": 64
+        },
+        "vselect": 819
+      }
+    }
+  },
+  "864": {
+    "digest": "3f4cc919d7c5b05d105b5e41ba2ea3502020a03ec1318388a1138718abf2d4f1",
+    "seeds": {
+      "123": {
+        "arm_source": {
+          "&": 32,
+          "+": 64,
+          "load of stored word": 952,
+          "mixed": 298,
+          "vbroadcast": 96,
+          "vselect": 224
+        },
+        "cycles": 864,
+        "full_footprint_of_immediate_store_issues": {},
+        "mixed_one_definition_all_copy_issues": {},
+        "mixed_one_definition_all_copy_store_words": {},
+        "mixed_one_definition_distinct_immediate_store_issues": {},
+        "mixed_one_definition_distinct_load_issues": 0,
+        "mixed_one_definition_load_issues_per_arm": {},
+        "mixed_one_definition_origin_words_by_engine": {},
+        "mixed_one_definition_packets": {},
+        "mixed_one_definition_stored_words_by_region": {},
+        "number_of_distinct_arm_definitions": {
+          "1": 704,
+          "2": 1,
+          "3": 1,
+          "4": 24,
+          "5": 21,
+          "6": 117,
+          "7": 37,
+          "8": 761
+        },
+        "one_definition_source": {
+          "load of stored word": 608,
+          "vbroadcast": 96
+        },
+        "seven_load_lanes_select_base_minus_load_base": {},
+        "vselect": 833
+      },
+      "9241": {
+        "arm_source": {
+          "&": 32,
+          "+": 64,
+          "load of stored word": 952,
+          "mixed": 298,
+          "vbroadcast": 96,
+          "vselect": 224
+        },
+        "cycles": 864,
+        "full_footprint_of_immediate_store_issues": {},
+        "mixed_one_definition_all_copy_issues": {},
+        "mixed_one_definition_all_copy_store_words": {},
+        "mixed_one_definition_distinct_immediate_store_issues": {},
+        "mixed_one_definition_distinct_load_issues": 0,
+        "mixed_one_definition_load_issues_per_arm": {},
+        "mixed_one_definition_origin_words_by_engine": {},
+        "mixed_one_definition_packets": {},
+        "mixed_one_definition_stored_words_by_region": {},
+        "number_of_distinct_arm_definitions": {
+          "1": 704,
+          "4": 16,
+          "5": 15,
+          "6": 118,
+          "7": 43,
+          "8": 770
+        },
+        "one_definition_source": {
+          "load of stored word": 608,
+          "vbroadcast": 96
+        },
+        "seven_load_lanes_select_base_minus_load_base": {},
+        "vselect": 833
+      }
+    }
+  },
+  "865": {
+    "digest": "c7b31c595738d19b3e0e8ba1b91f7d226afcecd667f617615c807ab2c5401ea3",
+    "seeds": {
+      "123": {
+        "arm_source": {
+          "%": 32,
+          "+": 96,
+          "load of stored word": 627,
+          "mixed": 195,
+          "vbroadcast": 32,
+          "vselect": 704
+        },
+        "cycles": 865,
+        "full_footprint_of_immediate_store_issues": {},
+        "mixed_one_definition_all_copy_issues": {},
+        "mixed_one_definition_all_copy_store_words": {},
+        "mixed_one_definition_distinct_immediate_store_issues": {},
+        "mixed_one_definition_distinct_load_issues": 0,
+        "mixed_one_definition_load_issues_per_arm": {},
+        "mixed_one_definition_origin_words_by_engine": {},
+        "mixed_one_definition_packets": {},
+        "mixed_one_definition_stored_words_by_region": {},
+        "number_of_distinct_arm_definitions": {
+          "1": 320,
+          "2": 5,
+          "3": 5,
+          "4": 25,
+          "5": 26,
+          "6": 116,
+          "7": 39,
+          "8": 1150
+        },
+        "one_definition_source": {
+          "load of stored word": 288,
+          "vbroadcast": 32
+        },
+        "seven_load_lanes_select_base_minus_load_base": {},
+        "vselect": 843
+      },
+      "9241": {
+        "arm_source": {
+          "%": 32,
+          "+": 96,
+          "load of stored word": 627,
+          "mixed": 195,
+          "vbroadcast": 32,
+          "vselect": 704
+        },
+        "cycles": 865,
+        "full_footprint_of_immediate_store_issues": {},
+        "mixed_one_definition_all_copy_issues": {},
+        "mixed_one_definition_all_copy_store_words": {},
+        "mixed_one_definition_distinct_immediate_store_issues": {},
+        "mixed_one_definition_distinct_load_issues": 0,
+        "mixed_one_definition_load_issues_per_arm": {},
+        "mixed_one_definition_origin_words_by_engine": {},
+        "mixed_one_definition_packets": {},
+        "mixed_one_definition_stored_words_by_region": {},
+        "number_of_distinct_arm_definitions": {
+          "1": 320,
+          "2": 4,
+          "3": 4,
+          "4": 19,
+          "5": 16,
+          "6": 123,
+          "7": 36,
+          "8": 1164
+        },
+        "one_definition_source": {
+          "load of stored word": 288,
+          "vbroadcast": 32
+        },
+        "seven_load_lanes_select_base_minus_load_base": {},
+        "vselect": 843
+      }
+    }
+  },
+  "880": {
+    "digest": "40df13783044d0d9f41c58cf749978663383cef8e956a02171d736581c64cfb4",
+    "seeds": {
+      "123": {
+        "arm_source": {
+          "+": 49,
+          "^": 29,
+          "const": 21,
+          "init": 112,
+          "load of stored word": 521,
+          "mixed": 398,
+          "vbroadcast": 160,
+          "vselect": 362
+        },
+        "cycles": 880,
+        "full_footprint_of_immediate_store_issues": {},
+        "mixed_one_definition_all_copy_issues": {},
+        "mixed_one_definition_all_copy_store_words": {},
+        "mixed_one_definition_distinct_immediate_store_issues": {},
+        "mixed_one_definition_distinct_load_issues": 0,
+        "mixed_one_definition_load_issues_per_arm": {},
+        "mixed_one_definition_origin_words_by_engine": {},
+        "mixed_one_definition_packets": {},
+        "mixed_one_definition_stored_words_by_region": {},
+        "number_of_distinct_arm_definitions": {
+          "1": 634,
+          "2": 1,
+          "3": 1,
+          "4": 20,
+          "5": 19,
+          "6": 82,
+          "7": 24,
+          "8": 871
+        },
+        "one_definition_source": {
+          "init": 112,
+          "load of stored word": 362,
+          "vbroadcast": 160
+        },
+        "seven_load_lanes_select_base_minus_load_base": {},
+        "vselect": 826
+      },
+      "9241": {
+        "arm_source": {
+          "+": 49,
+          "^": 29,
+          "const": 21,
+          "init": 112,
+          "load of stored word": 521,
+          "mixed": 398,
+          "vbroadcast": 160,
+          "vselect": 362
+        },
+        "cycles": 880,
+        "full_footprint_of_immediate_store_issues": {},
+        "mixed_one_definition_all_copy_issues": {},
+        "mixed_one_definition_all_copy_store_words": {},
+        "mixed_one_definition_distinct_immediate_store_issues": {},
+        "mixed_one_definition_distinct_load_issues": 0,
+        "mixed_one_definition_load_issues_per_arm": {},
+        "mixed_one_definition_origin_words_by_engine": {},
+        "mixed_one_definition_packets": {},
+        "mixed_one_definition_stored_words_by_region": {},
+        "number_of_distinct_arm_definitions": {
+          "1": 634,
+          "4": 14,
+          "5": 15,
+          "6": 87,
+          "7": 36,
+          "8": 866
+        },
+        "one_definition_source": {
+          "init": 112,
+          "load of stored word": 362,
+          "vbroadcast": 160
+        },
+        "seven_load_lanes_select_base_minus_load_base": {},
+        "vselect": 826
+      }
+    }
+  },
+  "native889": {
+    "digest": "ff4f57c1c88cbadee419d838be1406b5d1322ed1a4e75625c4da38294c7971ae",
+    "seeds": {
+      "123": {
+        "arm_source": {
+          "&": 2,
+          "+": 4,
+          "-": 32,
+          "load of stored word": 528,
+          "mixed": 36,
+          "vbroadcast": 878,
+          "vselect": 200
+        },
+        "cycles": 889,
+        "full_footprint_of_immediate_store_issues": {},
+        "mixed_one_definition_all_copy_issues": {},
+        "mixed_one_definition_all_copy_store_words": {},
+        "mixed_one_definition_distinct_immediate_store_issues": {},
+        "mixed_one_definition_distinct_load_issues": 0,
+        "mixed_one_definition_load_issues_per_arm": {},
+        "mixed_one_definition_origin_words_by_engine": {},
+        "mixed_one_definition_packets": {},
+        "mixed_one_definition_stored_words_by_region": {},
+        "number_of_distinct_arm_definitions": {
+          "1": 878,
+          "2": 1,
+          "3": 1,
+          "4": 24,
+          "5": 24,
+          "6": 122,
+          "7": 65,
+          "8": 565
+        },
+        "one_definition_source": {
+          "vbroadcast": 878
+        },
+        "seven_load_lanes_select_base_minus_load_base": {},
+        "vselect": 840
+      },
+      "9241": {
+        "arm_source": {
+          "&": 2,
+          "+": 4,
+          "-": 32,
+          "load of stored word": 527,
+          "mixed": 37,
+          "vbroadcast": 878,
+          "vselect": 200
+        },
+        "cycles": 889,
+        "full_footprint_of_immediate_store_issues": {},
+        "mixed_one_definition_all_copy_issues": {},
+        "mixed_one_definition_all_copy_store_words": {},
+        "mixed_one_definition_distinct_immediate_store_issues": {},
+        "mixed_one_definition_distinct_load_issues": 0,
+        "mixed_one_definition_load_issues_per_arm": {},
+        "mixed_one_definition_origin_words_by_engine": {},
+        "mixed_one_definition_packets": {},
+        "mixed_one_definition_stored_words_by_region": {},
+        "number_of_distinct_arm_definitions": {
+          "1": 878,
+          "4": 17,
+          "5": 15,
+          "6": 130,
+          "7": 62,
+          "8": 578
+        },
+        "one_definition_source": {
+          "vbroadcast": 878
+        },
+        "seven_load_lanes_select_base_minus_load_base": {},
+        "vselect": 840
+      }
+    }
+  }
+}

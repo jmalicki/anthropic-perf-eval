@@ -74,7 +74,8 @@ def test_shared_sink_survives_seed_and_run_options(nested):
     assert override[key] is False
 
 
-def test_child_and_grandchild_bank_choice_is_structural(tmp_path):
+@pytest.mark.parametrize("preparation", [[], ["pack-xor"]], ids=["canonical", "distributed-xor"])
+def test_child_and_grandchild_bank_choice_is_structural(tmp_path, preparation):
     options = dict(
         forest_height=7,
         batch_size=256,
@@ -85,7 +86,7 @@ def test_child_and_grandchild_bank_choice_is_structural(tmp_path):
         values_only=True,
         packet_groups=4,
         packet_levels=3,
-        transform=["pack-xor", "packet-grandchild-bank"],
+        transform=[*preparation, "packet-grandchild-bank"],
         packet_grandchild_shared_sink=True,
         packet_child_shared_bank_sites=[[6, 1], [6, 2]],
         use_git_sha=False,
@@ -149,12 +150,13 @@ def test_dedicated_child_and_sink_options_replay():
         "packet_child_shared_bank_sites": [[6, 1]],
         "packet_child_dedicated_bank": True,
         "relax_dead_sink_waw": True,
+        "allow_ordered_store_ties": True,
         "packet_grandchild_reload_banks": 1,
     }
     seed = seed_memory_options(plan, EMISSION_DEFAULTS, TRANSFORM_RULES)
     kwargs = args_to_build_kwargs(forest_height=7, batch_size=256, rounds=8, emission_plan=plan)
     recorded = json.loads(kwargs["run_options_json"])
-    for key in ("packet_child_dedicated_bank", "relax_dead_sink_waw"):
+    for key in ("packet_child_dedicated_bank", "relax_dead_sink_waw", "allow_ordered_store_ties"):
         assert seed[key] is kwargs[key] is recorded[key] is True
     cap = "packet_grandchild_reload_banks"
     assert seed[cap] == kwargs[cap] == recorded[cap] == 1
