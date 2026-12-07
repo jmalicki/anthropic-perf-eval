@@ -821,10 +821,7 @@ mod cpsat_tests {
         let first_root = ops.iter_mut().find(|op| op.produces_constant == Some(1)).unwrap();
         first_root.opcode = Opcode::Const;
         first_root.const_alternatives = None;
-        let first_root = first_root.id;
         let second_root = ops.iter_mut().find(|op| op.produces_constant == Some(2)).unwrap();
-        // The public root may disappear only when it has no independent ordering obligations.
-        let _ = first_root;
         let second_root = second_root.id;
         let derived = ops
             .iter()
@@ -835,7 +832,11 @@ mod cpsat_tests {
             })
             .unwrap()
             .id;
-        let result = solve(&ops);
+        // Pin the branch which retires the scalar. An unrestricted optimum may instead
+        // broadcast its scalar at the same makespan.
+        let mut config = SsaCpsatConfig::default();
+        config.tuning.choice_restrictions.fix_not.insert(second_root.to_string(), vec!["load".into(), "add_imm".into()]);
+        let result = solve_with_options(&ops, config, SsaCpsatHints::default());
         assert_eq!(result.makespan, 3);
         assert!(result.vector_const_resolution.alternative_taken.contains(&derived));
         assert!(result.vector_const_resolution.absent_roots.contains(&second_root));
