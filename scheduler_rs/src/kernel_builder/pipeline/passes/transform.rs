@@ -110,6 +110,11 @@ pub fn apply_transform_with(
         TransformKind::LoadedAddressField => rule_outcome(
             crate::kernel_builder::transform::loaded_address_field::apply_loaded_address_field(program, layout()?)?,
         ),
+        TransformKind::ParallelMuxDelta | TransformKind::ParallelMuxFma => rule_outcome(
+            crate::kernel_builder::transform::collected_field_select::apply_parallel_mux(
+                program, MemoryLayout::problem(0), t == TransformKind::ParallelMuxFma,
+            )?,
+        ),
         TransformKind::CollectedFieldSelectDelta | TransformKind::CollectedFieldSelectFma => rule_outcome(
             crate::kernel_builder::transform::collected_field_select::apply_collected_field_select(
                 program,
@@ -266,15 +271,19 @@ impl Pass for TransformPass {
     fn run(&self, ctx: &mut PipelineContext) -> Result<String, String> {
         let mut transforms = ctx.config.compiler.transforms.clone();
         let late_cse = transforms.contains(&TransformKind::LatePureCse);
-        let address_cse = transforms.contains(&TransformKind::AddressCse);
-        transforms.retain(|&transform| !matches!(transform, TransformKind::LatePureCse | TransformKind::AddressCse));
+        // These consumers need the live addresses selected by the deferred packet pass.
+        let after_addresses = |kind: &TransformKind| matches!(
+            kind, TransformKind::ParallelMuxFma | TransformKind::ParallelMuxDelta | TransformKind::AddressCse
+        );
+        let late: Vec<_> = transforms.iter().copied().filter(after_addresses).collect();
+        transforms.retain(|kind| *kind != TransformKind::LatePureCse && !after_addresses(kind));
         let ordinal = ctx.config.compiler.route_lane_site;
         if ordinal.is_some() && !matches!(
             transforms.last(), Some(TransformKind::RouteLanesScratchOne | TransformKind::RouteLanesBankOne)
         ) {
             return Err("route_lane_site requires a terminal one-site lane routing transform".into());
         }
-        if transforms.is_empty() && !late_cse && !address_cse && ctx.config.compiler.address_forms.is_empty() {
+        if transforms.is_empty() && !late_cse && late.is_empty() && ctx.config.compiler.address_forms.is_empty() {
             return Ok("none".into());
         }
         if transforms.iter().rev().skip(1).any(|t| {
@@ -426,6 +435,7 @@ impl Pass for TransformPass {
                         (None, TransformKind::PointerIncrements) => " (no pointer + 8k address to rebase)".into(),
                         (None, TransformKind::MemoryForward) => " (no eligible store-to-load forwarding pair)".into(),
                         (None, TransformKind::LoadedAddressField) => " (no proved packet field for an exclusive address pack)".into(),
+                        (None, TransformKind::ParallelMuxDelta | TransformKind::ParallelMuxFma) => " (no parallel mux arms with equal displacement)".into(),
                         (None, TransformKind::CollectedFieldSelectDelta | TransformKind::CollectedFieldSelectFma) =>
                             " (no Boolean select of packet columns with a uniform displacement)".into(),
                         (None, TransformKind::HashMerge) => " (already merged, e.g. with --merge-hash-stages?)".into(),
@@ -569,7 +579,7 @@ impl Pass for TransformPass {
             }
             summaries.push(summary);
         }
-        if address_cse {
+        for kind in late {
             let program = SsaProgram {
                 ops: std::mem::take(&mut ctx.ops),
                 vreg_def: std::mem::take(&mut ctx.vreg_def),
@@ -578,9 +588,11 @@ impl Pass for TransformPass {
                 zero_vreg: ctx.zero_vreg,
                 vector_group_lanes: std::mem::take(&mut ctx.vector_group_lanes),
             };
-            let (p, outcome) = apply_transform_with(program, TransformKind::AddressCse, batch_size, n_nodes)?;
-            if let Some(reason) = outcome.refused {
-                return Err(format!("address-cse refused: {reason}"));
+            let (p, outcome) = apply_transform_with(program, kind, batch_size, n_nodes)?;
+            if kind == TransformKind::AddressCse {
+                if let Some(reason) = &outcome.refused {
+                    return Err(format!("address-cse refused: {reason}"));
+                }
             }
             ctx.ops = p.ops;
             ctx.vreg_def = p.vreg_def;
@@ -588,7 +600,8 @@ impl Pass for TransformPass {
             ctx.const_alternatives = p.const_alternatives;
             ctx.zero_vreg = p.zero_vreg;
             ctx.vector_group_lanes = p.vector_group_lanes;
-            ctx.transform_sites.push(("address-cse".into(), outcome.sites));
+            ctx.transform_sites.push((kind.as_str().into(), outcome.sites));
+            if ctx.config.verbose || ctx.config.greedy_verbose { eprintln!("[transform] {}", outcome.summary); }
             summaries.push(outcome.summary);
         }
         Ok(summaries.join("; "))

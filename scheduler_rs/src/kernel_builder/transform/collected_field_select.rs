@@ -1,4 +1,4 @@
-//! Use a proved displacement between collected packet fields in a native SelectChoice.
+//! Lower a Boolean selector with a proved displacement between packet columns or parallel mux arms.
 
 use std::collections::{HashMap, HashSet};
 
@@ -90,25 +90,34 @@ fn column_displacement(
 fn candidates(
     graph: &SsaGraph,
     facts: &ValueFacts,
-    bounds: &AddressBounds<'_>,
+    bounds: Option<&AddressBounds<'_>>,
     zero: Option<VReg>,
+    parallel: bool,
 ) -> Vec<(usize, i32)> {
+    let literals =
+        if parallel { super::values::safe_literals(graph, zero.is_some(), &HashSet::new()).0 } else { HashMap::new() };
+    let select_opcode = if parallel { Opcode::Vselect } else { Opcode::SelectChoice };
     let mut bits = HashSet::new();
     let mut sites = Vec::new();
     for (index, op) in graph.ops.iter().enumerate() {
         let Some(dest) = op.dest else { continue };
         if (valid_operand_kinds(op) && boolean_definition(op, |v| Some(v) == zero || bits.contains(&v)))
             || reserved_zero_vector_equality(op, zero)
-            || facts.value(graph, dest).is_some_and(|v| (0..=1).contains(&v))
+            || if parallel {
+                literals.get(&dest).is_some_and(|v| *v <= 1)
+            } else {
+                facts.value(graph, dest).is_some_and(|v| (0..=1).contains(&v))
+            }
         {
             bits.insert(dest);
         }
-        let (Engine::Flow, Opcode::SelectChoice, [Operand::VReg(pred), Operand::VReg(yes), Operand::VReg(no)]) =
+        let (Engine::Flow, opcode, [Operand::VReg(pred), Operand::VReg(yes), Operand::VReg(no)]) =
             (op.engine, op.opcode, op.srcs.as_slice())
         else {
             continue;
         };
-        if op.delta_vreg.is_some()
+        if opcode != select_opcode
+            || op.delta_vreg.is_some()
             || op.select_choice_parent.is_some()
             || op.produces_constant.is_some()
             || op.packet_address_alternative
@@ -124,7 +133,12 @@ fn candidates(
         {
             continue;
         }
-        if let Some(delta) = column_displacement(graph, zero, bounds, index, *yes, *no) {
+        let delta = if parallel {
+            parallel_delta(graph, &literals, *yes, *no)
+        } else {
+            bounds.and_then(|b| column_displacement(graph, zero, b, index, *yes, *no))
+        };
+        if let Some(delta) = delta {
             sites.push((index, delta));
         }
     }
@@ -136,9 +150,83 @@ pub(crate) fn apply_collected_field_select(
     layout: MemoryLayout,
     force_fma: bool,
 ) -> Result<(SsaProgram, RuleReport), String> {
-    let rule = if force_fma { "collected-field-select-fma" } else { "collected-field-select-delta" };
+    apply_select_delta(program, layout, force_fma, false)
+}
+
+pub(crate) fn apply_parallel_mux(
+    program: SsaProgram,
+    layout: MemoryLayout,
+    force_fma: bool,
+) -> Result<(SsaProgram, RuleReport), String> {
+    apply_select_delta(program, layout, force_fma, true)
+}
+
+// Prove a uniform lane displacement for two branches. Shared arbitrary
+// words cancel by register identity. Recurse through only total operations.
+fn displacement(graph: &SsaGraph, literals: &HashMap<VReg, u32>, a: VReg, b: VReg, depth: u8) -> Option<u32> {
+    if a == b {
+        return Some(0);
+    }
+    if let (Some(left), Some(right)) = (literals.get(&a), literals.get(&b)) {
+        return Some(left.wrapping_sub(*right));
+    }
+    if depth == 0 {
+        return None;
+    }
+    let (x, y) = (graph.def_op(a)?, graph.def_op(b)?);
+    if x.engine != y.engine || x.opcode != y.opcode {
+        return None;
+    }
+    let recurse = |left, right| displacement(graph, literals, left, right, depth - 1);
+    match (x.engine, x.opcode, x.srcs.as_slice(), y.srcs.as_slice()) {
+        (Engine::Valu, Opcode::Vbroadcast, [Operand::VReg(i)], [Operand::VReg(j)]) => recurse(*i, *j),
+        (
+            Engine::Alu | Engine::Valu,
+            Opcode::Add | Opcode::Sub,
+            [Operand::VReg(i), Operand::VReg(j)],
+            [Operand::VReg(k), Operand::VReg(l)],
+        ) => {
+            let left = recurse(*i, *k)?;
+            let right = recurse(*j, *l)?;
+            Some(if x.opcode == Opcode::Add { left.wrapping_add(right) } else { left.wrapping_sub(right) })
+        }
+        _ => None,
+    }
+}
+
+fn parallel_delta(graph: &SsaGraph, literals: &HashMap<VReg, u32>, yes: VReg, no: VReg) -> Option<i32> {
+    let read = |v| {
+        let op = graph.def_op(v)?;
+        let [Operand::VReg(p), Operand::VReg(a), Operand::VReg(b)] = op.srcs.as_slice() else { return None };
+        (op.engine == Engine::Flow && op.opcode == Opcode::Vselect).then_some((*p, *a, *b))
+    };
+    let ((p, a, b), (q, c, d)) = (read(yes)?, read(no)?);
+    if p != q {
+        return None;
+    }
+    let delta = displacement(graph, literals, a, c, 8)?;
+    (delta != 0 && displacement(graph, literals, b, d, 8)? == delta).then_some(delta as i32)
+}
+
+fn apply_select_delta(
+    program: SsaProgram,
+    layout: MemoryLayout,
+    force_fma: bool,
+    parallel: bool,
+) -> Result<(SsaProgram, RuleReport), String> {
+    let rule = if parallel {
+        if force_fma {
+            "parallel-mux-fma"
+        } else {
+            "parallel-mux-delta"
+        }
+    } else if force_fma {
+        "collected-field-select-fma"
+    } else {
+        "collected-field-select-delta"
+    };
     let mut report = RuleReport { rule, ..Default::default() };
-    if layout.n_nodes.is_none()
+    if (!parallel && layout.n_nodes.is_none())
         || program.ops.iter().any(|op| {
             matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt | Opcode::Pause)
                 || !(valid_operand_kinds(op) || reserved_zero_vector_equality(op, program.zero_vreg))
@@ -165,8 +253,8 @@ pub(crate) fn apply_collected_field_select(
         report.refused = Some("collected-field select requires proved constant encodings".into());
         return Ok((program, report));
     }
-    let bounds = AddressBounds::compute(&graph, &facts, &layout);
-    let sites: Vec<_> = candidates(&graph, &facts, &bounds, program.zero_vreg)
+    let bounds = (!parallel).then(|| AddressBounds::compute(&graph, &facts, &layout));
+    let sites: Vec<_> = candidates(&graph, &facts, bounds.as_ref(), program.zero_vreg, parallel)
         .into_iter()
         .map(|(index, delta)| (index, program.ops[index].clone(), delta))
         .collect();
@@ -174,7 +262,7 @@ pub(crate) fn apply_collected_field_select(
         return Ok((program, report));
     }
 
-    const SITE: &str = "collected-field select";
+    let site = if parallel { "parallel mux" } else { "collected-field select" };
     let n_sites = sites.len();
     let before = dce_counts(&program);
     let mut edit = Surgery::new(program)?;
@@ -202,10 +290,14 @@ pub(crate) fn apply_collected_field_select(
             replacement.needs_subtraction = false;
             replacement.symmetry_hint = None;
         } else {
+            replacement.opcode = Opcode::SelectChoice;
+            if parallel {
+                replacement.needs_subtraction = true;
+            }
             replacement.delta_vreg = Some(setup);
         }
         if let (Ok(old), Ok(new)) = (old, counts_of([&replacement])) {
-            *report.site_classes.entry((SITE, sub(&new, &old))).or_default() += 1;
+            *report.site_classes.entry((site, sub(&new, &old))).or_default() += 1;
         }
         let stamp = Stamp::of(&replacement);
         edit.remove(index);
@@ -214,12 +306,14 @@ pub(crate) fn apply_collected_field_select(
     Ok(match edit.finish_preserving_faults()? {
         Finished::Done(program, surgery) => {
             report.surgery = surgery;
-            report.sites.insert(SITE, n_sites);
+            report.sites.insert(site, n_sites);
             match (before, dce_counts(&program)) {
                 (Ok(before), Ok(after)) => report.close(&before, &after),
                 (Err(reason), _) | (_, Err(reason)) => report.cost_error = Some(reason),
             }
-            report.add_facts(&[layout.fact()]);
+            if !parallel {
+                report.add_facts(&[layout.fact()]);
+            }
             (program, report)
         }
         Finished::Refused(program, reason) => {
@@ -298,6 +392,91 @@ mod tests {
         }
     }
 
+    fn parallel_fixture(unequal: bool, observe_high: bool, pressure: usize) -> SsaProgram {
+        let mut emit = SsaEmitContext::new();
+        emit.reserve_zero_vreg();
+        let header = emit.emit_const_choice(6);
+        emit.set_next_mem_loc(MemLocation::word(MemRegion::Header, 6));
+        let base = emit.emit_load(header);
+        let load = |e: &mut SsaEmitContext, offset: i64| {
+            let address = e.emit_add_imm(base, offset);
+            e.set_next_mem_loc(MemLocation::block(MemRegion::Values, offset, VLEN as u32));
+            e.emit_vload(address)
+        };
+        let x = load(&mut emit, 0);
+        let y = load(&mut emit, 8);
+        let mut late = x;
+        for _ in 0..pressure {
+            late = emit.emit_valu(Opcode::Add, late, y);
+        }
+        let pbit = emit.emit_valu(Opcode::Lt, late, y);
+        let qbit = emit.emit_valu(Opcode::Eq, x, y);
+        let [a, b, c, d] = [10, 8, 6, if unequal { 3 } else { 4 }].map(|k| {
+            let s = emit.emit_const_choice(k);
+            emit.emit_vbroadcast(s)
+        });
+        let low = emit.emit_vselect(qbit, b, a);
+        let high = emit.emit_vselect(qbit, d, c);
+        let mut out = emit.emit_vselect(pbit, high, low);
+        if pressure > 0 {
+            let mut level = vec![out, x];
+            for (op, src) in [
+                (Opcode::Add, a),
+                (Opcode::Xor, b),
+                (Opcode::Sub, c),
+                (Opcode::Add, d),
+                (Opcode::Or, x),
+                (Opcode::And, y),
+            ] {
+                level.push(emit.emit_valu(op, pbit, src));
+            }
+            while level.len() > 1 {
+                level = level.chunks_exact(2).map(|pair| emit.emit_valu(Opcode::Xor, pair[0], pair[1])).collect();
+            }
+            out = level[0];
+        }
+        emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, VLEN as u32));
+        emit.emit_vstore(base, out);
+        if observe_high {
+            let address = emit.emit_add_imm(base, 8);
+            emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, 8, VLEN as u32));
+            emit.emit_vstore(address, high);
+        }
+        SsaProgram {
+            ops: emit.ops,
+            vreg_def: emit.vreg_def,
+            vreg_count: emit.next_vreg_id,
+            const_alternatives: emit.const_alternatives,
+            zero_vreg: emit.zero_vreg,
+            vector_group_lanes: emit.vector_group_lanes,
+        }
+    }
+
+    #[test]
+    fn parallel_mux_rejects_unequal_arm_displacements() {
+        let (_, report) =
+            apply_parallel_mux(parallel_fixture(true, false, 0), MemoryLayout::problem_with_tree(NODES, BATCH), true)
+                .unwrap();
+        assert_eq!(report.n_sites(), 0);
+    }
+
+    #[test]
+    fn parallel_mux_requires_common_inner_predicate_and_boolean_outer_predicate() {
+        for change_inner in [true, false] {
+            let mut program = parallel_fixture(false, false, 0);
+            let nodes: Vec<_> =
+                program.ops.iter().enumerate().filter(|(_, op)| op.opcode == Opcode::Vselect).map(|(i, _)| i).collect();
+            if change_inner {
+                program.ops[nodes[0]].srcs[0] = program.ops[nodes[2]].srcs[0].clone();
+            } else {
+                let raw = program.ops.iter().find(|op| op.opcode == Opcode::Vload).unwrap().dest.unwrap();
+                program.ops[nodes[2]].srcs[0] = Operand::VReg(raw);
+            }
+            let (_, report) = apply_parallel_mux(program, MemoryLayout::problem_with_tree(NODES, BATCH), true).unwrap();
+            assert_eq!(report.n_sites(), 0);
+        }
+    }
+
     fn images() -> impl Iterator<Item = Vec<u32>> {
         [7, 8].into_iter().flat_map(|header| {
             [0, 19, u32::MAX].into_iter().map(move |seed| {
@@ -337,21 +516,24 @@ mod tests {
     }
 
     #[cfg(feature = "cpsat")]
-    #[test]
-    fn original_forced_and_open_schedule_and_replay() {
+    fn schedule_controls(
+        original: SsaProgram,
+        forced: crate::kernel_builder::config::TransformKind,
+        offered: crate::kernel_builder::config::TransformKind,
+    ) -> Vec<usize> {
         use crate::cpsat_scheduler::{
             ConstChoiceMode, CpsatObjective, CpsatStatus, CpsatTuning, SelectChoiceMode, SymmetryRows,
         };
-        use crate::kernel_builder::config::TransformKind;
+
         use crate::kernel_builder::pipeline::{CpSatPipelineConfig, PipelineConfig, PipelineContext};
         use crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture;
 
-        let original = fixture(1, false, false);
+        let mut cycles = Vec::new();
         for (rule, select_choice_mode) in [
             (None, SelectChoiceMode::Optimize),
-            (Some(TransformKind::CollectedFieldSelectFma), SelectChoiceMode::Optimize),
-            (Some(TransformKind::CollectedFieldSelectDelta), SelectChoiceMode::Optimize),
-            (Some(TransformKind::CollectedFieldSelectDelta), SelectChoiceMode::ForceFma),
+            (Some(forced), SelectChoiceMode::Optimize),
+            (Some(offered), SelectChoiceMode::Optimize),
+            (Some(offered), SelectChoiceMode::ForceFma),
         ] {
             let mut config = PipelineConfig::default();
             config.compiler.enable_valu_shift = false;
@@ -397,10 +579,31 @@ mod tests {
                 replay_lowered_fixture(lowered, &mut actual);
                 assert_eq!(actual, expected);
             }
+            cycles.push(makespan);
             let copies = lowered.iter().filter(|op| op.engine == Engine::Alu).count();
             eprintln!(
-                "collected field arm={rule:?} select={select_choice_mode:?} cycles={makespan} alu={copies} dtime={:.9}",
+                "{forced:?} arm={rule:?} select={select_choice_mode:?} cycles={makespan} alu={copies} dtime={:.9}",
                 stats.deterministic_time
+            );
+        }
+        cycles
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn original_forced_and_open_schedule_and_replay() {
+        use crate::kernel_builder::config::TransformKind::*;
+        schedule_controls(fixture(1, false, false), CollectedFieldSelectFma, CollectedFieldSelectDelta);
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn parallel_mux_schedule_and_replay() {
+        use crate::kernel_builder::config::TransformKind::*;
+        for (shared, pressure, expected) in [(false, 0, [10, 9, 9, 9]), (true, 3, [14, 15, 14, 15])] {
+            assert_eq!(
+                schedule_controls(parallel_fixture(false, shared, pressure), ParallelMuxFma, ParallelMuxDelta),
+                expected
             );
         }
     }
