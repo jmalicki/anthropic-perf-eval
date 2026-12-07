@@ -132,7 +132,8 @@ propagation to one representative of each graph. Numeric addresses
 remain distinct in each emitted tape and go through the usual
 independent graph check and both-ABI replay.
 
-The 48-word open grammar has a certified interval of **33–34 cycles**.
+The first timing sweep certified an interval of 33–34 cycles for the
+48-word open grammar.
 At horizon 32, the rank→rank family has 240 placements and 74 scheduling
 signatures. The window tests exclude 32 signatures and CP-SAT excludes
 the other 42. Anchor→rank has 80 placements and 20 signatures. The
@@ -158,6 +159,45 @@ The independent 56-word rank-only tape remains a 34-cycle upper bound
 for that larger lease. Its direct joint horizon-33 probe leaves rank→rank
 and anchor→rank unresolved. The 48-word certificate uses its smaller
 placement space.
+
+## Exact 48-word optimum
+
+The 48-word open grammar has an exact optimum of **34 cycles**. The
+independently checked endpoint proof excludes horizon 33 for all 74
+rank→rank signatures and all 20 anchor→rank signatures. The earlier
+capacity and FLOW bounds exclude the seven other families. The archive
+contains the exact rank→rank tape with 263 physical issues and 1,203
+scratch words.
+
+For a tentative issue tick `t`, every transitive predecessor with
+path lag `d` has deadline at most `t-d`. Every transitive successor
+with lag `d` has release at least `t+d`. The presolver intersects these
+bounds with the current windows for all mandatory issues. An overloaded
+engine interval or an empty window excludes the tentative tick. When the
+tick is a current window endpoint, excluding it narrows the interval.
+The checker replays the cut using direct graph edges and counts physical
+issues whose complete windows lie in the claimed overloaded interval.
+It requires an empty final window.
+
+The proof uses the original fixed-arm edges, including both scratch
+and finite-footprint memory dependencies. It takes 16,776 endpoint
+probes, checks 2,114,779 unit-job window entries, and proves 11,248
+endpoint removals. It consumes zero CP-SAT deterministic units. A
+separate indexed Boolean decision experiment at four deterministic
+units per case leaves all seven selected signatures unresolved at both
+32 and 33 cycles. The indexed model admits the archived 34-cycle
+calendar with every date fixed. It emits the same tape and outputs on
+both ABIs. The endpoint proof also excludes all seven 32-cycle controls.
+
+The reusable routine takes one mandatory one-tick issue per graph node,
+with a fixed engine and nonnegative forward dependence lags. Caller
+domains must have been proved for that arm. The verifier starts from
+the original horizon and graph edges. The presolver bounds path
+relaxations, endpoint probes, and scanned jobs. An unsupported graph
+or exhausted budget returns the available sound domains. The
+independent load/store control has a five-cycle schedule. Its feasible
+calendars survive the cuts, both ABIs replay the same final memory,
+and the four-cycle horizon is independently refuted.
 
 ## Reproduce
 
@@ -189,6 +229,16 @@ python docs/research/joint-cursor-synthesis/timing.py \
 
 [timing-receipt.json](timing-receipt.json) records the enumerated proof
 and replay hash. The horizon probes use one worker and seed zero.
+
+Regenerate the exact proof and replay the archived upper bound together.
+
+```sh
+python docs/research/joint-cursor-synthesis/prove_timing.py \
+  --upper-tape docs/research/joint-cursor-synthesis/optimal-34.json
+```
+
+[optimality-receipt.json](optimality-receipt.json) records the proof
+work, selected decision controls, and exact tape hash.
 
 The three-field payload, optional fourth field, and permission to change
 both successor consumers limit the results to this reduced program. The
