@@ -8,7 +8,7 @@ use crate::kernel_builder::pipeline::PipelineContext;
 use crate::types::{Engine, Opcode, Operand, RegionKind, SsaOp, VReg};
 
 use super::address_bounds::valid_operand_kinds;
-use super::collected_field_select::{displacement, plain_parallel_word};
+use super::collected_field_select::{displacement, plain_parallel_word, plain_vector_constant};
 use super::graph::SsaGraph;
 use super::pure_cse;
 use super::values::{reserved_zero_vector_equality, safe_literals, MemoryLayout, ValueFacts};
@@ -97,6 +97,7 @@ pub(crate) fn offer_boolean_select_fma(
         ctx.zero_vreg.filter(|v| v.is_scalar() && graph.def_index(*v).is_none() && !aliases.contains(v));
     let (safe_words, named_suppliers) =
         if factored_shallow { safe_literals(&graph, reserved_zero.is_some(), &ordered) } else { Default::default() };
+    let certified_only = factored_shallow;
     let factored_shallow = factored_shallow
         && !ctx.ops.iter().any(|op| {
             op.opcode == Opcode::Pause || !(valid_operand_kinds(op) || reserved_zero_vector_equality(op, reserved_zero))
@@ -111,7 +112,13 @@ pub(crate) fn offer_boolean_select_fma(
     let mut groups = Vec::new();
     let mut setup_ops = Vec::new();
     let mut next_reg = ctx.vreg_count.max(first_vreg);
-    let mut next_op = ctx.ops.iter().map(|op| op.id).max().map_or(0, |id| id + 1);
+    let mut next_op = ctx
+        .ops
+        .iter()
+        .chain(ctx.alt_groups.iter().flat_map(|g| g.implementations.iter().flat_map(|arm| &arm.ops)))
+        .map(|op| op.id)
+        .max()
+        .map_or(0, |id| id + 1);
     let mut make_op = |engine, opcode, operands: Vec<Operand>| {
         let reg = if engine == Engine::Valu || opcode == Opcode::Vselect {
             VReg::vector(next_reg)
@@ -145,6 +152,7 @@ pub(crate) fn offer_boolean_select_fma(
             bits.insert(dest);
         }
         if factored_shallow
+            && plain_vector_constant(op)
             && ((valid_operand_kinds(op) && boolean_definition(op, |v| factored_bits.contains(&v)))
                 || reserved_zero_vector_equality(op, reserved_zero)
                 || safe_words.get(&dest).is_some_and(|word| *word <= 1))
@@ -176,6 +184,45 @@ pub(crate) fn offer_boolean_select_fma(
             let (a, b) = (form(a)?, form(b)?);
             (a.base == b.base && a.offset != b.offset).then_some(a.offset.wrapping_sub(b.offset))
         };
+        let safely_dropped = |op: &SsaOp, value: VReg| {
+            plain_parallel_word(op)
+                && may_replace(op, value)
+                && !ordered.contains(&op.id)
+                && valid_operand_kinds(op)
+                && (pure_cse::supported(op, value) || safe_words.contains_key(&value))
+        };
+        // Every effect or independently ordered definition must still
+        // precede the result via an operand kept in the factored arm.
+        let ancestors = |operands: &[VReg]| {
+            let mut seen = HashSet::new();
+            let mut pending: Vec<_> = operands.iter().filter_map(|v| graph.def_index(*v)).collect();
+            while let Some(i) = pending.pop() {
+                if seen.insert(i) {
+                    pending.extend(graph.producers(i));
+                }
+            }
+            seen
+        };
+        let pure_difference = |removed: &[VReg], retained: &[VReg]| {
+            let retained = ancestors(retained);
+            ancestors(removed).difference(&retained).all(|&i| {
+                let dropped = &ctx.ops[i];
+                dropped.dest.is_some_and(|value| safely_dropped(dropped, value))
+            })
+        };
+        let single_delta = || {
+            if !individual {
+                return None;
+            }
+            if !certified_only {
+                return is_bit(*pred).then(|| difference(*yes, *no)).flatten();
+            }
+            if !factored_shallow || !factored_bits.contains(pred) || !safely_dropped(op, dest) {
+                return None;
+            }
+            let delta = displacement(&graph, &safe_words, *yes, *no, 8)?;
+            (delta != 0 && pure_difference(&[*yes], &[*pred, *no])).then_some(delta)
+        };
         let nested = || {
             if !factored_shallow
                 || !factored_bits.contains(pred)
@@ -186,13 +233,6 @@ pub(crate) fn offer_boolean_select_fma(
             {
                 return None;
             }
-            let safely_dropped = |op: &SsaOp, value: VReg| {
-                plain_parallel_word(op)
-                    && may_replace(op, value)
-                    && !ordered.contains(&op.id)
-                    && valid_operand_kinds(op)
-                    && (pure_cse::supported(op, value) || safe_words.contains_key(&value))
-            };
             if !safely_dropped(op, dest) {
                 return None;
             }
@@ -220,23 +260,7 @@ pub(crate) fn offer_boolean_select_fma(
             if delta == 0 || displacement(&graph, &safe_words, low_yes, low_no, 8)? != delta {
                 return None;
             }
-            // Every effect or independently ordered definition must still
-            // precede the result via an operand kept in the factored arm.
-            let ancestors = |operands: &[VReg]| {
-                let mut seen = HashSet::new();
-                let mut pending: Vec<_> = operands.iter().filter_map(|v| graph.def_index(*v)).collect();
-                while let Some(i) = pending.pop() {
-                    if seen.insert(i) {
-                        pending.extend(graph.producers(i));
-                    }
-                }
-                seen
-            };
-            let retained = ancestors(&[*pred, first_bit, high_no, low_no]);
-            if ancestors(&[high_yes, low_yes]).difference(&retained).any(|&i| {
-                let dropped = &ctx.ops[i];
-                dropped.dest.is_none_or(|value| !safely_dropped(dropped, value))
-            }) {
+            if !pure_difference(&[high_yes, low_yes], &[*pred, first_bit, high_no, low_no]) {
                 return None;
             }
             Some((high, low, first_bit, high_no, low_no, delta))
@@ -257,12 +281,12 @@ pub(crate) fn offer_boolean_select_fma(
             select.var_type = op.var_type;
             alternative.push(select);
             (bit, base, delta, "factored-affine-fma")
-        } else if let Some(delta) = (individual && is_bit(*pred)).then(|| difference(*yes, *no)).flatten() {
+        } else if let Some(delta) = single_delta() {
             (*pred, *no, delta, "affine-fma")
         } else {
             continue;
         };
-        let delta_vec = if inline_ops.len() == 3 {
+        let delta_vec = if certified_only {
             *factored_deltas.entry(delta).or_insert_with(|| {
                 let (literal, constant) = make_op(Engine::Load, Opcode::Const, vec![Operand::Imm(i64::from(delta))]);
                 let (vector, broadcast) = make_op(Engine::Valu, Opcode::Vbroadcast, vec![Operand::VReg(literal)]);
@@ -690,12 +714,25 @@ mod tests {
 
     #[test]
     fn rejects_unauthenticated_shallow_displacement_and_lost_ordering() {
-        use crate::types::ConstEncoding;
+        use crate::types::{ConstEncoding, VecConstEncoding};
 
         let (mut false_constant, _) = shallow_fixture(1);
         let wrong = false_constant.ops.iter_mut().find(|op| op.produces_constant == Some(6)).unwrap();
         wrong.const_alternatives = Some(vec![ConstEncoding::Load, ConstEncoding::AddImm { value: 7 }]);
         assert_eq!(offer_boolean_select_fma(&mut false_constant, 0, false, true, &[]).unwrap(), 0);
+        assert_eq!(offer_boolean_select_fma(&mut false_constant, 0, true, true, &[]).unwrap(), 1);
+        let survivor = &false_constant.alt_groups[0];
+        assert_eq!(survivor.inline_ops.len(), 1, "only the independent pair with certified displacement");
+
+        let (mut false_vector, [p0, _, _, _]) = shallow_fixture(1);
+        let predicate = false_vector.ops.iter().find(|op| op.dest == Some(p0)).unwrap();
+        let mask = predicate.srcs[1].as_vreg().unwrap();
+        let mask = false_vector.ops.iter_mut().find(|op| op.dest == Some(mask)).unwrap();
+        mask.vector_const_alternatives = Some(vec![
+            VecConstEncoding::Broadcast,
+            VecConstEncoding::Derive { opcode: Opcode::Add, operands: vec![1, 1] },
+        ]);
+        assert_eq!(offer_boolean_select_fma(&mut false_vector, 0, false, true, &[]).unwrap(), 0);
 
         let (mut ordered, _) = shallow_fixture(1);
         let original_only = ordered.ops.iter().find(|op| op.opcode == Opcode::Sub).unwrap().id;
