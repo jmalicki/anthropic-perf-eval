@@ -1,0 +1,90 @@
+[
+  {
+    "profile": "private",
+    "deterministic_time_limit": 1.0,
+    "baseline": {
+      "status": "FEASIBLE",
+      "cycles": 36,
+      "bound": 34,
+      "deterministic_time": 1.0000467691348152,
+      "model_sha256": "da8da2d4c23040821339e97becd00a62896f0a21203a934202492958fa80230f"
+    },
+    "guarded": {
+      "status": "OPTIMAL",
+      "cycles": 36,
+      "bound": 36,
+      "deterministic_time": 0.741119200522093,
+      "model_sha256": "659e6f49078c4b5aed111a69fce5ff51ada8d25f18c0ea980f169eb6fce9a09e",
+      "physical_replays": 4
+    },
+    "identical_without_the_three_appended_rows": true,
+    "rows": [
+      {
+        "name": "guarded_flow_service_0_0",
+        "enforcement_literals": [
+          129
+        ],
+        "lower": 38,
+        "makespan_var": 386
+      },
+      {
+        "name": "guarded_flow_service_0_1",
+        "enforcement_literals": [
+          130
+        ],
+        "lower": 36,
+        "makespan_var": 386
+      },
+      {
+        "name": "guarded_flow_service_floor_0",
+        "enforcement_literals": [],
+        "lower": 36,
+        "makespan_var": 386
+      }
+    ]
+  },
+  {
+    "profile": "retained",
+    "deterministic_time_limit": 1.0,
+    "baseline": {
+      "status": "FEASIBLE",
+      "cycles": 45,
+      "bound": 44,
+      "deterministic_time": 1.0044533638088595,
+      "model_sha256": "fb0bab9b2d9852d2dfd41d96147206b0dd6c9d5f2796fe41f52c4f94f6c2583e"
+    },
+    "guarded": {
+      "status": "OPTIMAL",
+      "cycles": 45,
+      "bound": 45,
+      "deterministic_time": 0.008173753999996551,
+      "model_sha256": "902a59cf0d3d49b52cc454ee8a71d37f30a62b13fbafa4e0adc70765d831c2b3",
+      "physical_replays": 4
+    },
+    "identical_without_the_three_appended_rows": true,
+    "rows": [
+      {
+        "name": "guarded_flow_service_0_0",
+        "enforcement_literals": [
+          145
+        ],
+        "lower": 45,
+        "makespan_var": 396
+      },
+      {
+        "name": "guarded_flow_service_0_1",
+        "enforcement_literals": [
+          146
+        ],
+        "lower": 50,
+        "makespan_var": 396
+      },
+      {
+        "name": "guarded_flow_service_floor_0",
+        "enforcement_literals": [],
+        "lower": 45,
+        "makespan_var": 396
+      }
+    ]
+  }
+]

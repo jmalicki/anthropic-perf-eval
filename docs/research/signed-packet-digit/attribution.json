@@ -1,0 +1,344 @@
+{
+  "paid_compact": {
+    "file_sha256": "cb397d1f149313ec4d13ac9afc0515e680edbe91f8919c035963e5a8f04a56b9",
+    "program_sha256": "3eb827b9d63eb2e6715f4abc558e180165ef35f64651fabd9d68c7ab4a82bb98",
+    "samples": [
+      {
+        "seed": 123,
+        "cycles": 885,
+        "issued_slots": {
+          "alu": 10481,
+          "valu": 5282,
+          "load": 1656,
+          "store": 95,
+          "flow": 850
+        },
+        "arithmetic_lanes": 52737,
+        "roles": {
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "node xor": 4096,
+          "parity": 3584,
+          "index/address": 2320,
+          "tree preprocessing": 482,
+          "broadcast": 256,
+          "constant/setup": 242,
+          "dead": 29
+        },
+        "address_by_round": {
+          "3": 272,
+          "5": 512,
+          "7": 512,
+          "9": 512,
+          "10": 256,
+          "14": 256
+        }
+      },
+      {
+        "seed": 9241,
+        "cycles": 885,
+        "issued_slots": {
+          "alu": 10481,
+          "valu": 5282,
+          "load": 1656,
+          "store": 95,
+          "flow": 850
+        },
+        "arithmetic_lanes": 52737,
+        "roles": {
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "node xor": 4096,
+          "parity": 3584,
+          "index/address": 2320,
+          "tree preprocessing": 463,
+          "broadcast": 256,
+          "constant/setup": 242,
+          "dead": 48
+        },
+        "address_by_round": {
+          "3": 272,
+          "5": 512,
+          "7": 512,
+          "9": 512,
+          "10": 256,
+          "14": 256
+        }
+      }
+    ]
+  },
+  "public_861": {
+    "file_sha256": "99093d94c4a309fed9229a77cbbd8185519cb46b2f4ebe5eba82df883fce9662",
+    "program_sha256": "e25422b9281428cbde21b50e12606a9d672e9c34ecf706ed186b18c98572b4d4",
+    "samples": [
+      {
+        "seed": 123,
+        "cycles": 861,
+        "issued_slots": {
+          "alu": 10307,
+          "valu": 5149,
+          "load": 1684,
+          "store": 1434,
+          "flow": 849
+        },
+        "arithmetic_lanes": 51499,
+        "roles": {
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "node xor": 4096,
+          "parity": 3580,
+          "select/route": 12,
+          "index/address": 1248,
+          "dispatch key": 16,
+          "tree preprocessing": 512,
+          "broadcast": 48,
+          "constant/setup": 244,
+          "dead": 15
+        },
+        "address_by_round": {
+          "3": 256,
+          "5": 256,
+          "9": 256,
+          "10": 256,
+          "14": 224
+        }
+      },
+      {
+        "seed": 9241,
+        "cycles": 861,
+        "issued_slots": {
+          "alu": 10307,
+          "valu": 5149,
+          "load": 1684,
+          "store": 1434,
+          "flow": 849
+        },
+        "arithmetic_lanes": 51499,
+        "roles": {
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "node xor": 4096,
+          "parity": 3580,
+          "select/route": 12,
+          "index/address": 1248,
+          "dispatch key": 16,
+          "tree preprocessing": 511,
+          "broadcast": 48,
+          "constant/setup": 241,
+          "dead": 19
+        },
+        "address_by_round": {
+          "3": 256,
+          "5": 256,
+          "9": 256,
+          "10": 256,
+          "14": 224
+        }
+      }
+    ]
+  },
+  "joint": {
+    "file_sha256": "45445506a729bff93b1daff87ef60bf8486b81ed746c6610fb730a06d9b7d365",
+    "program_sha256": "93f869deb05abd9bc3e01f855cfb56c0512de254adcbe2712f9b030bec65669f",
+    "samples": [
+      {
+        "seed": 123,
+        "cycles": 890,
+        "issued_slots": {
+          "alu": 10544,
+          "valu": 5307,
+          "load": 1657,
+          "store": 95,
+          "flow": 850
+        },
+        "arithmetic_lanes": 53000,
+        "roles": {
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "node xor": 4096,
+          "parity": 3584,
+          "index/address": 2576,
+          "tree preprocessing": 482,
+          "broadcast": 256,
+          "constant/setup": 249,
+          "dead": 29
+        },
+        "address_by_round": {
+          "3": 272,
+          "5": 512,
+          "7": 768,
+          "9": 512,
+          "10": 256,
+          "14": 256
+        }
+      },
+      {
+        "seed": 9241,
+        "cycles": 890,
+        "issued_slots": {
+          "alu": 10544,
+          "valu": 5307,
+          "load": 1657,
+          "store": 95,
+          "flow": 850
+        },
+        "arithmetic_lanes": 53000,
+        "roles": {
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "node xor": 4096,
+          "parity": 3584,
+          "index/address": 2576,
+          "tree preprocessing": 463,
+          "broadcast": 256,
+          "constant/setup": 249,
+          "dead": 48
+        },
+        "address_by_round": {
+          "3": 272,
+          "5": 512,
+          "7": 768,
+          "9": 512,
+          "10": 256,
+          "14": 256
+        }
+      }
+    ]
+  },
+  "signed": {
+    "file_sha256": "45d39542000f4fbc0905cb402edea82975bc14713aad7087c55856080d2cbc48",
+    "program_sha256": "a416384a7597e2cd08b913acf41192b48eab885b37fecbe1d2e6c8814eb23255",
+    "samples": [
+      {
+        "seed": 123,
+        "cycles": 893,
+        "issued_slots": {
+          "alu": 10582,
+          "valu": 5332,
+          "load": 1656,
+          "store": 95,
+          "flow": 818
+        },
+        "arithmetic_lanes": 53238,
+        "roles": {
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "node xor": 4096,
+          "parity": 3840,
+          "index/address": 2576,
+          "tree preprocessing": 482,
+          "broadcast": 248,
+          "constant/setup": 239,
+          "dead": 29
+        },
+        "address_by_round": {
+          "3": 272,
+          "5": 512,
+          "7": 768,
+          "9": 512,
+          "10": 256,
+          "14": 256
+        }
+      },
+      {
+        "seed": 9241,
+        "cycles": 893,
+        "issued_slots": {
+          "alu": 10582,
+          "valu": 5332,
+          "load": 1656,
+          "store": 95,
+          "flow": 818
+        },
+        "arithmetic_lanes": 53238,
+        "roles": {
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "node xor": 4096,
+          "parity": 3840,
+          "index/address": 2576,
+          "tree preprocessing": 463,
+          "broadcast": 248,
+          "constant/setup": 239,
+          "dead": 48
+        },
+        "address_by_round": {
+          "3": 272,
+          "5": 512,
+          "7": 768,
+          "9": 512,
+          "10": 256,
+          "14": 256
+        }
+      }
+    ]
+  },
+  "signed_priced": {
+    "file_sha256": "bb2927d45c0c9a8f9055cabe3a47b91922adc906a198d82805989f052593bc97",
+    "program_sha256": "6e2129f334c646e4801a2beee5e0a78153d02d598c39220d5d770f862705a853",
+    "samples": [
+      {
+        "seed": 123,
+        "cycles": 892,
+        "issued_slots": {
+          "alu": 10536,
+          "valu": 5324,
+          "load": 1658,
+          "store": 95,
+          "flow": 850
+        },
+        "arithmetic_lanes": 53128,
+        "roles": {
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "node xor": 4096,
+          "parity": 3840,
+          "index/address": 2448,
+          "tree preprocessing": 482,
+          "broadcast": 264,
+          "constant/setup": 241,
+          "dead": 29
+        },
+        "address_by_round": {
+          "3": 272,
+          "5": 512,
+          "7": 640,
+          "9": 512,
+          "10": 256,
+          "14": 256
+        }
+      },
+      {
+        "seed": 9241,
+        "cycles": 892,
+        "issued_slots": {
+          "alu": 10536,
+          "valu": 5324,
+          "load": 1658,
+          "store": 95,
+          "flow": 850
+        },
+        "arithmetic_lanes": 53128,
+        "roles": {
+          "hash": 40960,
+          "hash C5 repair": 768,
+          "node xor": 4096,
+          "parity": 3840,
+          "index/address": 2448,
+          "tree preprocessing": 463,
+          "broadcast": 264,
+          "constant/setup": 241,
+          "dead": 48
+        },
+        "address_by_round": {
+          "3": 272,
+          "5": 512,
+          "7": 640,
+          "9": 512,
+          "10": 256,
+          "14": 256
+        }
+      }
+    ]
+  }
+}

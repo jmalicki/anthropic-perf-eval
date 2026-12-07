@@ -1,4 +1,6 @@
+import argparse
 import sys, json, os
+import subprocess
 from collections import Counter
 from pathlib import Path
 
@@ -12,9 +14,21 @@ from hashlib import sha256
 from kernel_build_args import build_kernel_with_args
 
 base_build = build.build_kernel_with_args
-arm = sys.argv[1]
-n = int(sys.argv[2])
-out = Path(sys.argv[3]).resolve()
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("arm")
+parser.add_argument("groups", type=int)
+parser.add_argument("output", type=Path)
+parser.add_argument("--bank-count", type=int, help="number of distinct round-robin bank leases")
+parser.add_argument("--reuse-from", type=Path, help="price compatible banks on an existing compiler calendar")
+parser.add_argument("--emit-only", action="store_true", help="export the transformed SSA before physical allocation")
+args = parser.parse_args()
+if args.reuse_from and (args.bank_count is not None or args.arm != "bank-mutable"):
+    parser.error("--reuse-from expects bank-mutable and discovers its own bank count")
+arm, n, out = args.arm, args.groups, args.output.resolve()
+if args.bank_count is not None:
+    max_banks = min(n, 5 if "apart" in arm else 8)
+    if not arm.startswith("bank") or not 1 <= args.bank_count <= max_banks:
+        parser.error("--bank-count requires a routed arm and must fit the existing bank lease")
 out.mkdir(exist_ok=True)
 
 
@@ -49,13 +63,25 @@ def wrapper(**o):
         d7.update(tree_resident_restore=False, restore_after_lookup=False)
         o["memory_contract"] = "graded"
     if arm.startswith("bank"):
-        banks = min(n, 8)
+        banks = args.bank_count or min(n, 8)
         d5["anchor_banks"] = [
             {"offset": i * 24, "users": list(range(32 - n + i, 32, banks)), "demanded_views": True}
             for i in range(banks)
         ]
+        if args.reuse_from:
+            # The native scheduler and Python CP-SAT can link different OR-Tools builds.
+            study = Path(__file__).with_name("bank_placement.py")
+            placement = json.loads(subprocess.check_output([sys.executable, study, args.reuse_from]))
+            if len(placement["banks"]) > min(n, 8):
+                raise ValueError("routed placement exceeds the eight-bank limit")
+            if sorted(g for owners in placement["banks"] for g in owners) != list(range(32 - n, 32)):
+                raise ValueError("routed group set differs from the source calendar")
+            d5["anchor_banks"] = [
+                {"offset": i * 24, "users": users, "demanded_views": True} for i, users in enumerate(placement["banks"])
+            ]
+            (out / "placement.json").write_text(json.dumps(placement, indent=2) + "\n")
         if "apart" in arm:
-            banks = min(n, 5)
+            banks = args.bank_count or min(n, 5)
             d5["anchor_banks"] = [
                 {
                     "offset": i * 48,
@@ -75,6 +101,12 @@ def wrapper(**o):
         o["transform"] = [x for x in o["transform"] if x != "route-lanes-scratch-one"]
         o.pop("route_lane_sites", None)
     o["output_json"] = str(out / "ssa.json")
+    if args.emit_only:
+        from kernel_build_args import args_to_build_kwargs
+        from scheduler_rs import build_tick_tock_kernel_ssa
+
+        build_tick_tock_kernel_ssa(**(args_to_build_kwargs(**o) | {"emit_only": True}))
+        sys.exit(0)
     tape, stats = base_build(**o)
     save_kernel_to_json(tape, out / "kernel.json", 10, 256, 16, 123, memory_contract="graded")
     if "mutable" in arm:

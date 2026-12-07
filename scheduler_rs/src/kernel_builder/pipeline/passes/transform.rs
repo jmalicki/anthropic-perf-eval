@@ -106,6 +106,12 @@ pub fn apply_transform_with(
         TransformKind::HeaderRead => rule_outcome(apply_header_read(program, layout()?)?),
         TransformKind::HeaderLoadForward => rule_outcome(apply_header_load_forward(program, layout()?)?),
         TransformKind::DeadVstorePadding => rule_outcome(crate::kernel_builder::transform::dead_vstore_padding::apply_dead_vstore_padding(program, layout()?, &crate::kernel_builder::memory_contract::benchmark::frame_preserving())?),
+        TransformKind::CompactChildStaging => crate::kernel_builder::transform::child_staging::apply(
+            program,
+            n_nodes.ok_or("compact-child-staging requires the tree size")?,
+            batch_size.ok_or("compact-child-staging requires the batch size")?,
+            &crate::kernel_builder::memory_contract::benchmark::frame_preserving(),
+        )?,
         TransformKind::PointerIncrements => rule_outcome(apply_pointer_increments(program, layout()?)?),
         TransformKind::LoadedAddressField => rule_outcome(
             crate::kernel_builder::transform::loaded_address_field::apply_loaded_address_field(program, layout()?)?,
@@ -141,6 +147,7 @@ pub fn apply_transform_with(
         TransformKind::PackXor => apply_pack_xor(program, layout()?, None)?,
         TransformKind::SharedRoute => return Err("shared-route requires the transform pipeline".into()),
         TransformKind::LatePureCse => return Err("late-pure-cse requires the transform pipeline".into()),
+        TransformKind::ResidentVectorLiteral => rule_outcome(crate::kernel_builder::transform::resident_vector_literal::apply(program)?),
         TransformKind::AddressCse => rule_outcome(apply_address_cse(program, layout()?)?),
         TransformKind::ObservedVloadLanes => return Err("observed-vload-lanes runs in ComputeDependencies".into()),
         TransformKind::VectorConstants => rule_outcome(apply_vector_constants(program)?),
@@ -277,8 +284,19 @@ impl Pass for TransformPass {
         let late_cse = transforms.contains(&TransformKind::LatePureCse);
         // These consumers need the live addresses selected by the deferred packet pass.
         let after_addresses = |kind: &TransformKind| matches!(
-            kind, TransformKind::ParallelMuxFma | TransformKind::ParallelMuxDelta | TransformKind::AddressCse
+            kind, TransformKind::ParallelMuxFma | TransformKind::ParallelMuxDelta | TransformKind::AddressCse | TransformKind::ResidentVectorLiteral
         );
+        if transforms.contains(&TransformKind::ResidentVectorLiteral) {
+            if !ctx.config.forced_shift_ids().is_empty() {
+                return Err("resident-vector-literal cannot reuse forced shift IDs from the original graph".into());
+            }
+            #[cfg(feature = "cpsat")]
+            if ctx.config.cpsat.as_ref().is_some_and(|config| {
+                !config.tuning.choice_restrictions.is_empty() || config.tuning.makespan_lower_bound.is_some()
+            }) {
+                return Err("resident-vector-literal requires scheduling certificates for the transformed graph".into());
+            }
+        }
         let late: Vec<_> = transforms.iter().copied().filter(after_addresses).collect();
         transforms.retain(|kind| {
             !matches!(kind, TransformKind::LatePureCse | TransformKind::ObservedVloadLanes) && !after_addresses(kind)
@@ -410,6 +428,11 @@ impl Pass for TransformPass {
                 )?;
                 ctx.shared_route_report = Some(report);
                 (program, outcome)
+            } else if t == TransformKind::CompactChildStaging {
+                let nodes = n_nodes.ok_or("compact-child-staging requires the tree size")?;
+                let batch = batch_size.ok_or("compact-child-staging requires the batch size")?;
+                let contract = ctx.memory_contract.as_ref().ok_or("compact-child-staging requires a memory contract")?;
+                crate::kernel_builder::transform::child_staging::apply(program, nodes, batch, &contract.contract)?
             } else if t == TransformKind::DeadVstorePadding {
                 let b = batch_size.ok_or("dead-vstore-padding requires the batch size")?;
                 let n = n_nodes.ok_or("dead-vstore-padding requires the tree size")?;
@@ -449,6 +472,7 @@ impl Pass for TransformPass {
                         (None, TransformKind::CoalesceLoads) => " (no eligible contiguous scalar loads)".into(),
                         (None, TransformKind::HeaderRead) => " (no early header load or zero-offset address)".into(),
                         (None, TransformKind::HeaderLoadForward) => " (no repeated read from an earlier live header vector)".into(),
+                        (None, TransformKind::CompactChildStaging) => " (no exclusive child staging lease)".into(),
                         (None, TransformKind::DeadVstorePadding) => " (no unobservable VSTORE lane producers)".into(),
                         (None, TransformKind::PointerIncrements) => " (no pointer + 8k address to rebase)".into(),
                         (None, TransformKind::MemoryForward) => " (no eligible store-to-load forwarding pair)".into(),
@@ -495,6 +519,7 @@ impl Pass for TransformPass {
                         (None, TransformKind::SharedRoute) => String::new(),
                         (None, TransformKind::VectorConstants) => " (no live broadcast of 1, 2, 3, 9, 16, 19, 33, -3 or -7)".into(),
                         (None, TransformKind::VectorConstantsChoice) => " (no live broadcast of a derivable constant)".into(),
+                        (None, TransformKind::ResidentVectorLiteral) => " (no required earlier uniform vector lane)".into(),
                         (None, TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse) => " (no eligible duplicate pure expressions)".into(),
                         (None, TransformKind::ObservedVloadLanes) => String::new(),
                         (None, TransformKind::HashTailFold) => {
@@ -609,9 +634,9 @@ impl Pass for TransformPass {
                 vector_group_lanes: std::mem::take(&mut ctx.vector_group_lanes),
             };
             let (p, outcome) = apply_transform_with(program, kind, batch_size, n_nodes)?;
-            if kind == TransformKind::AddressCse {
+            if matches!(kind, TransformKind::AddressCse | TransformKind::ResidentVectorLiteral) {
                 if let Some(reason) = &outcome.refused {
-                    return Err(format!("address-cse refused: {reason}"));
+                    return Err(format!("{} refused: {reason}",kind.as_str()));
                 }
             }
             ctx.ops = p.ops;
