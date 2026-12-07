@@ -1084,6 +1084,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Let whole-kernel CP-SAT choose proven loaded address fields while retaining arithmetic.")
     group.add_argument("--cpsat-resident-scalar-const", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer scalar constant sums of existing typed words as CP-SAT alternatives.")
+    group.add_argument("--cpsat-packed-xor-choice", type=_non_negative_int, default=None, metavar="ORDINAL",
+                       help="Offer packed and register-assembled XOR alternatives for this eligible select.")
     group.add_argument("--cpsat-packet-payload-choice", type=_non_negative_int, default=None, metavar="ORDINAL",
                        help="Offer bank, direct-register and copied-vector implementations for this eligible packet bank.")
     group.add_argument("--cpsat-unit-fma-choice", action=argparse.BooleanOptionalAction, default=None,
