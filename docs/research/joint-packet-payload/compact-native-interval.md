@@ -40,3 +40,5 @@ The comparison uses one worker and two requested deterministic units in every ar
 | Certified floor and guarded work row | 885 | 883 | 2.023990 |
 
 At the measured budget the additional row left the incumbent and bound unchanged. The two-cycle gap from the lower bound to the paid schedule remains open.
+
+Two direct runs also added separate `makespan ≤ 883` and `makespan ≤ 884` constraints to the strengthened native model. Both returned UNKNOWN with no incumbent, after 2.023454 and 2.100759 deterministic units respectively.

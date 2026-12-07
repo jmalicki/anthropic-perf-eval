@@ -138,5 +138,21 @@
       9241
     ],
     "frame_preserved": true
-  }
+  },
+  "exact_cutoff_checks": [
+    {
+      "cutoff": 883,
+      "status": "UNKNOWN",
+      "incumbent": null,
+      "bound": 883.0,
+      "dtime": 2.02345446348286
+    },
+    {
+      "cutoff": 884,
+      "status": "UNKNOWN",
+      "incumbent": null,
+      "bound": 883.0,
+      "dtime": 2.1007589325600136
+    }
+  ]
 }
