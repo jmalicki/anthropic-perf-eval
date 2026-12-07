@@ -76,7 +76,12 @@ also covers scalar and whole-vector violations of the padding rule.
 
 An emit-only export of the height-10, 256-lane, 16-round fixture includes
 `restored_packet_placement_windows`. The compiler derives it from the
-checked ordinary SSA, from the first stage store through the final restore.
+checked ordinary SSA. Every Header access constrains the destination using
+absolute word addresses under both seven- and eight-word header layouts.
+The compiler identifies each original snapshot through its restore payload
+and address. Foreign writes after the earliest snapshot and before the
+first stage conservatively exclude intersecting destinations. From the
+first stage through the last restore, foreign reads also constrain the window.
 An observer of `[a, b)` excludes integer starts in
 `[a - staged_words + 1, b)`. Subtracting the union of these forbidden
 intervals leaves the possible starts. The compiler also excludes the
@@ -102,6 +107,8 @@ endpoints bracket the eligible bank. The middle representative reuses all
 three block-offset literals. This is a screening rule over the emitted
 source, and the experiment schedules each representative independently.
 
+On the historical compiler at `d548d1d81`, the five runs gave these results.
+
 | Native arm | Greedy cycles | CP-SAT incumbent / bound | Deterministic units consumed |
 | --- | ---: | ---: | ---: |
 | D3 setup first, Tree+7 | 1,097 | 1,099 / 1,020 | 1.056075 |
@@ -117,10 +124,22 @@ All six proofs completed by structural normalization before any SMT query.
 The compiler rejects Tree+35 because of overlap with the original window
 and Tree+488 because its last staged block touches the R9 raw gathers.
 
-All five CP-SAT models retained their native hints and stopped at the
+On that historical compiler all five CP-SAT models retained their native hints and stopped at the
 deterministic limit. The open caller ran the five independent models,
 consumed 5.248102 deterministic units, and selected the original setup
 order and destination. The 1,020 bounds apply to these configured models.
+
+On the reconciled compiler with main at `4636136ef`, the original and relocated
+greedy controls reproduced 1,097 / 1,099 / 1,099 / 1,099 / 1,099 cycles.
+The unchanged one-unit per-arm CP-SAT budget yielded five UNKNOWN outcomes.
+Each solver recognized its complete feasible input hint before presolve.
+No arm returned a solver incumbent or an emission-scoped bound. The five
+arms consumed 1.088129, 1.088133, 1.082422, 1.082059, and 1.082766
+deterministic units respectively (5.423510 in total). The comparison
+reports no CP-selected layout. The separate greedy comparison selects
+early Tree+7. The temporal check on the greedy controls compares 304
+output and protected words per ABI against late Tree+7 for each of
+the three relocated starts.
 
 Run
 `PYTHONPATH=. python docs/research/native-lease/compare_vector_tables.py <new-output-dir> --full`
