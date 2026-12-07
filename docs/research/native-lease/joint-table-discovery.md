@@ -5,7 +5,10 @@ compiler. It looks for a contiguous scalar snapshot, payload store, result load
 and exact restore sequence. For each such region, it proposes equal
 displacements that reuse at least one earlier scalar Tree-load address. The
 addresses come from operand definitions checked against the load's footprint
-and benchmark geometry. The caller can pass a proposal to `joint_table::offer`,
+and benchmark geometry. Discovery and admission authenticate the same scalar
+constant menus and tagged suppliers before using address facts. A malformed
+encoding leaves the structural census intact and supplies no placement.
+The caller can pass a proposal to `joint_table::offer`,
 which still checks the complete program, verifies both footprints, and charges
 every snapshot, store, load and restore in each arm.
 
@@ -27,7 +30,7 @@ that cross the lifetime of the table.
 The reduced control retains the compiler's actual header reads of the Tree
 and Values pointers and its D3 reads of Tree words 7 through 10. It follows
 their complete scalar operand definitions before the source's first memory
-write. The experiment adds a two-word scalar staged table at Tree words
+write, including producers named by retained constant encodings. The experiment adds a two-word scalar staged table at Tree words
 37 and 38, using the loaded words 9 and 10 as payload. It observes each
 result by XORing it with the already loaded word 7 or 8 and storing it to an
 output word. Discovery finds five equal-displacement proposals. Three reuse
@@ -46,6 +49,14 @@ per ABI.
 | D3 producer slice and scalar staging | 10 | 10 | 10 | 10 |
 | Synthetic warm addresses | 11 | 11 | 10 | 10 |
 | Synthetic cold addresses | 12 | 12 | 12 | 12 |
+| Reusable addresses with signed literal +8 | 10 | 10 | 10 | 10 |
+| Reusable addresses with signed literal −8 | 10 | 10 | 10 | 10 |
+
+All 20 matched arms on the reconciled source proved the reported lengths.
+The source-derived open arm consumed 0.002282258 deterministic units.
+The signed and unsigned malformed encoding controls refuse to offer or
+discover a placement. The original and relocated controls keep their
+restored Tree frame on both ABIs.
 
 Run the structural discovery tests with
 `./scripts/test.sh rust-shallow joint_table -- --nocapture`. In the solver

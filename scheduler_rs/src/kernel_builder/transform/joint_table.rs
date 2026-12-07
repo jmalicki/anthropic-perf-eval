@@ -8,10 +8,11 @@ use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
 use crate::kernel_builder::memory_contract::{benchmark::BenchmarkRegions, check_store_legality, MemoryContract};
 use crate::kernel_builder::memory_deps::materialize_memory_dependencies;
 use crate::kernel_builder::SsaProgram;
-use crate::types::{Engine, MemLocation, MemOffset, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
+use crate::types::{ConstEncoding, Engine, MemLocation, MemOffset, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
 
 use super::address_bounds::{valid_operand_kinds, AddressBounds};
 use super::graph::SsaGraph;
+use super::supplied_affine_select::{constant_producers, valid_constant_menus};
 use super::surgery::Surgery;
 use super::values::{Address, MemoryLayout, ValueFacts};
 
@@ -110,7 +111,13 @@ pub fn discover(program: &SsaProgram, regions: &BenchmarkRegions) -> Discovery {
     if scalar_spans.is_empty() {
         return report;
     }
-    if 8 + regions.n_nodes as u128 + 2 * regions.batch_size as u128 > 1u128 << 32 {
+    if 8 + regions.n_nodes as u128 + 2 * regions.batch_size as u128 > 1u128 << 32
+        || !program.vector_group_lanes.is_empty()
+        || program.zero_vreg.is_some_and(|zero| !zero.is_scalar() || graph.def_index(zero).is_some())
+        || Surgery::check_graph(program, true).is_err()
+        || program.ops.iter().any(|op| !valid_operand_kinds(op))
+        || !checked_constant_menus(&graph, program.zero_vreg)
+    {
         report.no_reused_load_address = scalar_spans.len();
         return report;
     }
@@ -156,6 +163,27 @@ pub fn discover(program: &SsaProgram, regions: &BenchmarkRegions) -> Discovery {
     report
 }
 
+fn checked_constant_menus(graph: &SsaGraph<'_>, zero: Option<VReg>) -> bool {
+    let uniform = ValueFacts::uniform_words(graph, zero);
+    // The native model assigns LOAD and AddImm to the first two menu slots.
+    // Check every possible tagged supplier as well as the current first one.
+    // This keeps the proof valid if a later DCE changes those bindings.
+    let canonical = graph.ops.iter().all(|op| {
+        let positional_menu = match (op.opcode, op.const_alternatives.as_deref()) {
+            (Opcode::ConstChoice, Some([ConstEncoding::Load, ConstEncoding::AddImm { .. }, alu @ ..])) => {
+                alu.iter().all(|entry| entry.alu_opcode().is_some())
+            }
+            (Opcode::ConstChoice, _) => false,
+            (_, menu) => menu.is_none(),
+        };
+        let tagged_word = op.produces_constant.is_none_or(|tag| {
+            op.dest.and_then(|dest| uniform.value(graph, dest)).map(|word| word as u32) == Some(tag as u32)
+        });
+        positional_menu && tagged_word
+    });
+    canonical && valid_constant_menus(graph, zero, &uniform, &constant_producers(graph), false)
+}
+
 /// The inline span is four consecutive phases, each in the same word order:
 /// snapshot loads, payload stores, result loads, and unmodified restores.
 /// Only result VRegs may leave it. Other accesses must have proved fixed
@@ -188,14 +216,6 @@ pub fn offer(
     {
         return Err("expected a complete table with distinct alternate tree words".into());
     }
-    let layout = MemoryLayout::problem_with_tree(nodes, batch);
-    let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
-    let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
-    let bounds = AddressBounds::compute(&graph, &facts, &layout);
-    let fixed = |v: VReg, width: u32| {
-        let (address, span) = bounds.reg(v)?.array_access(&layout, i64::from(width))?;
-        (span == i64::from(width)).then_some(address)
-    };
     for op in &program.ops {
         if op.engine == Engine::Barrier || op.earliest_issue.is_some() || op.live_out {
             return Err("table placement requires a closed program without external scheduling constraints".into());
@@ -223,6 +243,19 @@ pub fn offer(
         {
             return Err("potentially observable or trapping operation".into());
         }
+    }
+    let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+    if !checked_constant_menus(&graph, program.zero_vreg) {
+        return Err("table placement cannot prove all constant encodings and tagged suppliers".into());
+    }
+    let layout = MemoryLayout::problem_with_tree(nodes, batch);
+    let facts = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
+    let bounds = AddressBounds::compute(&graph, &facts, &layout);
+    let fixed = |v: VReg, width: u32| {
+        let (address, span) = bounds.reg(v)?.array_access(&layout, i64::from(width))?;
+        (span == i64::from(width)).then_some(address)
+    };
+    for op in &program.ops {
         if op.is_memory_op() {
             let addr = op.srcs[0].as_vreg().ok_or("invalid memory address operand")?;
             let width = if matches!(op.opcode, Opcode::Vload | Opcode::Vstore) { VLEN as u32 } else { 1 };
@@ -360,6 +393,7 @@ pub fn offer(
         }
     }
     let group = AltGroup {
+        conditional_scratch_input: None,
         inline_ops: inline[span].iter().map(|op| op.id).collect(),
         outputs: original_outputs.clone(),
         implementations: vec![
@@ -396,6 +430,7 @@ mod tests {
     const BATCH: usize = 32;
     const OLD: [i64; 2] = [5, 13];
     const NEW: [i64; 2] = [37, 45];
+
     const SOURCE_OLD: [i64; 2] = [37, 38];
     const SOURCE_NEW: [i64; 2] = [7, 8];
 
@@ -438,7 +473,7 @@ mod tests {
         let reduced = discover(&cut, &regions);
         assert_eq!(reduced.scalar_spans, 1);
         assert_eq!(reduced.scalar_snapshot_stores, 2);
-        let target = &reduced.candidates[0];
+        let target = reduced.candidates.first().expect("source-derived scalar placement");
         assert_eq!(target.span, span);
         assert_eq!(target.alternate, SOURCE_NEW);
         assert_eq!(target.reused_load_addresses, 2);
@@ -451,6 +486,7 @@ mod tests {
         let graph = SsaGraph::new(&source.ops, &source.vector_group_lanes);
         let last = source.ops.iter().position(|op| op.writes_memory()).unwrap();
         let prefix = &source.ops[..last];
+        let first_constant = constant_producers(&graph);
         let mut needed = BTreeSet::new();
         let mut root = |region, offset| {
             let (index, op) = prefix
@@ -468,11 +504,25 @@ mod tests {
             if needed.contains(&index) {
                 let op = &prefix[index];
                 assert!(op.dest.unwrap().is_scalar());
-                assert!(matches!(op.opcode, Opcode::ConstChoice | Opcode::Add | Opcode::AddImm | Opcode::Load));
+                assert!(matches!(
+                    op.opcode,
+                    Opcode::Const | Opcode::ConstChoice | Opcode::Add | Opcode::AddImm | Opcode::Load
+                ));
                 for reg in op.reads().filter(|&reg| Some(reg) != source.zero_vreg) {
                     let def = graph.def_index(reg).unwrap();
                     assert!(def < index);
                     needed.insert(def);
+                }
+                // Constant choices name their scalar producers by value instead
+                // of including them in the op's ordinary SSA reads.
+                for word in op.const_alternatives.iter().flatten().flat_map(ConstEncoding::dependencies) {
+                    if let Some(&supplier) = first_constant.get(&word) {
+                        let def = graph.def_index(supplier.dest.unwrap()).unwrap();
+                        assert!(def < index);
+                        needed.insert(def);
+                    } else {
+                        assert_eq!(word, 0);
+                    }
                 }
             }
         }
@@ -486,7 +536,8 @@ mod tests {
             e.ops.push(op);
         }
         e.next_op_id = e.ops.len();
-        let (span, output) = append_table(&mut e, tree, SOURCE_OLD, [payload0, payload1]);
+        let addr = SOURCE_OLD.map(|offset| e.emit_add_imm(tree, offset));
+        let (span, output) = append_table(&mut e, SOURCE_OLD, addr, [payload0, payload1]);
         for (i, (output, raw)) in output.into_iter().zip([raw0, raw1]).enumerate() {
             let value = e.emit_alu(Opcode::Xor, output, raw);
             let offset = 10 + i as i64;
@@ -499,11 +550,10 @@ mod tests {
 
     fn append_table(
         e: &mut SsaEmitContext,
-        tree: VReg,
         words: [i64; 2],
+        addr: [VReg; 2],
         payload: [VReg; 2],
     ) -> (Range<usize>, [VReg; 2]) {
-        let addr = words.map(|offset| e.emit_add_imm(tree, offset));
         let first = e.ops.len();
         let snapshot = std::array::from_fn::<_, 2, _>(|i| {
             e.set_next_mem_loc(MemLocation::word(MemRegion::Tree, words[i]));
@@ -537,6 +587,10 @@ mod tests {
     }
 
     fn input(warm: bool) -> (SsaProgram, Range<usize>) {
+        input_with_literal(warm, None)
+    }
+
+    fn input_with_literal(warm: bool, literal: Option<(i64, bool)>) -> (SsaProgram, Range<usize>) {
         let mut e = SsaEmitContext::new();
         e.reserve_zero_vreg();
         let [tree, values] = [4, 6].map(|word| {
@@ -564,7 +618,25 @@ mod tests {
             });
             e.emit_alu(Opcode::Xor, a, b)
         });
-        let (span, output) = append_table(&mut e, tree, OLD, payload);
+        let addr = if let Some((delta, valid)) = literal {
+            let origin = usize::from(delta < 0);
+            let other = 1 - origin;
+            let mut addr = [tree; 2];
+            addr[origin] = e.emit_add_imm(tree, OLD[origin]);
+            e.emit_const_force(0);
+            e.emit_const_force(delta);
+            let word = e.emit_const_choice(delta);
+            e.ops.last_mut().unwrap().const_alternatives = Some(vec![
+                ConstEncoding::Load,
+                ConstEncoding::AddImm { value: delta },
+                ConstEncoding::Add { a_value: 0, b_value: if valid { delta } else { 0 } },
+            ]);
+            addr[other] = e.emit_alu(Opcode::Add, addr[origin], word);
+            addr
+        } else {
+            OLD.map(|offset| e.emit_add_imm(tree, offset))
+        };
+        let (span, output) = append_table(&mut e, OLD, addr, payload);
         for (i, output) in output.into_iter().enumerate() {
             let value = if let Some(raw) = raw { e.emit_alu(Opcode::Xor, output, raw[i]) } else { output };
             let offset = 10 + i as i64;
@@ -578,6 +650,87 @@ mod tests {
             e.emit_store(address, work);
         }
         (finish(e), span)
+    }
+
+    #[test]
+    fn joint_table_rejects_signed_and_unsigned_nominal_addresses_that_can_alias() {
+        let regions = BenchmarkRegions { n_nodes: NODES, batch_size: BATCH };
+        let contract = benchmark::frame_preserving();
+        for delta in [8, -8] {
+            let (mut program, span) = input_with_literal(true, Some((delta, false)));
+            let original_count = program.ops.len();
+            assert!(discover(&program, &regions).candidates.is_empty());
+            let error =
+                offer(&mut program, JointTablePlacement { span, alternate: &NEW }, &contract, &regions).unwrap_err();
+            assert_eq!(error, "table placement cannot prove all constant encodings and tagged suppliers");
+            assert_eq!(program.ops.len(), original_count);
+
+            let (mut program, span) = input_with_literal(true, Some((delta, true)));
+            assert!(discover(&program, &regions).candidates.iter().any(|candidate| candidate.alternate == NEW));
+            assert!(offer(&mut program, JointTablePlacement { span, alternate: &NEW }, &contract, &regions).is_ok());
+        }
+    }
+
+    #[test]
+    fn joint_table_replays_the_exact_alu_address_encoding() {
+        use crate::types::{AluDeriveInfo, ConstChoiceEncoding};
+
+        for delta in [8, -8] {
+            for valid in [false, true] {
+                let (mut program, _) = input_with_literal(true, Some((delta, valid)));
+                let target = program
+                    .ops
+                    .iter()
+                    .find(|op| op.opcode == Opcode::ConstChoice && op.produces_constant == Some(delta))
+                    .unwrap()
+                    .id;
+                let supplier = |word| program.ops.iter().find(|op| op.produces_constant == Some(word)).unwrap().id;
+                let encoding = ConstChoiceEncoding::AluDerive(AluDeriveInfo {
+                    left_op_id: supplier(0),
+                    right_op_id: supplier(if valid { delta } else { 0 }),
+                    opcode: Opcode::Add,
+                });
+                for (cycle, op) in program.ops.iter_mut().enumerate() {
+                    op.cycle = cycle as i32;
+                }
+                let mut ctx = PipelineContext::new(program, PipelineConfig::default());
+                ctx.final_metrics.cycles = ctx.ops.len();
+                ctx.final_decisions.const_choice_encoding.insert(target, encoding);
+                ctx.run_pass(&AssignAddressesPass).unwrap();
+                ctx.run_pass(&LowerToOpsPass).unwrap();
+
+                for header in [7, 8] {
+                    let values = header + NODES + BATCH;
+                    let mut memory: Vec<_> = (0..values + BATCH).map(|word| word as u32).collect();
+                    memory[4] = header as u32;
+                    memory[5] = (header + NODES) as u32;
+                    memory[6] = values as u32;
+                    let mut expected = memory.clone();
+                    // With the false encoding both logical rows use one physical
+                    // word, so both reads see the second payload written there.
+                    expected[values + 10] = memory[values + usize::from(!valid)] ^ memory[header + NEW[0] as usize];
+                    expected[values + 11] = memory[values + 1] ^ memory[header + NEW[1] as usize];
+                    replay_lowered_fixture(ctx.lowered_ops.as_ref().unwrap(), &mut memory);
+                    assert_eq!(memory, expected);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn joint_table_rejects_a_wrong_word_in_the_flow_slot() {
+        let regions = BenchmarkRegions { n_nodes: NODES, batch_size: BATCH };
+        let contract = benchmark::frame_preserving();
+        let (mut program, span) = input_with_literal(true, Some((8, true)));
+        let choice = program
+            .ops
+            .iter_mut()
+            .find(|op| op.opcode == Opcode::ConstChoice && op.produces_constant == Some(8))
+            .unwrap();
+        choice.const_alternatives.as_mut().unwrap()[1] = ConstEncoding::AddImm { value: 0 };
+        let error =
+            offer(&mut program, JointTablePlacement { span, alternate: &NEW }, &contract, &regions).unwrap_err();
+        assert_eq!(error, "table placement cannot prove all constant encodings and tagged suppliers");
     }
 
     #[test]
@@ -635,7 +788,13 @@ mod tests {
     #[ignore = "small native CP-SAT comparison; run under the solver slot"]
     fn joint_table_original_forced_and_open() {
         let contract = benchmark::frame_preserving();
-        for (fixture, warm) in [("synthetic-cold", false), ("synthetic-warm", true), ("ordinary-source-cut", true)] {
+        for (fixture, warm, delta) in [
+            ("synthetic-cold", false, None),
+            ("synthetic-warm", true, None),
+            ("synthetic-positive-literal", true, Some(8)),
+            ("synthetic-negative-literal", true, Some(-8)),
+            ("ordinary-source-cut", true, None),
+        ] {
             let source_cut = fixture == "ordinary-source-cut";
             let (nodes, batch) = if source_cut {
                 let spec = KernelConfig::default().spec;
@@ -650,7 +809,8 @@ mod tests {
                 ("forced-relocated", true, Some([1])),
                 ("open", true, None),
             ] {
-                let (mut program, span) = if source_cut { source_control() } else { input(warm) };
+                let (mut program, span) =
+                    if source_cut { source_control() } else { input_with_literal(warm, delta.map(|n| (n, true))) };
                 let group = if open {
                     let candidate;
                     let placement = if source_cut {
@@ -672,7 +832,11 @@ mod tests {
                 let mut config = PipelineConfig::default();
                 config.compiler.enable_valu_shift = false;
                 config.cpsat = Some(CpSatPipelineConfig {
-                    const_choice_mode: ConstChoiceMode::ForceLoad,
+                    const_choice_mode: if delta.is_some() {
+                        ConstChoiceMode::Optimize
+                    } else {
+                        ConstChoiceMode::ForceLoad
+                    },
                     deterministic_time_limit: Some(0.25),
                     force_zero_gap: true,
                     tuning: CpsatTuning {

@@ -7,7 +7,7 @@ import multiprocessing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from .record_region import place_relative_records
+from .record_region import place_relative_records, place_signed_product_records
 from .providers import Port, Problem, Provider, Setup, Work, solve
 
 
@@ -241,6 +241,27 @@ def propose(options, *, depth_filter=None, verified_layouts=None):
                         },
                     }
                     variants.append(("relative/parent-cursor", (parent, child)))
+                product = place_signed_product_records(1 << depth, 3, 3, plain["run_options"]["batch_size"])
+                if product is not None:
+                    placement = {"pitch": product.pitch, "strides": list(product.parent_steps)}
+                    parent = {
+                        "depth": depth,
+                        "offset": product.origin,
+                        "fields": [0, 1, 2],
+                        "signed_product": placement,
+                    }
+                    child = {
+                        "depth": depth + 2,
+                        "offset": 0,
+                        "fields": [2, 0, 1],
+                        "bilinear": {
+                            "strides": list(product.child_steps),
+                            "source_offset": product.origin,
+                            "source_stride": 3,
+                            "source_signed_product": placement,
+                        },
+                    }
+                    variants.append(("signed-product/parent-cursor", (parent, child)))
             names = {"native", *(name for name, _ in variants)}
             for name, recipe in custom.get(depth, {}).items():
                 records = tuple(recipe["packet_records"])
@@ -254,7 +275,7 @@ def propose(options, *, depth_filter=None, verified_layouts=None):
                 except ValueError:
                     # A speculative relative layout may be incompatible with
                     # other native options. Keep all prior legal alternatives.
-                    if name == "relative/parent-cursor":
+                    if name in ("relative/parent-cursor", "signed-product/parent-cursor"):
                         continue
                     raise
                 if not set(visits) <= _visited_accesses(graph):

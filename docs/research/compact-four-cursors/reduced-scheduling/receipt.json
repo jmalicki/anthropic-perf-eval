@@ -1,0 +1,796 @@
+{
+  "matched_native_arms": [
+    {
+      "mask": 0,
+      "source_sha256": "12928451e4ed06042c61e7a8608b86b8f576bfc3a4f1084ccea30bf677c8573d",
+      "variables": 32335,
+      "constraints": 152556,
+      "old_hint": 621,
+      "new_hint": 381,
+      "identical_proto_excluding_hint": true,
+      "original_tape_sha256": "0230a3b0667884df0c0e133447be792fea068493f19b9388bf750e1afc852b52",
+      "tuned_tape_sha256": "cd8323098d95d9420c52226ac38584e909357a5a7762c652f4b5b11d77cf1432",
+      "requested_deterministic_units": 0.25,
+      "consumed_deterministic_units": 0.29791212199449213,
+      "tuned_peak_words": 929,
+      "cp_sat_reported_bound": 366,
+      "proof_and_both_layouts": true,
+      "startup_proof": [
+        {
+          "horizon": 366,
+          "compulsory": 21954,
+          "capacity": 21845,
+          "excludes": true,
+          "startup": [
+            {
+              "deterministic_units": 0.00024159199999999997,
+              "status": "OPTIMAL",
+              "upper": 8,
+              "width": 1
+            },
+            {
+              "deterministic_units": 0.0014337938277083513,
+              "status": "OPTIMAL",
+              "upper": 33,
+              "width": 2
+            },
+            {
+              "deterministic_units": 0.045059940666459124,
+              "status": "OPTIMAL",
+              "upper": 65,
+              "width": 3
+            }
+          ],
+          "terminal": [
+            {
+              "deterministic_units": 0.00629202770621456,
+              "status": "OPTIMAL",
+              "upper": 60,
+              "width": 1
+            },
+            {
+              "deterministic_units": 0.03842489323445063,
+              "status": "OPTIMAL",
+              "upper": 120,
+              "width": 2
+            }
+          ]
+        },
+        {
+          "horizon": 367,
+          "compulsory": 21954,
+          "capacity": 21899,
+          "excludes": true,
+          "startup": [
+            {
+              "deterministic_units": 0.00024159199999999997,
+              "status": "OPTIMAL",
+              "upper": 8,
+              "width": 1
+            },
+            {
+              "deterministic_units": 0.0014337938277083513,
+              "status": "OPTIMAL",
+              "upper": 33,
+              "width": 2
+            },
+            {
+              "deterministic_units": 0.045059940666459124,
+              "status": "OPTIMAL",
+              "upper": 65,
+              "width": 3
+            },
+            {
+              "deterministic_units": 0.5000710669631226,
+              "status": "FEASIBLE",
+              "upper": 119,
+              "width": 4
+            }
+          ],
+          "terminal": [
+            {
+              "deterministic_units": 0.006288987706214561,
+              "status": "OPTIMAL",
+              "upper": 60,
+              "width": 1
+            },
+            {
+              "deterministic_units": 0.03842561323445064,
+              "status": "OPTIMAL",
+              "upper": 120,
+              "width": 2
+            }
+          ]
+        },
+        {
+          "horizon": 368,
+          "compulsory": 21954,
+          "capacity": 21959,
+          "excludes": false,
+          "startup": [
+            {
+              "deterministic_units": 0.00024159199999999997,
+              "status": "OPTIMAL",
+              "upper": 8,
+              "width": 1
+            },
+            {
+              "deterministic_units": 0.0014337938277083513,
+              "status": "OPTIMAL",
+              "upper": 33,
+              "width": 2
+            },
+            {
+              "deterministic_units": 0.045059940666459124,
+              "status": "OPTIMAL",
+              "upper": 65,
+              "width": 3
+            },
+            {
+              "deterministic_units": 0.5000710669631226,
+              "status": "FEASIBLE",
+              "upper": 119,
+              "width": 4
+            },
+            {
+              "deterministic_units": 0.5002402524277922,
+              "status": "UNKNOWN",
+              "upper": 179,
+              "width": 5
+            }
+          ],
+          "terminal": [
+            {
+              "deterministic_units": 0.006288987706214561,
+              "status": "OPTIMAL",
+              "upper": 60,
+              "width": 1
+            },
+            {
+              "deterministic_units": 0.03842633323445063,
+              "status": "OPTIMAL",
+              "upper": 120,
+              "width": 2
+            }
+          ]
+        }
+      ],
+      "certified_floor": 369,
+      "deeper_startup_proof": {
+        "horizon": 368,
+        "compulsory": 21954,
+        "capacity": 21946,
+        "excludes": true,
+        "startup": [
+          {
+            "deterministic_units": 0.00024159199999999997,
+            "status": "OPTIMAL",
+            "upper": 8,
+            "width": 1
+          },
+          {
+            "deterministic_units": 0.0014337938277083513,
+            "status": "OPTIMAL",
+            "upper": 33,
+            "width": 2
+          },
+          {
+            "deterministic_units": 0.045059940666459124,
+            "status": "OPTIMAL",
+            "upper": 65,
+            "width": 3
+          },
+          {
+            "deterministic_units": 0.5682849929379364,
+            "status": "OPTIMAL",
+            "upper": 106,
+            "width": 4
+          },
+          {
+            "deterministic_units": 2.0003116983129186,
+            "status": "FEASIBLE",
+            "upper": 166,
+            "width": 5
+          }
+        ],
+        "terminal": [
+          {
+            "deterministic_units": 0.006288987706214561,
+            "status": "OPTIMAL",
+            "upper": 60,
+            "width": 1
+          },
+          {
+            "deterministic_units": 0.03842633323445063,
+            "status": "OPTIMAL",
+            "upper": 120,
+            "width": 2
+          }
+        ]
+      }
+    },
+    {
+      "mask": 1,
+      "source_sha256": "03aee40040c2cc4a8259e34f735fb478e716e9a9a134a6dcfd07e1c5ca9e2102",
+      "variables": 32278,
+      "constraints": 152670,
+      "old_hint": 622,
+      "new_hint": 381,
+      "identical_proto_excluding_hint": true,
+      "original_tape_sha256": "be364e9aca5cfbbb490b1a1659d6be248dbb18d1b4e96c7070cf0e1086c1a13e",
+      "tuned_tape_sha256": "b7437ab50e1121ee8306077318c630da204ebba5cbd10938f741e2ed679bdc01",
+      "requested_deterministic_units": 0.25,
+      "consumed_deterministic_units": 0.29349605499443626,
+      "tuned_peak_words": 921,
+      "cp_sat_reported_bound": 366,
+      "proof_and_both_layouts": true,
+      "startup_proof": [
+        {
+          "horizon": 366,
+          "compulsory": 21931,
+          "capacity": 21845,
+          "excludes": true,
+          "startup": [
+            {
+              "deterministic_units": 0.000267885,
+              "status": "OPTIMAL",
+              "upper": 8,
+              "width": 1
+            },
+            {
+              "deterministic_units": 0.001716889711429281,
+              "status": "OPTIMAL",
+              "upper": 33,
+              "width": 2
+            },
+            {
+              "deterministic_units": 0.05903264322080525,
+              "status": "OPTIMAL",
+              "upper": 65,
+              "width": 3
+            }
+          ],
+          "terminal": [
+            {
+              "deterministic_units": 0.006288535706214561,
+              "status": "OPTIMAL",
+              "upper": 60,
+              "width": 1
+            },
+            {
+              "deterministic_units": 0.04346599788680745,
+              "status": "OPTIMAL",
+              "upper": 120,
+              "width": 2
+            }
+          ]
+        },
+        {
+          "horizon": 367,
+          "compulsory": 21931,
+          "capacity": 21898,
+          "excludes": true,
+          "startup": [
+            {
+              "deterministic_units": 0.000267885,
+              "status": "OPTIMAL",
+              "upper": 8,
+              "width": 1
+            },
+            {
+              "deterministic_units": 0.001716889711429281,
+              "status": "OPTIMAL",
+              "upper": 33,
+              "width": 2
+            },
+            {
+              "deterministic_units": 0.05903264322080525,
+              "status": "OPTIMAL",
+              "upper": 65,
+              "width": 3
+            },
+            {
+              "deterministic_units": 0.5001518627060481,
+              "status": "FEASIBLE",
+              "upper": 118,
+              "width": 4
+            }
+          ],
+          "terminal": [
+            {
+              "deterministic_units": 0.00628549570621456,
+              "status": "OPTIMAL",
+              "upper": 60,
+              "width": 1
+            },
+            {
+              "deterministic_units": 0.04346671788680745,
+              "status": "OPTIMAL",
+              "upper": 120,
+              "width": 2
+            }
+          ]
+        },
+        {
+          "horizon": 368,
+          "compulsory": 21931,
+          "capacity": 21958,
+          "excludes": false,
+          "startup": [
+            {
+              "deterministic_units": 0.000267885,
+              "status": "OPTIMAL",
+              "upper": 8,
+              "width": 1
+            },
+            {
+              "deterministic_units": 0.001716889711429281,
+              "status": "OPTIMAL",
+              "upper": 33,
+              "width": 2
+            },
+            {
+              "deterministic_units": 0.05903264322080525,
+              "status": "OPTIMAL",
+              "upper": 65,
+              "width": 3
+            },
+            {
+              "deterministic_units": 0.5001518627060481,
+              "status": "FEASIBLE",
+              "upper": 118,
+              "width": 4
+            },
+            {
+              "deterministic_units": 0.5000809076612632,
+              "status": "FEASIBLE",
+              "upper": 178,
+              "width": 5
+            }
+          ],
+          "terminal": [
+            {
+              "deterministic_units": 0.00628549570621456,
+              "status": "OPTIMAL",
+              "upper": 60,
+              "width": 1
+            },
+            {
+              "deterministic_units": 0.043467437886807445,
+              "status": "OPTIMAL",
+              "upper": 120,
+              "width": 2
+            }
+          ]
+        }
+      ],
+      "certified_floor": 368
+    },
+    {
+      "mask": 2,
+      "source_sha256": "23169076a84e40f57ee8cdf692ee371c777800ff9b44291fce04dcf38c3f5378",
+      "variables": 32278,
+      "constraints": 152673,
+      "old_hint": 622,
+      "new_hint": 381,
+      "identical_proto_excluding_hint": true,
+      "original_tape_sha256": "f11d7d7275cd3873cd21144e61ed65eeafbf7f9889b75cdd42abde4d287c6208",
+      "tuned_tape_sha256": "19b2f384389b07987c98ff96407be89b9269db711d1fcdf78f93228eee5d34a4",
+      "requested_deterministic_units": 0.25,
+      "consumed_deterministic_units": 0.2954808709944114,
+      "tuned_peak_words": 921,
+      "cp_sat_reported_bound": 366,
+      "proof_and_both_layouts": true,
+      "startup_proof": [
+        {
+          "horizon": 366,
+          "compulsory": 21931,
+          "capacity": 21845,
+          "excludes": true,
+          "startup": [
+            {
+              "deterministic_units": 0.000267885,
+              "status": "OPTIMAL",
+              "upper": 8,
+              "width": 1
+            },
+            {
+              "deterministic_units": 0.001716888711429281,
+              "status": "OPTIMAL",
+              "upper": 33,
+              "width": 2
+            },
+            {
+              "deterministic_units": 0.05903264322080525,
+              "status": "OPTIMAL",
+              "upper": 65,
+              "width": 3
+            }
+          ],
+          "terminal": [
+            {
+              "deterministic_units": 0.006288535706214561,
+              "status": "OPTIMAL",
+              "upper": 60,
+              "width": 1
+            },
+            {
+              "deterministic_units": 0.04346599788680745,
+              "status": "OPTIMAL",
+              "upper": 120,
+              "width": 2
+            }
+          ]
+        },
+        {
+          "horizon": 367,
+          "compulsory": 21931,
+          "capacity": 21898,
+          "excludes": true,
+          "startup": [
+            {
+              "deterministic_units": 0.000267885,
+              "status": "OPTIMAL",
+              "upper": 8,
+              "width": 1
+            },
+            {
+              "deterministic_units": 0.001716888711429281,
+              "status": "OPTIMAL",
+              "upper": 33,
+              "width": 2
+            },
+            {
+              "deterministic_units": 0.05903264322080525,
+              "status": "OPTIMAL",
+              "upper": 65,
+              "width": 3
+            },
+            {
+              "deterministic_units": 0.5001518607060481,
+              "status": "FEASIBLE",
+              "upper": 118,
+              "width": 4
+            }
+          ],
+          "terminal": [
+            {
+              "deterministic_units": 0.00628549570621456,
+              "status": "OPTIMAL",
+              "upper": 60,
+              "width": 1
+            },
+            {
+              "deterministic_units": 0.04346671788680745,
+              "status": "OPTIMAL",
+              "upper": 120,
+              "width": 2
+            }
+          ]
+        },
+        {
+          "horizon": 368,
+          "compulsory": 21931,
+          "capacity": 21958,
+          "excludes": false,
+          "startup": [
+            {
+              "deterministic_units": 0.000267885,
+              "status": "OPTIMAL",
+              "upper": 8,
+              "width": 1
+            },
+            {
+              "deterministic_units": 0.001716888711429281,
+              "status": "OPTIMAL",
+              "upper": 33,
+              "width": 2
+            },
+            {
+              "deterministic_units": 0.05903264322080525,
+              "status": "OPTIMAL",
+              "upper": 65,
+              "width": 3
+            },
+            {
+              "deterministic_units": 0.5001518607060481,
+              "status": "FEASIBLE",
+              "upper": 118,
+              "width": 4
+            },
+            {
+              "deterministic_units": 0.5000385259196046,
+              "status": "FEASIBLE",
+              "upper": 178,
+              "width": 5
+            }
+          ],
+          "terminal": [
+            {
+              "deterministic_units": 0.00628549570621456,
+              "status": "OPTIMAL",
+              "upper": 60,
+              "width": 1
+            },
+            {
+              "deterministic_units": 0.043467437886807445,
+              "status": "OPTIMAL",
+              "upper": 120,
+              "width": 2
+            }
+          ]
+        }
+      ],
+      "certified_floor": 368
+    },
+    {
+      "mask": 3,
+      "source_sha256": "08351f76f3a54b56265bacd7c8ca10097a70574034ef8408be9301620a286ca2",
+      "variables": 32150,
+      "constraints": 153065,
+      "old_hint": 622,
+      "new_hint": 382,
+      "identical_proto_excluding_hint": true,
+      "original_tape_sha256": "a6b5db5b686301c7dec481b62fdd606134a80f81aa31fa517652404f6f7ab568",
+      "tuned_tape_sha256": "f73f002995439be79d0215e3508aff23e75e615cd3917369b258ebbe27b3020e",
+      "requested_deterministic_units": 0.25,
+      "consumed_deterministic_units": 0.26315305499473457,
+      "tuned_peak_words": 879,
+      "cp_sat_reported_bound": 365,
+      "proof_and_both_layouts": true,
+      "startup_proof": [
+        {
+          "horizon": 366,
+          "compulsory": 21891,
+          "capacity": 21845,
+          "excludes": true,
+          "startup": [
+            {
+              "deterministic_units": 0.00026084499999999995,
+              "status": "OPTIMAL",
+              "upper": 8,
+              "width": 1
+            },
+            {
+              "deterministic_units": 0.001702311711429281,
+              "status": "OPTIMAL",
+              "upper": 33,
+              "width": 2
+            },
+            {
+              "deterministic_units": 0.05902048122080525,
+              "status": "OPTIMAL",
+              "upper": 65,
+              "width": 3
+            }
+          ],
+          "terminal": [
+            {
+              "deterministic_units": 0.006275547706214561,
+              "status": "OPTIMAL",
+              "upper": 60,
+              "width": 1
+            },
+            {
+              "deterministic_units": 0.03832834523110641,
+              "status": "OPTIMAL",
+              "upper": 120,
+              "width": 2
+            }
+          ]
+        },
+        {
+          "horizon": 367,
+          "compulsory": 21891,
+          "capacity": 21899,
+          "excludes": false,
+          "startup": [
+            {
+              "deterministic_units": 0.00026084499999999995,
+              "status": "OPTIMAL",
+              "upper": 8,
+              "width": 1
+            },
+            {
+              "deterministic_units": 0.001702311711429281,
+              "status": "OPTIMAL",
+              "upper": 33,
+              "width": 2
+            },
+            {
+              "deterministic_units": 0.05902048122080525,
+              "status": "OPTIMAL",
+              "upper": 65,
+              "width": 3
+            },
+            {
+              "deterministic_units": 0.5001531710597726,
+              "status": "FEASIBLE",
+              "upper": 119,
+              "width": 4
+            }
+          ],
+          "terminal": [
+            {
+              "deterministic_units": 0.006275547706214561,
+              "status": "OPTIMAL",
+              "upper": 60,
+              "width": 1
+            },
+            {
+              "deterministic_units": 0.03832906523110641,
+              "status": "OPTIMAL",
+              "upper": 120,
+              "width": 2
+            }
+          ]
+        },
+        {
+          "horizon": 368,
+          "compulsory": 21891,
+          "capacity": 21959,
+          "excludes": false,
+          "startup": [
+            {
+              "deterministic_units": 0.00026084499999999995,
+              "status": "OPTIMAL",
+              "upper": 8,
+              "width": 1
+            },
+            {
+              "deterministic_units": 0.001702311711429281,
+              "status": "OPTIMAL",
+              "upper": 33,
+              "width": 2
+            },
+            {
+              "deterministic_units": 0.05902048122080525,
+              "status": "OPTIMAL",
+              "upper": 65,
+              "width": 3
+            },
+            {
+              "deterministic_units": 0.5001531710597726,
+              "status": "FEASIBLE",
+              "upper": 119,
+              "width": 4
+            },
+            {
+              "deterministic_units": 0.5001499936225968,
+              "status": "FEASIBLE",
+              "upper": 179,
+              "width": 5
+            }
+          ],
+          "terminal": [
+            {
+              "deterministic_units": 0.006275547706214561,
+              "status": "OPTIMAL",
+              "upper": 60,
+              "width": 1
+            },
+            {
+              "deterministic_units": 0.03832906523110641,
+              "status": "OPTIMAL",
+              "upper": 120,
+              "width": 2
+            }
+          ]
+        }
+      ],
+      "certified_floor": 367,
+      "deeper_startup_proof": {
+        "horizon": 367,
+        "compulsory": 21891,
+        "capacity": 21891,
+        "excludes": false,
+        "startup": [
+          {
+            "deterministic_units": 0.00026084499999999995,
+            "status": "OPTIMAL",
+            "upper": 8,
+            "width": 1
+          },
+          {
+            "deterministic_units": 0.001702311711429281,
+            "status": "OPTIMAL",
+            "upper": 33,
+            "width": 2
+          },
+          {
+            "deterministic_units": 0.05902048122080525,
+            "status": "OPTIMAL",
+            "upper": 65,
+            "width": 3
+          },
+          {
+            "deterministic_units": 0.6252191764528244,
+            "status": "OPTIMAL",
+            "upper": 111,
+            "width": 4
+          },
+          {
+            "deterministic_units": 2.0002066470650197,
+            "status": "FEASIBLE",
+            "upper": 171,
+            "width": 5
+          }
+        ],
+        "terminal": [
+          {
+            "deterministic_units": 0.006275547706214561,
+            "status": "OPTIMAL",
+            "upper": 60,
+            "width": 1
+          },
+          {
+            "deterministic_units": 0.03832906523110641,
+            "status": "OPTIMAL",
+            "upper": 120,
+            "width": 2
+          }
+        ]
+      }
+    }
+  ],
+  "standalone_register": {
+    "cycles": 380,
+    "engines": {
+      "load": 599,
+      "flow": 190,
+      "alu": 4074,
+      "valu": 2235,
+      "store": 42
+    },
+    "peak": 937,
+    "digest": "8e63609319a17f51204385a09617a1d170f176e3adb7585c3447d72385e83500",
+    "proof_and_both_layouts": true,
+    "mode": "greedy",
+    "mask": 0,
+    "options": {
+      "greedy_barriers": "none",
+      "greedy_groups_in_flight": 24,
+      "greedy_stagger_cycles": 4,
+      "greedy_split_shift": true,
+      "greedy_justify": 6,
+      "pressure_inflation_threshold": 0.95,
+      "greedy_alu_priority": "native-first"
+    },
+    "lower": null,
+    "dtime": null
+  },
+  "matched_portfolio_lower": 367,
+  "matched_portfolio_incumbent": 381,
+  "matched_register_formulations": [
+    {
+      "arm": "source_tuned_hint",
+      "status": "FEASIBLE",
+      "incumbent": 381.0,
+      "bound": 366.0,
+      "dtime": 1.0679911442879406,
+      "same_tuned_witness": true,
+      "old_hint_cycles": 621,
+      "new_hint_cycles": 381
+    },
+    {
+      "arm": "source_tuned_hint_and_cutoff",
+      "status": "FEASIBLE",
+      "incumbent": 381.0,
+      "bound": 366.0,
+      "dtime": 1.0048352012029045,
+      "same_tuned_witness": true,
+      "old_hint_cycles": 621,
+      "new_hint_cycles": 381
+    },
+    {
+      "arm": "same_hint_cutoff_and_startup",
+      "status": "FEASIBLE",
+      "incumbent": 381.0,
+      "bound": 368.0,
+      "dtime": 1.0214207871625383,
+      "same_tuned_witness": true,
+      "old_hint_cycles": 621,
+      "new_hint_cycles": 381
+    }
+  ]
+}

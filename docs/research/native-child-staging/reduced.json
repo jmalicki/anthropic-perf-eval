@@ -1,0 +1,140 @@
+[
+  {
+    "profile": "private",
+    "arm": "original",
+    "cycles": 38,
+    "bound": 38,
+    "staging_vloads": 3,
+    "requested_deterministic_time": 1.0,
+    "consumed_deterministic_time": 0.3126464315404536,
+    "status": "Optimal",
+    "stop": "proved",
+    "issues": {
+      "alu": 24,
+      "valu": 0,
+      "load": 24,
+      "store": 16,
+      "flow": 36
+    },
+    "physical_replays": 4,
+    "observed_layouts": [
+      "frozen7",
+      "local8"
+    ]
+  },
+  {
+    "profile": "private",
+    "arm": "forced",
+    "cycles": 36,
+    "bound": 36,
+    "staging_vloads": 2,
+    "requested_deterministic_time": 1.0,
+    "consumed_deterministic_time": 0.3273345103198356,
+    "status": "Optimal",
+    "stop": "proved",
+    "issues": {
+      "alu": 24,
+      "valu": 0,
+      "load": 23,
+      "store": 16,
+      "flow": 34
+    },
+    "physical_replays": 4,
+    "observed_layouts": [
+      "frozen7",
+      "local8"
+    ]
+  },
+  {
+    "profile": "private",
+    "arm": "open",
+    "cycles": 36,
+    "bound": 34,
+    "staging_vloads": 2,
+    "requested_deterministic_time": 1.0,
+    "consumed_deterministic_time": 1.0000467691348152,
+    "status": "Feasible",
+    "stop": "deterministic budget",
+    "issues": {
+      "alu": 24,
+      "valu": 0,
+      "load": 24,
+      "store": 16,
+      "flow": 33
+    },
+    "physical_replays": 4,
+    "observed_layouts": [
+      "frozen7",
+      "local8"
+    ]
+  },
+  {
+    "profile": "retained",
+    "arm": "original",
+    "cycles": 45,
+    "bound": 45,
+    "staging_vloads": 3,
+    "requested_deterministic_time": 1.0,
+    "consumed_deterministic_time": 0.0005808128999999993,
+    "status": "Optimal",
+    "stop": "proved",
+    "issues": {
+      "alu": 24,
+      "valu": 0,
+      "load": 24,
+      "store": 24,
+      "flow": 44
+    },
+    "physical_replays": 4,
+    "observed_layouts": [
+      "frozen7",
+      "local8"
+    ]
+  },
+  {
+    "profile": "retained",
+    "arm": "forced",
+    "cycles": 50,
+    "bound": 50,
+    "staging_vloads": 2,
+    "requested_deterministic_time": 1.0,
+    "consumed_deterministic_time": 0.0005723359000000007,
+    "status": "Optimal",
+    "stop": "proved",
+    "issues": {
+      "alu": 24,
+      "valu": 0,
+      "load": 23,
+      "store": 24,
+      "flow": 49
+    },
+    "physical_replays": 4,
+    "observed_layouts": [
+      "frozen7",
+      "local8"
+    ]
+  },
+  {
+    "profile": "retained",
+    "arm": "open",
+    "cycles": 45,
+    "bound": 44,
+    "staging_vloads": 3,
+    "requested_deterministic_time": 1.0,
+    "consumed_deterministic_time": 1.0044533638088595,
+    "status": "Feasible",
+    "stop": "deterministic budget",
+    "issues": {
+      "alu": 24,
+      "valu": 0,
+      "load": 24,
+      "store": 24,
+      "flow": 44
+    },
+    "physical_replays": 4,
+    "observed_layouts": [
+      "frozen7",
+      "local8"
+    ]
+  }
+]

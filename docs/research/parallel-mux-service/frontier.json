@@ -1,0 +1,787 @@
+{
+  "eligible_lookups": 64,
+  "target": 860,
+  "deterministic_budget": 2,
+  "rows": [
+    {
+      "rounds": [
+        5
+      ],
+      "replacement_lanes_per_group": 0,
+      "status": "OPTIMAL",
+      "minimum_groups": 15,
+      "witness": [
+        [
+          5,
+          0
+        ],
+        [
+          5,
+          1
+        ],
+        [
+          5,
+          10
+        ],
+        [
+          5,
+          11
+        ],
+        [
+          5,
+          13
+        ],
+        [
+          5,
+          14
+        ],
+        [
+          5,
+          16
+        ],
+        [
+          5,
+          17
+        ],
+        [
+          5,
+          19
+        ],
+        [
+          5,
+          20
+        ],
+        [
+          5,
+          22
+        ],
+        [
+          5,
+          23
+        ],
+        [
+          5,
+          24
+        ],
+        [
+          5,
+          26
+        ],
+        [
+          5,
+          31
+        ]
+      ],
+      "witness_remaining_work": 51595,
+      "witness_total_work": 51595,
+      "no_grants_work": 52091,
+      "all_granted_work": 50972,
+      "deterministic": 0.00041454656273811756
+    },
+    {
+      "rounds": [
+        5
+      ],
+      "replacement_lanes_per_group": 8,
+      "status": "OPTIMAL",
+      "minimum_groups": 20,
+      "witness": [
+        [
+          5,
+          0
+        ],
+        [
+          5,
+          1
+        ],
+        [
+          5,
+          10
+        ],
+        [
+          5,
+          14
+        ],
+        [
+          5,
+          15
+        ],
+        [
+          5,
+          16
+        ],
+        [
+          5,
+          17
+        ],
+        [
+          5,
+          18
+        ],
+        [
+          5,
+          19
+        ],
+        [
+          5,
+          20
+        ],
+        [
+          5,
+          21
+        ],
+        [
+          5,
+          22
+        ],
+        [
+          5,
+          23
+        ],
+        [
+          5,
+          24
+        ],
+        [
+          5,
+          25
+        ],
+        [
+          5,
+          26
+        ],
+        [
+          5,
+          27
+        ],
+        [
+          5,
+          29
+        ],
+        [
+          5,
+          30
+        ],
+        [
+          5,
+          31
+        ]
+      ],
+      "witness_remaining_work": 51435,
+      "witness_total_work": 51595,
+      "no_grants_work": 52091,
+      "all_granted_work": 50972,
+      "deterministic": 0.0004089340627381168
+    },
+    {
+      "rounds": [
+        5
+      ],
+      "replacement_lanes_per_group": 16,
+      "status": "OPTIMAL",
+      "minimum_groups": 30,
+      "witness": [
+        [
+          5,
+          0
+        ],
+        [
+          5,
+          1
+        ],
+        [
+          5,
+          2
+        ],
+        [
+          5,
+          3
+        ],
+        [
+          5,
+          4
+        ],
+        [
+          5,
+          5
+        ],
+        [
+          5,
+          6
+        ],
+        [
+          5,
+          7
+        ],
+        [
+          5,
+          8
+        ],
+        [
+          5,
+          9
+        ],
+        [
+          5,
+          10
+        ],
+        [
+          5,
+          11
+        ],
+        [
+          5,
+          12
+        ],
+        [
+          5,
+          13
+        ],
+        [
+          5,
+          14
+        ],
+        [
+          5,
+          15
+        ],
+        [
+          5,
+          16
+        ],
+        [
+          5,
+          17
+        ],
+        [
+          5,
+          18
+        ],
+        [
+          5,
+          19
+        ],
+        [
+          5,
+          20
+        ],
+        [
+          5,
+          21
+        ],
+        [
+          5,
+          22
+        ],
+        [
+          5,
+          23
+        ],
+        [
+          5,
+          24
+        ],
+        [
+          5,
+          25
+        ],
+        [
+          5,
+          26
+        ],
+        [
+          5,
+          27
+        ],
+        [
+          5,
+          28
+        ],
+        [
+          5,
+          29
+        ]
+      ],
+      "witness_remaining_work": 51115,
+      "witness_total_work": 51595,
+      "no_grants_work": 52091,
+      "all_granted_work": 50972,
+      "deterministic": 0.0005192434699561827
+    },
+    {
+      "rounds": [
+        9
+      ],
+      "replacement_lanes_per_group": 0,
+      "status": "OPTIMAL",
+      "minimum_groups": 31,
+      "witness": [
+        [
+          9,
+          0
+        ],
+        [
+          9,
+          1
+        ],
+        [
+          9,
+          2
+        ],
+        [
+          9,
+          3
+        ],
+        [
+          9,
+          4
+        ],
+        [
+          9,
+          5
+        ],
+        [
+          9,
+          6
+        ],
+        [
+          9,
+          7
+        ],
+        [
+          9,
+          8
+        ],
+        [
+          9,
+          9
+        ],
+        [
+          9,
+          10
+        ],
+        [
+          9,
+          11
+        ],
+        [
+          9,
+          12
+        ],
+        [
+          9,
+          13
+        ],
+        [
+          9,
+          14
+        ],
+        [
+          9,
+          15
+        ],
+        [
+          9,
+          16
+        ],
+        [
+          9,
+          17
+        ],
+        [
+          9,
+          18
+        ],
+        [
+          9,
+          19
+        ],
+        [
+          9,
+          20
+        ],
+        [
+          9,
+          21
+        ],
+        [
+          9,
+          22
+        ],
+        [
+          9,
+          23
+        ],
+        [
+          9,
+          24
+        ],
+        [
+          9,
+          25
+        ],
+        [
+          9,
+          26
+        ],
+        [
+          9,
+          27
+        ],
+        [
+          9,
+          28
+        ],
+        [
+          9,
+          29
+        ],
+        [
+          9,
+          30
+        ]
+      ],
+      "witness_remaining_work": 51595,
+      "witness_total_work": 51595,
+      "no_grants_work": 52091,
+      "all_granted_work": 51579,
+      "deterministic": 1e-08
+    },
+    {
+      "rounds": [
+        9
+      ],
+      "replacement_lanes_per_group": 8,
+      "status": "INFEASIBLE",
+      "minimum_groups": null,
+      "witness": null,
+      "witness_remaining_work": null,
+      "witness_total_work": null,
+      "no_grants_work": 52091,
+      "all_granted_work": 51579,
+      "deterministic": 0.0
+    },
+    {
+      "rounds": [
+        9
+      ],
+      "replacement_lanes_per_group": 16,
+      "status": "INFEASIBLE",
+      "minimum_groups": null,
+      "witness": null,
+      "witness_remaining_work": null,
+      "witness_total_work": null,
+      "no_grants_work": 52091,
+      "all_granted_work": 51579,
+      "deterministic": 0.0
+    },
+    {
+      "rounds": [
+        5,
+        9
+      ],
+      "replacement_lanes_per_group": 0,
+      "status": "OPTIMAL",
+      "minimum_groups": 15,
+      "witness": [
+        [
+          5,
+          0
+        ],
+        [
+          5,
+          1
+        ],
+        [
+          5,
+          3
+        ],
+        [
+          5,
+          9
+        ],
+        [
+          5,
+          10
+        ],
+        [
+          5,
+          11
+        ],
+        [
+          5,
+          13
+        ],
+        [
+          5,
+          16
+        ],
+        [
+          5,
+          18
+        ],
+        [
+          5,
+          19
+        ],
+        [
+          5,
+          21
+        ],
+        [
+          5,
+          22
+        ],
+        [
+          5,
+          24
+        ],
+        [
+          5,
+          25
+        ],
+        [
+          5,
+          28
+        ]
+      ],
+      "witness_remaining_work": 51595,
+      "witness_total_work": 51595,
+      "no_grants_work": 52091,
+      "all_granted_work": 50460,
+      "deterministic": 0.0006846229627381151
+    },
+    {
+      "rounds": [
+        5,
+        9
+      ],
+      "replacement_lanes_per_group": 8,
+      "status": "OPTIMAL",
+      "minimum_groups": 20,
+      "witness": [
+        [
+          5,
+          0
+        ],
+        [
+          5,
+          1
+        ],
+        [
+          5,
+          2
+        ],
+        [
+          5,
+          3
+        ],
+        [
+          5,
+          9
+        ],
+        [
+          5,
+          10
+        ],
+        [
+          5,
+          12
+        ],
+        [
+          5,
+          14
+        ],
+        [
+          5,
+          15
+        ],
+        [
+          5,
+          20
+        ],
+        [
+          5,
+          21
+        ],
+        [
+          5,
+          22
+        ],
+        [
+          5,
+          23
+        ],
+        [
+          5,
+          24
+        ],
+        [
+          5,
+          26
+        ],
+        [
+          5,
+          27
+        ],
+        [
+          5,
+          28
+        ],
+        [
+          5,
+          29
+        ],
+        [
+          5,
+          30
+        ],
+        [
+          5,
+          31
+        ]
+      ],
+      "witness_remaining_work": 51435,
+      "witness_total_work": 51595,
+      "no_grants_work": 52091,
+      "all_granted_work": 50460,
+      "deterministic": 0.0006932952627381151
+    },
+    {
+      "rounds": [
+        5,
+        9
+      ],
+      "replacement_lanes_per_group": 16,
+      "status": "OPTIMAL",
+      "minimum_groups": 30,
+      "witness": [
+        [
+          5,
+          0
+        ],
+        [
+          5,
+          1
+        ],
+        [
+          5,
+          2
+        ],
+        [
+          5,
+          3
+        ],
+        [
+          5,
+          4
+        ],
+        [
+          5,
+          5
+        ],
+        [
+          5,
+          6
+        ],
+        [
+          5,
+          7
+        ],
+        [
+          5,
+          8
+        ],
+        [
+          5,
+          9
+        ],
+        [
+          5,
+          10
+        ],
+        [
+          5,
+          11
+        ],
+        [
+          5,
+          12
+        ],
+        [
+          5,
+          13
+        ],
+        [
+          5,
+          14
+        ],
+        [
+          5,
+          15
+        ],
+        [
+          5,
+          16
+        ],
+        [
+          5,
+          17
+        ],
+        [
+          5,
+          18
+        ],
+        [
+          5,
+          19
+        ],
+        [
+          5,
+          20
+        ],
+        [
+          5,
+          21
+        ],
+        [
+          5,
+          22
+        ],
+        [
+          5,
+          23
+        ],
+        [
+          5,
+          24
+        ],
+        [
+          5,
+          25
+        ],
+        [
+          5,
+          26
+        ],
+        [
+          5,
+          27
+        ],
+        [
+          5,
+          28
+        ],
+        [
+          5,
+          29
+        ]
+      ],
+      "witness_remaining_work": 51115,
+      "witness_total_work": 51595,
+      "no_grants_work": 52091,
+      "all_granted_work": 50460,
+      "deterministic": 0.0005243884699561827
+    }
+  ]
+}

@@ -1,0 +1,449 @@
+{
+  "full": {
+    "source_sha256": "31d55cb5e1e93962619d362388b06ce5494fbdfe749898d190a3d3ca7f910b41",
+    "envelope_model_sha256": "d82c4853f9ce621fcc3139e9fdaad61aebae7b663af07055309285f7a803bb7d",
+    "threshold": 883,
+    "arithmetic_rhs": 52877,
+    "additional_guard_count": 325,
+    "flow_rows": 1,
+    "source_solutions_checked": {
+      "original": 883,
+      "open": 883,
+      "placed": 885,
+      "open-floor": 883
+    },
+    "launch_deterministic_units": 0.08217149638228477,
+    "profile": [
+      {
+        "original_fmas": 0,
+        "floor": 882,
+        "deterministic": 0.0024275932000000083
+      }
+    ],
+    "count_supports": [
+      {
+        "objective_weight": 1,
+        "count_weight": 0,
+        "minimum": 882
+      }
+    ],
+    "decision_probes": [],
+    "optimization": [
+      {
+        "arm": "original",
+        "source": {
+          "status": "FEASIBLE",
+          "cycles": 883.0,
+          "bound": 878.0,
+          "deterministic_time": 4.001156788652015,
+          "budget": 4.0,
+          "branches": 8904
+        },
+        "priced": {
+          "status": "FEASIBLE",
+          "cycles": 883.0,
+          "bound": 882.0,
+          "deterministic_time": 4.000812067079793,
+          "budget": 4.0,
+          "branches": 8926
+        },
+        "unchanged_solution_sha256": "f6696a3aa6d4c9a8c61919b3be47b9b0570b20049d9007720bb17662ca1b6f2c"
+      },
+      {
+        "arm": "forced",
+        "source": {
+          "status": "UNKNOWN",
+          "cycles": null,
+          "bound": 878.0,
+          "deterministic_time": 4.000226159772362,
+          "budget": 4.0,
+          "branches": 8955
+        },
+        "priced": {
+          "status": "UNKNOWN",
+          "cycles": null,
+          "bound": 882.0,
+          "deterministic_time": 4.002307977558939,
+          "budget": 4.0,
+          "branches": 8953
+        }
+      },
+      {
+        "arm": "open",
+        "source": {
+          "status": "FEASIBLE",
+          "cycles": 883.0,
+          "bound": 878.0,
+          "deterministic_time": 4.000569331982836,
+          "budget": 4.0,
+          "branches": 8961
+        },
+        "priced": {
+          "status": "FEASIBLE",
+          "cycles": 883.0,
+          "bound": 882.0,
+          "deterministic_time": 4.00123696561339,
+          "budget": 4.0,
+          "branches": 8983
+        },
+        "unchanged_solution_sha256": "46ee97f2fa34f7c0205c7ca725bf6029d363edaca70e6b404bba2443f48802fa"
+      }
+    ]
+  },
+  "protected": {
+    "source_sha256": "375a8b6e6e14f0e826d360d674b79fb39b6b52b0167701930b66f11937a73d7d",
+    "envelope_model_sha256": "25cae32f16116d9d00bae1aa65f1acd7abe574f838cad7200743967f6bcae840",
+    "threshold": 883,
+    "arithmetic_rhs": 52925,
+    "additional_guard_count": 357,
+    "flow_rows": 3,
+    "source_solutions_checked": {
+      "original": 888,
+      "open": 888,
+      "placed": 954,
+      "open-floor": 888
+    },
+    "launch_deterministic_units": 0.09886374709497905,
+    "profile": [
+      {
+        "original_fmas": 0,
+        "floor": 884,
+        "deterministic": 0.005870521176535291
+      },
+      {
+        "original_fmas": 1,
+        "floor": 883,
+        "deterministic": 0.006130867576535039
+      },
+      {
+        "original_fmas": 2,
+        "floor": 883,
+        "deterministic": 0.005139187700000003
+      },
+      {
+        "original_fmas": 3,
+        "floor": 883,
+        "deterministic": 0.005571895899999988
+      },
+      {
+        "original_fmas": 4,
+        "floor": 883,
+        "deterministic": 0.002440713200000005
+      },
+      {
+        "original_fmas": 5,
+        "floor": 883,
+        "deterministic": 0.002506953199999998
+      },
+      {
+        "original_fmas": 6,
+        "floor": 883,
+        "deterministic": 0.002507988199999998
+      },
+      {
+        "original_fmas": 7,
+        "floor": 884,
+        "deterministic": 0.002440713200000005
+      },
+      {
+        "original_fmas": 8,
+        "floor": 884,
+        "deterministic": 0.002440713200000005
+      },
+      {
+        "original_fmas": 9,
+        "floor": 884,
+        "deterministic": 0.002440713200000005
+      },
+      {
+        "original_fmas": 10,
+        "floor": 884,
+        "deterministic": 0.002440713200000005
+      },
+      {
+        "original_fmas": 11,
+        "floor": 884,
+        "deterministic": 0.002440713200000005
+      },
+      {
+        "original_fmas": 12,
+        "floor": 884,
+        "deterministic": 0.002440713200000005
+      },
+      {
+        "original_fmas": 13,
+        "floor": 884,
+        "deterministic": 0.002506953199999998
+      },
+      {
+        "original_fmas": 14,
+        "floor": 884,
+        "deterministic": 0.002507988199999998
+      },
+      {
+        "original_fmas": 15,
+        "floor": 885,
+        "deterministic": 0.002440713200000005
+      },
+      {
+        "original_fmas": 16,
+        "floor": 885,
+        "deterministic": 0.002440713200000005
+      },
+      {
+        "original_fmas": 17,
+        "floor": 885,
+        "deterministic": 0.002440713200000005
+      },
+      {
+        "original_fmas": 18,
+        "floor": 885,
+        "deterministic": 0.002440713200000005
+      },
+      {
+        "original_fmas": 19,
+        "floor": 885,
+        "deterministic": 0.002440713200000005
+      },
+      {
+        "original_fmas": 20,
+        "floor": 885,
+        "deterministic": 0.002506953199999998
+      },
+      {
+        "original_fmas": 21,
+        "floor": 885,
+        "deterministic": 0.002507988199999998
+      },
+      {
+        "original_fmas": 22,
+        "floor": 886,
+        "deterministic": 0.002440713200000005
+      },
+      {
+        "original_fmas": 23,
+        "floor": 886,
+        "deterministic": 0.002440713200000005
+      },
+      {
+        "original_fmas": 24,
+        "floor": 886,
+        "deterministic": 0.002440713200000005
+      },
+      {
+        "original_fmas": 25,
+        "floor": 886,
+        "deterministic": 0.002440713200000005
+      },
+      {
+        "original_fmas": 26,
+        "floor": 886,
+        "deterministic": 0.002440713200000005
+      },
+      {
+        "original_fmas": 27,
+        "floor": 886,
+        "deterministic": 0.002440713200000005
+      },
+      {
+        "original_fmas": 28,
+        "floor": 886,
+        "deterministic": 0.002506953199999998
+      },
+      {
+        "original_fmas": 29,
+        "floor": 886,
+        "deterministic": 0.002507988199999998
+      },
+      {
+        "original_fmas": 30,
+        "floor": 887,
+        "deterministic": 0.002440713200000005
+      },
+      {
+        "original_fmas": 31,
+        "floor": 887,
+        "deterministic": 0.002440713200000005
+      },
+      {
+        "original_fmas": 32,
+        "floor": 887,
+        "deterministic": 0.0024429532000000047
+      }
+    ],
+    "count_supports": [
+      {
+        "objective_weight": 1,
+        "count_weight": 1,
+        "minimum": 884
+      },
+      {
+        "objective_weight": 1,
+        "count_weight": 0,
+        "minimum": 883
+      },
+      {
+        "objective_weight": 8,
+        "count_weight": -1,
+        "minimum": 7058
+      },
+      {
+        "objective_weight": 15,
+        "count_weight": -2,
+        "minimum": 13232
+      },
+      {
+        "objective_weight": 3,
+        "count_weight": -1,
+        "minimum": 2629
+      }
+    ],
+    "decision_probes": [
+      {
+        "arm": "source",
+        "minimum_count": 0,
+        "maximum_count": 0,
+        "budget": 2.0,
+        "status": "UNKNOWN",
+        "deterministic_time": 2.021825042427674,
+        "branches": 8304,
+        "conflicts": 3
+      },
+      {
+        "arm": "priced",
+        "minimum_count": 0,
+        "maximum_count": 0,
+        "budget": 2.0,
+        "status": "UNKNOWN",
+        "deterministic_time": 2.0272403434302744,
+        "branches": 8304,
+        "conflicts": 3
+      },
+      {
+        "arm": "envelope",
+        "minimum_count": 0,
+        "maximum_count": 0,
+        "budget": 2.0,
+        "status": "INFEASIBLE",
+        "deterministic_time": 1.3000000000000003e-07,
+        "branches": 0,
+        "conflicts": 0
+      },
+      {
+        "arm": "source",
+        "minimum_count": 7,
+        "maximum_count": 32,
+        "budget": 2.0,
+        "status": "UNKNOWN",
+        "deterministic_time": 2.103557302359077,
+        "branches": 8940,
+        "conflicts": 1
+      },
+      {
+        "arm": "priced",
+        "minimum_count": 7,
+        "maximum_count": 32,
+        "budget": 2.0,
+        "status": "INFEASIBLE",
+        "deterministic_time": 1.021209318285649,
+        "branches": 0,
+        "conflicts": 0
+      },
+      {
+        "arm": "envelope",
+        "minimum_count": 7,
+        "maximum_count": 32,
+        "budget": 2.0,
+        "status": "INFEASIBLE",
+        "deterministic_time": 2.6000000000000005e-07,
+        "branches": 0,
+        "conflicts": 0
+      }
+    ],
+    "optimization": [
+      {
+        "arm": "original",
+        "source": {
+          "status": "FEASIBLE",
+          "cycles": 888.0,
+          "bound": 879.0,
+          "deterministic_time": 4.001217147307424,
+          "budget": 4.0,
+          "branches": 8884
+        },
+        "priced": {
+          "status": "FEASIBLE",
+          "cycles": 888.0,
+          "bound": 887.0,
+          "deterministic_time": 4.001107128524634,
+          "budget": 4.0,
+          "branches": 8884
+        },
+        "unchanged_solution_sha256": "047cd11b7c6a10addff243d8816adb0d562d9fcaf77739e72358c9607f6e8614",
+        "envelope": {
+          "status": "FEASIBLE",
+          "cycles": 888.0,
+          "bound": 887.0,
+          "deterministic_time": 4.001107128524634,
+          "budget": 4.0,
+          "branches": 8884
+        }
+      },
+      {
+        "arm": "forced",
+        "source": {
+          "status": "UNKNOWN",
+          "cycles": null,
+          "bound": 879.0,
+          "deterministic_time": 4.001225090323634,
+          "budget": 4.0,
+          "branches": 8845
+        },
+        "priced": {
+          "status": "UNKNOWN",
+          "cycles": null,
+          "bound": 883.0,
+          "deterministic_time": 4.001340761604892,
+          "budget": 4.0,
+          "branches": 8884
+        },
+        "envelope": {
+          "status": "UNKNOWN",
+          "cycles": null,
+          "bound": 884.0,
+          "deterministic_time": 4.001121700583178,
+          "budget": 4.0,
+          "branches": 8870
+        }
+      },
+      {
+        "arm": "open",
+        "source": {
+          "status": "FEASIBLE",
+          "cycles": 888.0,
+          "bound": 879.0,
+          "deterministic_time": 4.001341526489472,
+          "budget": 4.0,
+          "branches": 9516
+        },
+        "priced": {
+          "status": "FEASIBLE",
+          "cycles": 888.0,
+          "bound": 883.0,
+          "deterministic_time": 4.00113205984205,
+          "budget": 4.0,
+          "branches": 9534
+        },
+        "unchanged_solution_sha256": "dcd1c3aa7db2fc9b17ef72c84e02f0b5daf87db579eddc08614e514649fb9887",
+        "envelope": {
+          "status": "FEASIBLE",
+          "cycles": 888.0,
+          "bound": 883.0,
+          "deterministic_time": 4.00117439982655,
+          "budget": 4.0,
+          "branches": 9525
+        }
+      }
+    ]
+  }
+}
