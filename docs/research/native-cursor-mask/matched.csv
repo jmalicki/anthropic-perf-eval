@@ -1,0 +1,16 @@
+fixture,decision,selected,status,cycles,bound_cycles,deterministic_time,peak_live_words
+signed,original,original,Optimal,11,11,0.003771880,59
+signed,forced-mask,mask,Optimal,11,11,0.006291137,61
+signed,open,original,Optimal,11,11,0.011627850,59
+hot,original,original,Optimal,10,10,0.004132997,53
+hot,forced-mask,mask,Optimal,10,10,0.002689878,52
+hot,open,original,Optimal,10,10,0.020217497,53
+cold,original,original,Optimal,9,9,0.038560418,42
+cold,forced-mask,mask,Optimal,9,9,0.037736179,35
+cold,open,original,Optimal,9,9,0.011835394,35
+observed,original,original,Optimal,11,11,0.006629609,60
+observed,forced-mask,mask,Optimal,12,12,0.014519264,67
+observed,open,original,Optimal,11,11,0.011425361,61
+multiply,original,original,Optimal,12,12,0.002060513,59
+multiply,forced-mask,mask,Optimal,11,11,0.001850681,59
+multiply,open,mask,Optimal,11,11,0.004634622,59

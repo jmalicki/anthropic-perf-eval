@@ -1,7 +1,7 @@
 """Does the CP-SAT ALAP cap built from one schedule (the hint) exclude another (the target)?
 
-The whole-program CP-SAT model caps every op's latest cycle at its hint cycle + K
-(`--cpsat-greedy-alap-slack`, default 15). That cap is a heuristic restriction, not a
+The whole-program CP-SAT model can opt into capping each op's latest cycle at its hint cycle + K
+(`--cpsat-greedy-alap-slack`; this checker uses the historical value 15). That cap is a heuristic restriction, not a
 dominance argument. This script answers, from two scheduler output JSONs on the SAME op graph,
 whether a target schedule lies inside the cap built from the hint: an op whose target cycle is
 later than its hint cycle + K excludes the target from the capped model.

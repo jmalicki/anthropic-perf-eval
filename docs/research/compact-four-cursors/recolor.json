@@ -1,0 +1,117 @@
+{
+  "source_sha256": "10ae3002a4e65513c784e9545166714fe240cb299267f552eea9adf3d6216355",
+  "gap": 4,
+  "scratch_words": 1536,
+  "logical_reads": 147721,
+  "critical_path_after_placement": 960,
+  "candidates": [
+    {
+      "cycles": 1047,
+      "policy": "backward-1",
+      "pooled": false,
+      "shifts": 0,
+      "issued": {
+        "load": 1726,
+        "valu": 5583,
+        "flow": 858,
+        "alu": 8289,
+        "store": 399
+      },
+      "tape_digest": "c736fa57122e5dcb88bbf7a65f58d027db2f2e45c0210cc2b3251629f1304592",
+      "replay": [
+        [
+          8,
+          123,
+          1047
+        ],
+        [
+          8,
+          9241,
+          1047
+        ],
+        [
+          7,
+          123,
+          1047
+        ],
+        [
+          7,
+          9241,
+          1047
+        ]
+      ]
+    },
+    {
+      "cycles": 1045,
+      "policy": "forward-1",
+      "pooled": true,
+      "shifts": 120,
+      "issued": {
+        "load": 1726,
+        "flow": 858,
+        "valu": 5463,
+        "alu": 9249,
+        "store": 399
+      },
+      "tape_digest": "abe250b05393b133aeb2446362b55dcad3c92c2558c1d08d2fa85422facb1a61",
+      "replay": [
+        [
+          8,
+          123,
+          1045
+        ],
+        [
+          8,
+          9241,
+          1045
+        ],
+        [
+          7,
+          123,
+          1045
+        ],
+        [
+          7,
+          9241,
+          1045
+        ]
+      ]
+    },
+    {
+      "cycles": 1044,
+      "policy": "backward-3",
+      "pooled": true,
+      "shifts": 126,
+      "issued": {
+        "load": 1726,
+        "flow": 858,
+        "valu": 5457,
+        "alu": 9297,
+        "store": 399
+      },
+      "tape_digest": "2e671d188c72806c7426d52bc918bd32f97e7451d33638406e5b15db7182a6e2",
+      "replay": [
+        [
+          8,
+          123,
+          1044
+        ],
+        [
+          8,
+          9241,
+          1044
+        ],
+        [
+          7,
+          123,
+          1044
+        ],
+        [
+          7,
+          9241,
+          1044
+        ]
+      ]
+    }
+  ]
+}
