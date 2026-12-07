@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -38,7 +39,26 @@ def run(output, offset, *, reduced, full, late_stage=False, greedy=False):
     arm = f"{'late' if late_stage else 'early'}-tree-{offset}" if full else f"tree-{offset}"
     schedule = output / f"{arm}.json"
     kwargs = args_to_build_kwargs(output_json=str(schedule), **options)
-    instructions, stats = build_tick_tock_kernel_ssa(**(kwargs | {"verbose": False}))
+    try:
+        instructions, stats = build_tick_tock_kernel_ssa(**(kwargs | {"verbose": False}))
+    except RuntimeError as exc:
+        match = re.fullmatch(
+            r"SSA CP-SAT build failed: CP-SAT scheduling failed "
+            r"\(Unknown, deterministic budget, ([0-9.eE+-]+) deterministic time consumed\)",
+            str(exc),
+        )
+        if greedy or match is None:
+            raise
+        return {
+            "arm": arm,
+            "tree_offset": offset,
+            "budget": budget,
+            "cycles": None,
+            "lb_cycles": None,
+            "cpsat_status": "Unknown",
+            "cpsat_stop": "deterministic budget",
+            "cpsat_deterministic_time": float(match[1]),
+        }
     if stats.get("budget_exceeded"):
         raise RuntimeError(f"compiler scratch budget exceeded at Tree+{offset}")
     report = check(instructions, json.loads(schedule.read_bytes()))
@@ -128,7 +148,11 @@ def main():
         run(args.output, offset, reduced=args.reduced, full=args.full, late_stage=late, greedy=args.greedy)
         for offset, late in arms
     ]
-    completed = [row for row in costs if args.greedy or row["cpsat_stop"] in ("deterministic budget", "proved")]
+    completed = [
+        row
+        for row in costs
+        if row["cycles"] is not None and (args.greedy or row["cpsat_stop"] in ("deterministic budget", "proved"))
+    ]
     selected = min(completed, key=lambda row: row["cycles"]) if len(completed) == len(costs) else None
     times = [row["cpsat_deterministic_time"] for row in costs]
     print(
