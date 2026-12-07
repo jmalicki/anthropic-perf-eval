@@ -10,9 +10,9 @@ The alternate saves two FLOW issues and adds one VALU FMA per selected group. Bo
 
 ## Reconciled compiler controls
 
-The source at `57d67ec3b2c50022cd4cfebd12674cb9d2947c04` preserves the current compiler's independent [parallel-mux alternative](ordinary-parallel-mux/README.md). That alternative applies the FMA to the outer predicate and keeps an original inner mux as its base. Factoring the inner predicate has a different set of live values and dependencies even when both forms have the same number of issues. Both predicates must be Boolean for the inner-bit form.
+The source at `73ec8999221fb6d1c81510a7a28097fa6a258180` preserves the current compiler's independent [parallel-mux alternative](ordinary-parallel-mux/README.md). That alternative applies the FMA to the outer predicate and keeps an original inner mux as its base. Factoring the inner predicate has a different set of live values and dependencies even when both forms have the same number of issues. Both predicates must be Boolean for the inner-bit form.
 
-Discovery certifies the constant encodings and keeps every effect or independent ordering dependency on a path to the original result. It declines untyped scratch operands, invalid constant encodings and order changes on dropped paths. The full model also checks compatibility with shared subtraction groups. The opt-in does not change default scheduling or the ordinary `boolean_select_fma` setting.
+Discovery certifies the constant encodings and keeps every effect or independent ordering dependency on a path to the original result. It declines untyped scratch operands, unauthenticated scalar or vector constant encodings and order changes on dropped paths. When both switches are enabled, the single-select fallback also requires the authenticated proof. The full model also checks compatibility with shared subtraction groups. The opt-in does not change default scheduling or the ordinary `boolean_select_fma` setting.
 
 | Ordinary reserve build | Offers | Selected | Incumbent | Bound | Consumed deterministic units |
 | --- | ---: | ---: | ---: | ---: | ---: |
