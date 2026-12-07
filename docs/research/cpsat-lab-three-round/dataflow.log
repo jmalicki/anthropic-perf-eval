@@ -1,0 +1,2 @@
+dataflow replay: 405 kernel ops over 56 bundles against 1841 SSA values
+  PROVED - final stored words match the SSA program for all inputs

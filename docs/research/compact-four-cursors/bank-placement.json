@@ -1,0 +1,794 @@
+{
+  "one": {
+    "cycles": 1144,
+    "issued": {
+      "load": 1722,
+      "flow": 848,
+      "valu": 5598,
+      "alu": 7994,
+      "store": 399
+    },
+    "arithmetic": 52778,
+    "loads": {
+      "6": 8,
+      "7": 264,
+      "8": 0,
+      "9": 256
+    },
+    "samples": [
+      [
+        8,
+        123,
+        1144,
+        384
+      ],
+      [
+        8,
+        9241,
+        1144,
+        384
+      ],
+      [
+        7,
+        123,
+        1144,
+        384
+      ],
+      [
+        7,
+        9241,
+        1144,
+        384
+      ]
+    ],
+    "peak": 1185,
+    "kernel_file_sha256": "faecd0a34e72d916b11c2117a0a88629d6cff691a3a6f6988698433c0c542c61",
+    "funding": {
+      "lanes": 52778,
+      "copies": {}
+    },
+    "fixed_scratch_relaxation": {
+      "solver": {
+        "status": "FEASIBLE",
+        "objective": 1144.0,
+        "bound": 1077.0,
+        "deterministic_time": 20.17748064892481,
+        "hit_wall_clock": false,
+        "stop": "dtime",
+        "horizon": 1144,
+        "encoding": "fixed",
+        "model_variables": 16562,
+        "model_constraints": 114681,
+        "branches": 81203,
+        "critical_path": 1072
+      },
+      "sha256": "faecd0a34e72d916b11c2117a0a88629d6cff691a3a6f6988698433c0c542c61",
+      "memory": false,
+      "critical_path": 1072,
+      "edges": 98104,
+      "window": {
+        "bound": 1077,
+        "target": 1076,
+        "engine": "flow",
+        "first_tick": 1065,
+        "last_tick": 1065,
+        "capacity": 1,
+        "available_slots": 1,
+        "required_issues": 2,
+        "examples": [
+          [
+            1132,
+            [
+              "vselect",
+              17,
+              9,
+              57,
+              58
+            ]
+          ],
+          [
+            1133,
+            [
+              "vselect",
+              9,
+              9,
+              185,
+              186
+            ]
+          ]
+        ],
+        "opcode_counts": {
+          "vselect": 2
+        },
+        "propagation": [
+          {
+            "windows": 2449,
+            "cuts": 126869
+          }
+        ]
+      }
+    }
+  },
+  "two": {
+    "cycles": 1066,
+    "issued": {
+      "load": 1722,
+      "flow": 850,
+      "valu": 5550,
+      "alu": 8403,
+      "store": 399
+    },
+    "arithmetic": 52803,
+    "loads": {
+      "6": 8,
+      "7": 264,
+      "8": 0,
+      "9": 256
+    },
+    "samples": [
+      [
+        8,
+        123,
+        1066,
+        384
+      ],
+      [
+        8,
+        9241,
+        1066,
+        384
+      ],
+      [
+        7,
+        123,
+        1066,
+        384
+      ],
+      [
+        7,
+        9241,
+        1066,
+        384
+      ]
+    ],
+    "peak": 1164,
+    "kernel_file_sha256": "192a2c0de95c6d37671d87f6391cb623aa000c9209fc8975dc88d3eb38934318",
+    "funding": {
+      "lanes": 52803,
+      "copies": {}
+    }
+  },
+  "four": {
+    "cycles": 1066,
+    "issued": {
+      "load": 1722,
+      "flow": 854,
+      "valu": 5555,
+      "alu": 8413,
+      "store": 399
+    },
+    "arithmetic": 52853,
+    "loads": {
+      "6": 8,
+      "7": 264,
+      "8": 0,
+      "9": 256
+    },
+    "samples": [
+      [
+        8,
+        123,
+        1066,
+        384
+      ],
+      [
+        8,
+        9241,
+        1066,
+        384
+      ],
+      [
+        7,
+        123,
+        1066,
+        384
+      ],
+      [
+        7,
+        9241,
+        1066,
+        384
+      ]
+    ],
+    "peak": 1209,
+    "kernel_file_sha256": "4d52a688f26f973cf5e288954f87a5f09b40f3c291a23723245f8e289744efd0",
+    "funding": {
+      "lanes": 52853,
+      "copies": {}
+    }
+  },
+  "five_round_robin": {
+    "cycles": 1057,
+    "issued": {
+      "load": 1724,
+      "flow": 854,
+      "valu": 5564,
+      "alu": 8366,
+      "store": 399
+    },
+    "arithmetic": 52878,
+    "loads": {
+      "6": 8,
+      "7": 264,
+      "8": 0,
+      "9": 256
+    },
+    "samples": [
+      [
+        8,
+        123,
+        1057,
+        384
+      ],
+      [
+        8,
+        9241,
+        1057,
+        384
+      ],
+      [
+        7,
+        123,
+        1057,
+        384
+      ],
+      [
+        7,
+        9241,
+        1057,
+        384
+      ]
+    ],
+    "peak": 1228,
+    "kernel_file_sha256": "a75668c352c3437c7e499856b77a191e3b292488b4ccaf301b04812d0635e49b",
+    "funding": {
+      "lanes": 52878,
+      "copies": {}
+    }
+  },
+  "five_colored": {
+    "cycles": 1049,
+    "issued": {
+      "load": 1724,
+      "flow": 854,
+      "valu": 5560,
+      "alu": 8398,
+      "store": 399
+    },
+    "arithmetic": 52878,
+    "loads": {
+      "6": 8,
+      "7": 264,
+      "8": 0,
+      "9": 256
+    },
+    "samples": [
+      [
+        8,
+        123,
+        1049,
+        384
+      ],
+      [
+        8,
+        9241,
+        1049,
+        384
+      ],
+      [
+        7,
+        123,
+        1049,
+        384
+      ],
+      [
+        7,
+        9241,
+        1049,
+        384
+      ]
+    ],
+    "peak": 1228,
+    "kernel_file_sha256": "1886663192eebad79533d4a3c40add42c70fc4d457786c442466fbe28adfa9bc",
+    "funding": {
+      "lanes": 52878,
+      "copies": {}
+    },
+    "fixed_scratch_relaxation": {
+      "solver": {
+        "status": "FEASIBLE",
+        "objective": 1049.0,
+        "bound": 1047.0,
+        "deterministic_time": 18.042804649208787,
+        "hit_wall_clock": false,
+        "stop": "dtime",
+        "horizon": 1049,
+        "encoding": "fixed",
+        "model_variables": 16936,
+        "model_constraints": 118492,
+        "branches": 23614,
+        "critical_path": 1043
+      },
+      "sha256": "1886663192eebad79533d4a3c40add42c70fc4d457786c442466fbe28adfa9bc",
+      "memory": false,
+      "critical_path": 1043,
+      "edges": 101521,
+      "window": {
+        "bound": 1047,
+        "target": 1046,
+        "engine": "flow",
+        "first_tick": 1035,
+        "last_tick": 1035,
+        "capacity": 1,
+        "available_slots": 1,
+        "required_issues": 2,
+        "examples": [
+          [
+            1037,
+            [
+              "vselect",
+              233,
+              9,
+              57,
+              58
+            ]
+          ],
+          [
+            1038,
+            [
+              "vselect",
+              9,
+              9,
+              169,
+              170
+            ]
+          ]
+        ],
+        "opcode_counts": {
+          "vselect": 2
+        },
+        "propagation": [
+          {
+            "windows": 1,
+            "cuts": 1
+          }
+        ]
+      }
+    }
+  },
+  "eight": {
+    "cycles": 1051,
+    "issued": {
+      "load": 1726,
+      "flow": 858,
+      "valu": 5583,
+      "alu": 8289,
+      "store": 399
+    },
+    "arithmetic": 52953,
+    "loads": {
+      "6": 8,
+      "7": 264,
+      "8": 0,
+      "9": 256
+    },
+    "samples": [
+      [
+        8,
+        123,
+        1051,
+        384
+      ],
+      [
+        8,
+        9241,
+        1051,
+        384
+      ],
+      [
+        7,
+        123,
+        1051,
+        384
+      ],
+      [
+        7,
+        9241,
+        1051,
+        384
+      ]
+    ],
+    "peak": 1310,
+    "kernel_file_sha256": "10ae3002a4e65513c784e9545166714fe240cb299267f552eea9adf3d6216355",
+    "funding": {
+      "lanes": 52953,
+      "copies": {}
+    }
+  },
+  "eight_register_groups": {
+    "cycles": 892,
+    "issued": {
+      "load": 1702,
+      "flow": 859,
+      "valu": 5323,
+      "alu": 10441,
+      "store": 111
+    },
+    "arithmetic": 53025,
+    "loads": {
+      "6": 0,
+      "7": 256,
+      "8": 0,
+      "9": 256
+    },
+    "samples": [
+      [
+        8,
+        123,
+        892,
+        384
+      ],
+      [
+        8,
+        9241,
+        892,
+        384
+      ],
+      [
+        7,
+        123,
+        892,
+        384
+      ],
+      [
+        7,
+        9241,
+        892,
+        384
+      ]
+    ],
+    "peak": 1309,
+    "kernel_file_sha256": "61c8eef930dbec44415a8372e9c0a7a66f6c5a0d6980dfa8397cf9d4b84dea03",
+    "funding": {
+      "lanes": 53025,
+      "copies": {
+        "5": {
+          "0": 8,
+          "1": 8,
+          "2": 64,
+          "3": 64,
+          "4": 64,
+          "5": 64
+        }
+      }
+    }
+  },
+  "all_register_groups": {
+    "cycles": 917,
+    "issued": {
+      "load": 1699,
+      "flow": 907,
+      "valu": 5429,
+      "alu": 9948,
+      "store": 111
+    },
+    "arithmetic": 53380,
+    "loads": {
+      "6": 0,
+      "7": 256,
+      "8": 0,
+      "9": 256
+    },
+    "samples": [
+      [
+        8,
+        123,
+        917,
+        384
+      ],
+      [
+        8,
+        9241,
+        917,
+        384
+      ],
+      [
+        7,
+        123,
+        917,
+        384
+      ],
+      [
+        7,
+        9241,
+        917,
+        384
+      ]
+    ],
+    "peak": 1259,
+    "kernel_file_sha256": "7c6a0fca948e7ad45a6b2ecd704cc5e2ba5d8028bca16d92b5a28e0db6d66083",
+    "funding": {
+      "lanes": 53380,
+      "copies": {
+        "5": {
+          "0": 8,
+          "1": 8,
+          "2": 256,
+          "3": 256,
+          "4": 256,
+          "5": 256
+        }
+      }
+    }
+  },
+  "placement": {
+    "banks": [
+      [
+        24
+      ],
+      [
+        25
+      ],
+      [
+        26
+      ],
+      [
+        27,
+        29,
+        31
+      ],
+      [
+        28,
+        30
+      ]
+    ],
+    "bound": 5,
+    "status": "OPTIMAL",
+    "deterministic_time": 0.0001097635999999998,
+    "edges": [
+      [
+        24,
+        25
+      ],
+      [
+        24,
+        26
+      ],
+      [
+        24,
+        27
+      ],
+      [
+        24,
+        28
+      ],
+      [
+        24,
+        29
+      ],
+      [
+        24,
+        30
+      ],
+      [
+        24,
+        31
+      ],
+      [
+        25,
+        26
+      ],
+      [
+        25,
+        27
+      ],
+      [
+        25,
+        28
+      ],
+      [
+        25,
+        29
+      ],
+      [
+        25,
+        30
+      ],
+      [
+        25,
+        31
+      ],
+      [
+        26,
+        27
+      ],
+      [
+        26,
+        28
+      ],
+      [
+        26,
+        29
+      ],
+      [
+        26,
+        30
+      ],
+      [
+        26,
+        31
+      ],
+      [
+        27,
+        28
+      ],
+      [
+        28,
+        29
+      ],
+      [
+        29,
+        30
+      ],
+      [
+        30,
+        31
+      ]
+    ],
+    "epochs": {
+      "24": [
+        {
+          "first_op": 6060,
+          "last_op": 6072,
+          "first_write": 739,
+          "reload": 752
+        },
+        {
+          "first_op": 7132,
+          "last_op": 7156,
+          "first_write": 753,
+          "reload": 814
+        }
+      ],
+      "25": [
+        {
+          "first_op": 6092,
+          "last_op": 6104,
+          "first_write": 754,
+          "reload": 761
+        },
+        {
+          "first_op": 7177,
+          "last_op": 7201,
+          "first_write": 762,
+          "reload": 829
+        }
+      ],
+      "26": [
+        {
+          "first_op": 6124,
+          "last_op": 6136,
+          "first_write": 762,
+          "reload": 769
+        },
+        {
+          "first_op": 7222,
+          "last_op": 7246,
+          "first_write": 770,
+          "reload": 846
+        }
+      ],
+      "27": [
+        {
+          "first_op": 6156,
+          "last_op": 6168,
+          "first_write": 771,
+          "reload": 778
+        },
+        {
+          "first_op": 7267,
+          "last_op": 7291,
+          "first_write": 832,
+          "reload": 856
+        }
+      ],
+      "28": [
+        {
+          "first_op": 6188,
+          "last_op": 6200,
+          "first_write": 786,
+          "reload": 793
+        },
+        {
+          "first_op": 7312,
+          "last_op": 7336,
+          "first_write": 849,
+          "reload": 873
+        }
+      ],
+      "29": [
+        {
+          "first_op": 6220,
+          "last_op": 6232,
+          "first_write": 795,
+          "reload": 802
+        },
+        {
+          "first_op": 7357,
+          "last_op": 7381,
+          "first_write": 859,
+          "reload": 883
+        }
+      ],
+      "30": [
+        {
+          "first_op": 6252,
+          "last_op": 6264,
+          "first_write": 802,
+          "reload": 809
+        },
+        {
+          "first_op": 7402,
+          "last_op": 7426,
+          "first_write": 876,
+          "reload": 902
+        }
+      ],
+      "31": [
+        {
+          "first_op": 6284,
+          "last_op": 6296,
+          "first_write": 818,
+          "reload": 825
+        },
+        {
+          "first_op": 7447,
+          "last_op": 7471,
+          "first_write": 885,
+          "reload": 910
+        }
+      ]
+    }
+  },
+  "all_32_four_banks": {
+    "source_sha256": "c298a34dafab7314c7500163bccc8dfef730d822bea99b3990c3c1e9c23ab5c7",
+    "vector_opcodes": {
+      "&": 448,
+      "*": 1,
+      "+": 3,
+      "-": 3,
+      "<<": 1,
+      "==": 1,
+      ">>": 1024,
+      "^": 2368,
+      "multiply_add": 2275,
+      "vbroadcast": 34
+    },
+    "scalar_opcodes": {
+      "*": 2,
+      "+": 350,
+      "-": 9,
+      "^": 2815
+    },
+    "retained_lanes": 51807,
+    "lanes_per_cycle": 60,
+    "minimum_cycles": 864,
+    "excess_at_860": 207,
+    "gather_fmas_by_round": {
+      "3": 32,
+      "5": 64,
+      "9": 64,
+      "14": 32
+    }
+  }
+}

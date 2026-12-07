@@ -1,0 +1,143 @@
+{
+  "geometry": {
+    "height": 10,
+    "batch": 256,
+    "rounds": 16,
+    "shallow_depth": 3,
+    "deep_depth": 7,
+    "deep_stride": 4
+  },
+  "maximum_modulus": 8,
+  "solutions_by_pitch": {
+    "60": 6
+  },
+  "solutions_by_modulus": {
+    "3": 3,
+    "6": 3
+  },
+  "comparison": {
+    "pitch": 64,
+    "solutions": 0,
+    "constant_root_solutions": 0
+  },
+  "solutions": [
+    {
+      "deep": {
+        "modulus": 3,
+        "start": 2050,
+        "root_zero": 0,
+        "root_nonzero": 5
+      },
+      "pitch": 60,
+      "step": 12,
+      "center": 2086
+    },
+    {
+      "deep": {
+        "modulus": 3,
+        "start": 2050,
+        "root_zero": 0,
+        "root_nonzero": 5
+      },
+      "pitch": 60,
+      "step": 12,
+      "center": 2098
+    },
+    {
+      "deep": {
+        "modulus": 3,
+        "start": 2050,
+        "root_zero": 0,
+        "root_nonzero": 5
+      },
+      "pitch": 60,
+      "step": 12,
+      "center": 2110
+    },
+    {
+      "deep": {
+        "modulus": 6,
+        "start": 2050,
+        "root_zero": 0,
+        "root_nonzero": 5
+      },
+      "pitch": 60,
+      "step": 12,
+      "center": 2086
+    },
+    {
+      "deep": {
+        "modulus": 6,
+        "start": 2050,
+        "root_zero": 0,
+        "root_nonzero": 5
+      },
+      "pitch": 60,
+      "step": 12,
+      "center": 2098
+    },
+    {
+      "deep": {
+        "modulus": 6,
+        "start": 2050,
+        "root_zero": 0,
+        "root_nonzero": 5
+      },
+      "pitch": 60,
+      "step": 12,
+      "center": 2110
+    }
+  ],
+  "witness": {
+    "deep": {
+      "modulus": 3,
+      "start": 2050,
+      "root_zero": 0,
+      "root_nonzero": 5
+    },
+    "pitch": 60,
+    "step": 12,
+    "center": 2086
+  },
+  "checked": {
+    "common_span": [
+      2055,
+      2566
+    ],
+    "payload_words": 504,
+    "minimum_load_start": 2050,
+    "maximum_load_stop": 2566,
+    "absolute_pointer_setup": {
+      "base": 2050,
+      "stride": 4,
+      "modulus": 3,
+      "scalar_literals": 3,
+      "vector_broadcasts": 3,
+      "per_vector_pointer_fma": 1,
+      "per_vector_remainder": 1,
+      "base_minus_index_pointer": [
+        -4,
+        -5
+      ],
+      "root_port_changes_with_one_word_shift": 85
+    },
+    "replays": [
+      {
+        "header_words": 7,
+        "size": 2566,
+        "stores": 504,
+        "vloads": 168,
+        "root_remainders": 128,
+        "pointer_fma_vectors": 16
+      },
+      {
+        "header_words": 8,
+        "size": 5174,
+        "stores": 504,
+        "vloads": 168,
+        "root_remainders": 128,
+        "pointer_fma_vectors": 16
+      }
+    ]
+  }
+}

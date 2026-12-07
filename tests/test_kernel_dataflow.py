@@ -214,9 +214,37 @@ def test_fma_select_lowering_normalises_to_select():
     assert terms.fma(c, terms.binop("-", t, f), f) == terms.select(c, t, f)
     assert terms.fma(terms.binop("-", t, f), c, f) == terms.select(c, t, f)
     assert not terms.unproven_bool_conds
-    # A non-boolean multiplicand is still normalised, but recorded for the report.
-    terms.fma(t, terms.binop("-", t, f), f)
-    assert terms.unproven_bool_conds
+    # Ordinary arithmetic must keep its meaning when a multiplier is arbitrary.
+    product = terms.fma(t, terms.binop("-", t, f), f)
+    assert terms.defs[product][0] == "fma"
+    assert product != terms.select(t, t, f)
+    parity = terms.binop("%", t, terms.const(2))
+    assert terms.fma(parity, terms.binop("-", t, f), f) == terms.select(parity, t, f)
+
+
+def test_live_in_select_rejects_nonboolean_fma_on_the_machine():
+    from typing import cast
+
+    from upstream.tests.frozen_problem import DebugInfo, Instruction, Machine
+
+    inputs = [{"VReg": {"id": i}} for i in (1, 2, 3)]
+    sched = {
+        "subprogram": {
+            "live_ins": {f"v{i}_v": {"addr": 8 * i, "ready": 0} for i in (1, 2, 3)},
+            "live_outs": {"v4_v": 32},
+        },
+        "vector_group_lanes": {},
+        "ssa_ops": [{"id": 4, "opcode": "vselect", "srcs": inputs, "dest": "v4_v", "cycle": 1}],
+    }
+    arithmetic = [{"valu": [["-", 40, 16, 24]]}, {"valu": [["multiply_add", 32, 8, 40, 24]]}]
+    select = [{"flow": [["vselect", 32, 8, 16, 24]]}]
+    assert any(f.kind == "wrong-live-out" for f in check(arithmetic, sched).findings)
+    assert check(select, sched).ok
+    for program, expected in ((arithmetic, 11), (select, 7)):
+        machine = Machine([0], cast(list[Instruction], program), DebugInfo({}), n_cores=1)
+        machine.cores[0].scratch[8:32] = [2] * 8 + [7] * 8 + [3] * 8
+        machine.run()
+        assert machine.cores[0].scratch[32:40] == [expected] * 8
 
 
 def test_constants_fold_with_machine_semantics():
@@ -260,3 +288,38 @@ def test_equality_of_a_term_with_itself_is_one():
     y = t._intern(("in", "other"))
     assert t.binop("==", x, x) == t.const(1)
     assert t.binop("==", x, y) != t.const(1)
+
+
+def test_store_padding_cannot_hide_an_ssa_producer():
+    def reg(i, width="scalar"):
+        return {"VReg": {"id": i, "width": width}}
+
+    constants = [
+        {"id": i, "engine": "load", "opcode": "const", "dest": f"v{i}_s", "srcs": [{"Imm": i + 9}], "cycle": 0}
+        for i in range(1, 9)
+    ]
+    store = {
+        "id": 9,
+        "engine": "store",
+        "opcode": "vstore",
+        "dest": None,
+        "srcs": [reg(0), reg(9, "vector")],
+        "cycle": 1,
+    }
+    tape = [{}, {"store": [["vstore", 0, 1]]}]
+    schedule = {
+        "ssa_ops": [*constants, store],
+        "vector_group_lanes": {"9": list(range(1, 9))},
+        "ops": [{"id": 9, "cycle": 1, "opcode": "vstore", "slot": ["vstore", 0, 1]}],
+    }
+    assert not check(tape, schedule).ok
+
+    for bad_mask in (255, True, 0, 256, None):
+        store["vstore_padding"] = bad_mask
+        verdict = check(tape, schedule)
+        assert not verdict.ok
+        assert verdict.findings[0].kind == "invalid-store-padding"
+
+    store["vstore_padding"] = 255
+    schedule["ssa_ops"] = [store]
+    assert check(tape, schedule).ok

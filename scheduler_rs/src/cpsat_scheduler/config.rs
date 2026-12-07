@@ -123,13 +123,13 @@ impl FromStr for ValuShiftMode {
 pub enum OptionalConstraintGroup {
     /// makespan_ge_load_lb, makespan_ge_store_lb (redundant with domain + cumulatives).
     RedundantLinearBounds,
-    /// Linear constraint: 6*makespan >= valu_count - shift + 2*select_fma.
+    /// VALU work of the chosen encodings fits in makespan at the machine's VALU capacity.
     CapacityValu,
-    /// Linear constraint: 12*makespan - 8*shift >= alu_count.
+    /// Scalar work, including shifted vector lanes, fits at the machine's ALU capacity.
     CapacityAlu,
-    /// Linear constraint: makespan + z - y >= flow_base.
+    /// Flow workload bound accounting for SelectChoice and binary ConstChoice literals.
     CapacityFlow,
-    /// Linear constraint: 2*makespan + y >= load_count.
+    /// Load workload bound accounting for ConstChoice encodings.
     CapacityLoad,
     /// Per-op rows `makespan >= cycle + 1`, enforced by the op's mode literal where it has one
     /// (`makespan_ge_c_*`, `makespan_ge_valu_*`, `makespan_ge_shifted_*`, `makespan_ge_select_*`).
@@ -254,6 +254,9 @@ pub enum MakespanRows {
     /// No extra rows (default).
     #[default]
     None,
+    /// Aggregate the exact selected issue work on each engine against its makespan capacity.
+    /// Replaces the direct linear capacity rows.
+    EngineLoad,
     /// Only the strongest constant head/tail work bound, across engines and windows.
     /// Projects dependency paths and demand when implementations are optional.
     Floor,
@@ -274,10 +277,10 @@ pub enum MakespanRows {
 #[serde(rename_all = "snake_case")]
 pub enum SymmetryRows {
     /// The rows emission declares (`sym_ord_*` from `symmetry_hint.ordering_group`,
-    /// `sym_lex_*` from `symmetry_hint.lexicographic_stream`), unchecked (default).
-    #[default]
+    /// `sym_lex_*` from `symmetry_hint.lexicographic_stream`), unchecked.
     Declared,
-    /// No ordering rows.
+    /// No ordering rows (default).
+    #[default]
     None,
     /// Only rows justified by a swap of structurally identical groups (`group_symmetry.rs`):
     /// one anchor op per group, groups of an orbit in a chain. Replaces the declared rows and
@@ -321,6 +324,15 @@ pub const KNOWN_FULL_SUBSOLVERS: [&str; 41] = [
 /// Largest `num_workers` OR-Tools 9.15 accepts (`kMaxReasonableParallelism`).
 pub const MAX_CPSAT_WORKERS: i32 = 10_000;
 
+/// A trial cutoff used only for preparing a hint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IssueHintTarget {
+    Auto,
+    #[serde(untagged)]
+    Explicit(i32),
+}
+
 /// Switchable CP-SAT configuration and modelling choices for the full-kernel solve.
 ///
 /// `CpsatTuning::default()` supplies the full-kernel solve defaults. Per-section
@@ -345,7 +357,7 @@ pub struct CpsatTuning {
     pub ignore_subsolvers: Vec<String>,
     /// Objective: makespan with the sum-of-cycles tie-breaker (default) or makespan alone.
     pub objective: CpsatObjective,
-    /// Cap every op's ALAP at `greedy cycle + slack` (default `Some(15)`). The cap is a search
+    /// Cap every op's ALAP at `greedy cycle + slack` (default off). The cap is a search
     /// restriction, not a valid bound: a schedule that runs some op more than `slack` cycles
     /// later than the greedy did is outside the model. `None` (JSON `null`) removes the cap;
     /// ALAP then comes from the horizon alone.
@@ -390,7 +402,47 @@ pub struct CpsatTuning {
     pub probing_level: i32,
     /// Extra makespan lower-bound rows (default: none). See [`MakespanRows`].
     pub makespan_rows: MakespanRows,
-    /// Symmetry-breaking ordering rows (default: the ones emission declares). See [`SymmetryRows`].
+    /// Add redundant guarded pairwise precedence rows for optimized select latency.
+    pub select_precedence_pairs: bool,
+    /// Discover an unconditional makespan floor from optional unit FLOW pairs.
+    pub flow_pair_bound: bool,
+    /// Bound each implementation from guaranteed FLOW issue windows.
+    pub guarded_flow_service: bool,
+    /// Tighten the joint arithmetic floor when distinct mandatory stores limit its last two ticks.
+    pub terminal_store_bound: bool,
+    /// Add implied mandatory unit-job fork/join capacity lags (default: off).
+    pub fork_join_lags: bool,
+    /// Trial makespan for a private compulsory-issue calendar and exact hint completion.
+    pub issue_hint_target: Option<IssueHintTarget>,
+    /// Offer exact affine FMA alternatives for Boolean selects of broadcasts.
+    pub boolean_select_fma: bool,
+    /// Offer a FLOW select when both Boolean FMA arms are already supplied.
+    pub supplied_affine_select: bool,
+    /// Offer per-lane proven conditional masks for paged cursor arithmetic.
+    pub cursor_mask_choice: bool,
+    /// Offer an affine carrier with its gather displacement folded into shared select palettes.
+    pub carrier_rebias: bool,
+    /// Offer compact storage of a proved child-only spill.
+    #[serde(default)]
+    pub compact_child_staging: bool,
+    /// Offer Boolean affine joins as optional whole-kernel SSA implementations.
+    pub affine_bit_join: bool,
+    /// Let whole-kernel scheduling choose proven loaded address fields.
+    pub loaded_address_field_choice: bool,
+    /// Let whole-kernel scheduling replace a multiplication by minus one with subtraction.
+    pub unit_fma_choice: bool,
+    /// Factor the common XOR across an eligible packed select at this ordinal.
+    pub packed_xor_choice: Option<usize>,
+    /// Offer a four-field bank and packed scalar alternatives at the selected reload ordinal.
+    pub packet_payload_choice: Option<usize>,
+    /// Offer SSA constant materialization through absolute FLOW, LOAD, or a live header lane.
+    pub constant_materialization: bool,
+    /// Also offer region-wide shared scalar and vector constant recipes.
+    pub shared_constant_dag: bool,
+    /// Offer existing typed scalar words as explicit additive constant operands.
+    #[serde(default)]
+    pub resident_scalar_const: bool,
+    /// Symmetry-breaking ordering rows (default: none). See [`SymmetryRows`].
     pub symmetry_rows: SymmetryRows,
     /// Seed for CP-SAT (default: `None`, CP-SAT's own default).
     /// Reproducible parallel search requires deterministic interleaving and a solve that
@@ -523,7 +575,7 @@ impl Default for CpsatTuning {
             extra_subsolvers: Vec::new(),
             ignore_subsolvers: Vec::new(),
             objective: CpsatObjective::default(),
-            greedy_alap_slack: Some(15),
+            greedy_alap_slack: None,
             horizon_at_least_max_latency_path: true,
             horizon_at_least_num_ops: true,
             makespan_interval: false,
@@ -535,7 +587,26 @@ impl Default for CpsatTuning {
             linearization_level: 2,
             probing_level: 2,
             makespan_rows: MakespanRows::None,
-            symmetry_rows: SymmetryRows::Declared,
+            select_precedence_pairs: false,
+            flow_pair_bound: false,
+            guarded_flow_service: false,
+            terminal_store_bound: false,
+            fork_join_lags: false,
+            issue_hint_target: None,
+            boolean_select_fma: false,
+            supplied_affine_select: false,
+            cursor_mask_choice: false,
+            carrier_rebias: false,
+            compact_child_staging: false,
+            affine_bit_join: false,
+            loaded_address_field_choice: false,
+            unit_fma_choice: false,
+            packet_payload_choice: None,
+            packed_xor_choice: None,
+            constant_materialization: false,
+            shared_constant_dag: false,
+            resident_scalar_const: false,
+            symmetry_rows: SymmetryRows::None,
             random_seed: None,
             choice_restrictions: ChoiceRestrictions::default(),
             makespan_lower_bound: None,
@@ -574,6 +645,11 @@ impl CpsatTuning {
     /// # Returns
     /// `Err` naming the offending field when a value cannot be passed to the solver.
     pub fn validate(&self) -> Result<(), String> {
+        if let Some(target) = self.issue_hint_target {
+            if matches!(target, IssueHintTarget::Explicit(n) if n < 0) || self.objective != CpsatObjective::Makespan {
+                return Err("issue_hint_target requires a nonnegative target and the makespan objective".into());
+            }
+        }
         if self.workers < 1 {
             return Err(format!("cpsat tuning: workers must be at least 1, got {}", self.workers));
         }

@@ -1,0 +1,34 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "horizon": 882,
+  "boundary_exclusive": 441,
+  "producer": "cumul_load",
+  "consumer": "cumul_alu",
+  "edges": 2064,
+  "matched": 1602,
+  "active_issues": 18355,
+  "resource_counts": {
+    "cumul_alu": 10471,
+    "cumul_valu": 5273,
+    "cumul_flow": 861,
+    "cumul_load": 1655,
+    "cumul_store": 95
+  },
+  "max_consumers_before_boundary": 874,
+  "independent": {
+    "scheduled": 18355,
+    "all_scheduled": true,
+    "window_violations": 0,
+    "direct_transfer_violations": 1596,
+    "matched_consumers_before_boundary": 1602,
+    "starts_sha256": "9be40593ff93e92bd800ee6e4e989fd9e82c2f0505d00d51caf103b045df0279"
+  },
+  "transfers": {
+    "scheduled": 18355,
+    "all_scheduled": true,
+    "window_violations": 0,
+    "direct_transfer_violations": 0,
+    "matched_consumers_before_boundary": 830,
+    "starts_sha256": "e4034ac6b5b319cf05c5c0329a0246f6694fe15e6063f01d7530a27efb26517d"
+  }
+}

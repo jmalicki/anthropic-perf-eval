@@ -1,0 +1,35 @@
+{
+  "query_sha256": "1148d37637329797ef170881044c5065586fea047e541e94796e0835e418fbb7",
+  "status": "UNKNOWN",
+  "budget": 4,
+  "deterministic_time": 2.5517648984181456,
+  "branches": 8232,
+  "domains": {
+    "shift_10": [
+      0,
+      0
+    ],
+    "shift_11": [
+      0,
+      0
+    ],
+    "shift_12": [
+      0,
+      0
+    ],
+    "measured_optional_jobs": [
+      2,
+      2
+    ],
+    "measured_other_shifts": [
+      907,
+      907
+    ],
+    "total_shifted_ops": [
+      907,
+      907
+    ]
+  },
+  "arm": "lifted",
+  "fixed_k2_s907": true
+}

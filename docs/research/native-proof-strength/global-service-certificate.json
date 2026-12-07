@@ -1,0 +1,166 @@
+{
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "candidate_sha256": "402f122fb34bb4265325059e72d8b5540af86cd4affa47e6def7d10c14e858d6",
+  "makespan_domain": [
+    878,
+    12027
+  ],
+  "weighted_prefix": {
+    "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+    "horizon": 12027,
+    "width": 3,
+    "constraint_counts": {
+      "linear": 393,
+      "bool_or": 256
+    },
+    "lag_counts": {
+      "guarded": 128,
+      "unconditional": 1280
+    },
+    "upper": 74,
+    "minimum_idle": 106,
+    "feasible": 74,
+    "status": "OPTIMAL",
+    "deterministic_budget": 2.0,
+    "deterministic_time": 0.06901689636172961,
+    "branches": 9675,
+    "conflicts": 65
+  },
+  "preceding_widths": [
+    {
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "horizon": 12027,
+      "width": 1,
+      "constraint_counts": {
+        "linear": 393,
+        "bool_or": 256
+      },
+      "lag_counts": {
+        "guarded": 128,
+        "unconditional": 1280
+      },
+      "upper": 8,
+      "minimum_idle": 52,
+      "feasible": 8,
+      "status": "OPTIMAL",
+      "deterministic_budget": 2.0,
+      "deterministic_time": 0.000246842,
+      "branches": 0,
+      "conflicts": 0
+    },
+    {
+      "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+      "horizon": 12027,
+      "width": 2,
+      "constraint_counts": {
+        "linear": 393,
+        "bool_or": 256
+      },
+      "lag_counts": {
+        "guarded": 128,
+        "unconditional": 1280
+      },
+      "upper": 40,
+      "minimum_idle": 80,
+      "feasible": 40,
+      "status": "OPTIMAL",
+      "deterministic_budget": 2.0,
+      "deterministic_time": 0.0016046830953488373,
+      "branches": 186,
+      "conflicts": 1
+    }
+  ],
+  "launch_proof_deterministic_time": 0.21417447717821006,
+  "vector_prefix": {
+    "width": 4,
+    "horizon": 12027,
+    "status": "OPTIMAL",
+    "objective": 14,
+    "bound": 14,
+    "budget": 2.0,
+    "deterministic_time": 0.14330605572113161,
+    "variables": 1994,
+    "rows": 5027,
+    "engines": [
+      {
+        "cumul_alu": 0,
+        "cumul_valu": 1,
+        "cumul_flow": 1,
+        "cumul_load": 2,
+        "cumul_store": 0
+      },
+      {
+        "cumul_alu": 0,
+        "cumul_valu": 3,
+        "cumul_flow": 1,
+        "cumul_load": 2,
+        "cumul_store": 0
+      },
+      {
+        "cumul_alu": 0,
+        "cumul_valu": 5,
+        "cumul_flow": 1,
+        "cumul_load": 2,
+        "cumul_store": 0
+      },
+      {
+        "cumul_alu": 0,
+        "cumul_valu": 5,
+        "cumul_flow": 0,
+        "cumul_load": 0,
+        "cumul_store": 0
+      }
+    ],
+    "weighted_core_by_tick": [
+      8,
+      24,
+      40,
+      40
+    ],
+    "compulsory_vector_terms": 73,
+    "encoding": {
+      "linear": 393,
+      "bool_or": 256
+    },
+    "choice_lags": {
+      "guarded": 128,
+      "unconditional": 1280
+    },
+    "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7"
+  },
+  "drain": {
+    "balanced_boolean_switches": 3816,
+    "potential_core_intervals": 39944,
+    "required_arithmetic_lanes": 52655,
+    "interval": [
+      12024,
+      12027
+    ],
+    "mandatory_store_intervals": 95,
+    "initial_drain_candidate_intervals": 864,
+    "owned_drain_candidate_intervals": 864,
+    "conditional_exclusions": [],
+    "store_clock_limits": {
+      "12025": {
+        "owner_credit_histogram": {
+          "8": 32
+        },
+        "store_capacity": 2,
+        "arithmetic_upper": 16
+      },
+      "12026": {
+        "owner_credit_histogram": {
+          "24": 32
+        },
+        "store_capacity": 2,
+        "arithmetic_upper": 48
+      }
+    },
+    "three_clock_arithmetic_upper": 64
+  },
+  "optional_vector_count": 323,
+  "min_optional_release": 4,
+  "min_optional_distance_to_end": 36,
+  "arithmetic_rhs": 52877,
+  "vector_rhs": 6197
+}

@@ -4,9 +4,8 @@ use cp_sat::builder::{CpModelBuilder, LinearExpr};
 use cp_sat::proto::{CpSolverStatus, SatParameters};
 
 use super::{
-    allocate_banks, check_child_lease, lower_allocation, site_key, BankAllocation, BankPlan, BankSelectionReport,
-    ChildChoice, Engine, Finished, HashMap, HashSet, PacketChoice, SiteKey, SsaGraph, SsaProgram, TemporaryMemory,
-    ValueFacts, Window, VLEN,
+    allocate_banks, apply, check_child_lease, site_key, BankAllocation, BankPlan, BankSelectionReport, ChildChoice,
+    Engine, HashMap, HashSet, PacketChoice, SiteKey, SsaGraph, SsaProgram, TemporaryMemory, ValueFacts, Window, VLEN,
 };
 
 /// Issue-work projection at this transform boundary. Later lowering, dependencies and allocation
@@ -53,7 +52,9 @@ struct Palette {
 
 struct ChildOffer {
     site: SiteKey,
-    scalar_xors: i64,
+    scalar_arm_ops: i64,
+    vector_xor: bool,
+    shared_route: bool,
     route_start: i64,
     route_end: i64,
 }
@@ -92,6 +93,12 @@ pub(super) fn choose(
     control: BankAllocation,
     seed: &[SiteKey],
     seed_bounded: bool,
+    n_nodes: usize,
+    batch_size: usize,
+    explicit: Option<&[SiteKey]>,
+    payloads: &[usize],
+    registers: &[usize],
+    zero: super::VReg,
 ) -> Result<Chosen, String> {
     let mut groups = HashMap::new();
     for (&vector, lanes) in &program.vector_group_lanes {
@@ -113,30 +120,46 @@ pub(super) fn choose(
         let children = allocation
             .selected
             .iter()
-            .filter_map(|&(site, bank)| {
+            .enumerate()
+            .filter_map(|(ordinal, &(site, bank))| {
                 let site = &candidates[site].0;
-                let child = ChildChoice::find(graph, facts, site, &groups)?;
+                let child = ChildChoice::find(graph, facts, site, &groups)
+                    .or_else(|| ChildChoice::from_packed_fields(graph, facts, site, zero))?;
                 let key = site_key(graph, child.select.index)?;
                 // Match the order in which native lowering claims a child.
                 if !seen.insert(key) {
                     return None;
                 }
-                check_child_lease(graph, memory, allocation.pairs[bank], &child, site.root.index).ok()?;
+                check_child_lease(graph, memory, allocation.pairs[bank], &child, site.at).ok()?;
                 let removed: HashSet<_> = [child.select.when_false, child.select.when_true]
                     .into_iter()
                     .flat_map(|arm| graph.group_lanes(arm).into_iter().flatten())
                     .collect();
+                let shared_route = !payloads.contains(&ordinal) && !registers.contains(&ordinal);
                 Some(ChildOffer {
                     site: key,
-                    scalar_xors: removed.len() as i64,
+                    scalar_arm_ops: removed.len() as i64,
+                    vector_xor: child.incoming.is_some(),
+                    shared_route,
                     route_start: child.select.index as i64,
-                    route_end: site.root.index as i64,
+                    route_end: if shared_route { site.at } else { child.select.index + 1 } as i64,
                 })
             })
             .collect();
-        let fixed = allocation.selected.iter().map(|&(site, bank)| (candidates[site].0.clone(), bank, None)).collect();
-        let (finished, _) = lower_allocation(program.clone(), &allocation.pairs, fixed, None)?;
-        if let Finished::Done(base, _) = finished {
+        let (base, outcome) = apply(
+            program.clone(),
+            n_nodes,
+            batch_size,
+            limit,
+            explicit,
+            share_sink,
+            Some(cap),
+            &[],
+            false,
+            payloads,
+            registers,
+        )?;
+        if outcome.sites == allocation.selected.len() {
             palettes.push(Palette { cap, allocation, children, work: Work::count(&base) });
         }
     }
@@ -210,7 +233,7 @@ fn solve(
         loads += LinearExpr::from(on) * palette.work.loads;
         stores += LinearExpr::from(on) * palette.work.stores;
         flow += LinearExpr::from(on) * palette.work.flow;
-        let removable_lanes: i64 = palette.children.iter().map(|offer| offer.scalar_xors).sum();
+        let removable_lanes: i64 = palette.children.iter().map(|offer| offer.scalar_arm_ops).sum();
         min_lanes = min_lanes.min(palette.work.arithmetic_lanes - removable_lanes);
         max_lanes = max_lanes.max(palette.work.arithmetic_lanes + VLEN as i64 * palette.children.len() as i64);
         upper = upper.max(
@@ -224,11 +247,11 @@ fn solve(
             model.add_le(LinearExpr::from(child), LinearExpr::from(on));
             // Replace the scalar XOR arms with one vector XOR. Reuse the earlier
             // address select for the parent, and pay the child's stores and reload.
-            arithmetic += LinearExpr::from(child) * (VLEN as i64 - offer.scalar_xors);
-            scalar_alu += LinearExpr::from(child) * -offer.scalar_xors;
+            arithmetic += LinearExpr::from(child) * (i64::from(offer.vector_xor) * VLEN as i64 - offer.scalar_arm_ops);
+            scalar_alu += LinearExpr::from(child) * -offer.scalar_arm_ops;
             loads += LinearExpr::from(child);
             stores += LinearExpr::from(child) * (2 * VLEN as i64);
-            flow += LinearExpr::from(child) * -1;
+            flow += LinearExpr::from(child) * -i64::from(offer.shared_route);
             added_children += LinearExpr::from(child);
             if seed.contains(&offer.site) {
                 seed_retained += LinearExpr::from(child);
@@ -339,7 +362,14 @@ mod tests {
             allocation: BankAllocation { pairs: Vec::new(), selected: Vec::new(), eligible: 0 },
             children: children
                 .into_iter()
-                .map(|site| ChildOffer { site, scalar_xors: 16, route_start: 0, route_end: 2 })
+                .map(|site| ChildOffer {
+                    site,
+                    scalar_arm_ops: 16,
+                    vector_xor: true,
+                    shared_route: true,
+                    route_start: 0,
+                    route_end: 2,
+                })
                 .collect(),
             work: Work { arithmetic_lanes: 620 + cap as i64, scalar_alu: 48, loads: 17, stores, flow: 12 },
         }

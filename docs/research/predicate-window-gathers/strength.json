@@ -1,0 +1,1187 @@
+{
+  "alternative_sha256": "4a3bd45a620d3e4f9117b8c9a8aab51185180b035e764a348c9a309cf7abb4df",
+  "fixed_modes": {
+    "0": "original",
+    "1": "early-load",
+    "null": "open"
+  },
+  "linearization_level": 2,
+  "ortools": "9.15.6755",
+  "random_seed": 0,
+  "rows": [
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.06,
+      "capacity": "cumulative",
+      "conflicts": 0,
+      "dtime": 0.023418364000001378,
+      "final_bound": 22.0,
+      "fixed": 0,
+      "incumbent": 22,
+      "model_sha256": "332548c2e6ea857954b77f8c2eaea169592484d20fab732eade6da7fe1dc4ad8",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.06,
+      "capacity": "common",
+      "conflicts": 0,
+      "dtime": 0.023750813000001533,
+      "final_bound": 22.0,
+      "fixed": 0,
+      "incumbent": 22,
+      "model_sha256": "1c691539d174736a99f1158c3fe935bcf21ce4e8513bf25406994a6da6740bbf",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.06,
+      "capacity": "conditional",
+      "conflicts": 0,
+      "dtime": 0.023750813000001533,
+      "final_bound": 22.0,
+      "fixed": 0,
+      "incumbent": 22,
+      "model_sha256": "064d891d56e055f2fe5c88c4324b9d0754be92a498ad9343d9c0d0c54bf8a90e",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.06,
+      "capacity": "affine",
+      "conflicts": 0,
+      "dtime": 0.023750813000001533,
+      "final_bound": 22.0,
+      "fixed": 0,
+      "incumbent": 22,
+      "model_sha256": "c3186c2cae43be360c137b9fdc8b34f0cb4712521d7e9d87ffb485a186c96e6e",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 24
+        }
+      ],
+      "branches": 736,
+      "budget": 0.06,
+      "capacity": "cumulative",
+      "conflicts": 5,
+      "dtime": 0.06008132274012895,
+      "final_bound": 22.0,
+      "fixed": 1,
+      "incumbent": 24,
+      "model_sha256": "c54084d1b8838897fa4c96ec47c3c56b9027e73e703f1feff3710032b0f9cc68",
+      "selected": 1,
+      "status": "FEASIBLE"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 24
+        }
+      ],
+      "branches": 669,
+      "budget": 0.06,
+      "capacity": "common",
+      "conflicts": 4,
+      "dtime": 0.06000671986556573,
+      "final_bound": 22.0,
+      "fixed": 1,
+      "incumbent": 24,
+      "model_sha256": "037858b3ccac8ad79a9390b57c93a1b1b37dda0c213d6f526253d9360b35d97c",
+      "selected": 1,
+      "status": "FEASIBLE"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 23.0,
+          "incumbent": 24
+        }
+      ],
+      "branches": 765,
+      "budget": 0.06,
+      "capacity": "conditional",
+      "conflicts": 4,
+      "dtime": 0.060104502816762065,
+      "final_bound": 23.0,
+      "fixed": 1,
+      "incumbent": 24,
+      "model_sha256": "d0dd69da7e937dc3f4ea8caa4ced084a874fa59c86f27d4e98b43c4e7337fe1b",
+      "selected": 1,
+      "status": "FEASIBLE"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 23.0,
+          "incumbent": 24
+        }
+      ],
+      "branches": 765,
+      "budget": 0.06,
+      "capacity": "affine",
+      "conflicts": 4,
+      "dtime": 0.060104502816762065,
+      "final_bound": 23.0,
+      "fixed": 1,
+      "incumbent": 24,
+      "model_sha256": "4ce0b627d8d50778908cf278fde4c5b2346f193c0b5a39871023f21e3027fc77",
+      "selected": 1,
+      "status": "FEASIBLE"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.06,
+      "capacity": "cumulative",
+      "conflicts": 0,
+      "dtime": 0.0018943019999997995,
+      "final_bound": 22.0,
+      "fixed": null,
+      "incumbent": 22,
+      "model_sha256": "477c9ac5ee8298cd9cf35fbe8d7380ded1b9b2e006ca4246b70026c572f61a2a",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.06,
+      "capacity": "common",
+      "conflicts": 0,
+      "dtime": 0.0018902079999997994,
+      "final_bound": 22.0,
+      "fixed": null,
+      "incumbent": 22,
+      "model_sha256": "e2d0a04e1edb4bf3a7e2394a8cfebcd692bdc18d8cfcea0fcf2844c4bf6ccbd4",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.06,
+      "capacity": "conditional",
+      "conflicts": 0,
+      "dtime": 0.0025431100000000615,
+      "final_bound": 22.0,
+      "fixed": null,
+      "incumbent": 22,
+      "model_sha256": "14655ead81bedc32360941f15043efdf3f3cd7ac7e2d4a85cc10810ab2f4f197",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.06,
+      "capacity": "affine",
+      "conflicts": 0,
+      "dtime": 0.004221912000000106,
+      "final_bound": 22.0,
+      "fixed": null,
+      "incumbent": 22,
+      "model_sha256": "9d6fb5c2903abf68356cc52fd806dba286a7bbe0d2c58873dfc2d7d19215d8f0",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.15,
+      "capacity": "cumulative",
+      "conflicts": 0,
+      "dtime": 0.023418364000001378,
+      "final_bound": 22.0,
+      "fixed": 0,
+      "incumbent": 22,
+      "model_sha256": "332548c2e6ea857954b77f8c2eaea169592484d20fab732eade6da7fe1dc4ad8",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.15,
+      "capacity": "common",
+      "conflicts": 0,
+      "dtime": 0.023750813000001533,
+      "final_bound": 22.0,
+      "fixed": 0,
+      "incumbent": 22,
+      "model_sha256": "1c691539d174736a99f1158c3fe935bcf21ce4e8513bf25406994a6da6740bbf",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.15,
+      "capacity": "conditional",
+      "conflicts": 0,
+      "dtime": 0.023750813000001533,
+      "final_bound": 22.0,
+      "fixed": 0,
+      "incumbent": 22,
+      "model_sha256": "064d891d56e055f2fe5c88c4324b9d0754be92a498ad9343d9c0d0c54bf8a90e",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.15,
+      "capacity": "affine",
+      "conflicts": 0,
+      "dtime": 0.023750813000001533,
+      "final_bound": 22.0,
+      "fixed": 0,
+      "incumbent": 22,
+      "model_sha256": "c3186c2cae43be360c137b9fdc8b34f0cb4712521d7e9d87ffb485a186c96e6e",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 24
+        }
+      ],
+      "branches": 6601,
+      "budget": 0.15,
+      "capacity": "cumulative",
+      "conflicts": 139,
+      "dtime": 0.1500641806366801,
+      "final_bound": 23.0,
+      "fixed": 1,
+      "incumbent": 24,
+      "model_sha256": "c54084d1b8838897fa4c96ec47c3c56b9027e73e703f1feff3710032b0f9cc68",
+      "selected": 1,
+      "status": "FEASIBLE"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 24
+        }
+      ],
+      "branches": 4182,
+      "budget": 0.15,
+      "capacity": "common",
+      "conflicts": 191,
+      "dtime": 0.15000172072102955,
+      "final_bound": 22.0,
+      "fixed": 1,
+      "incumbent": 24,
+      "model_sha256": "037858b3ccac8ad79a9390b57c93a1b1b37dda0c213d6f526253d9360b35d97c",
+      "selected": 1,
+      "status": "FEASIBLE"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 23.0,
+          "incumbent": 24
+        }
+      ],
+      "branches": 5503,
+      "budget": 0.15,
+      "capacity": "conditional",
+      "conflicts": 155,
+      "dtime": 0.15003856425483175,
+      "final_bound": 23.0,
+      "fixed": 1,
+      "incumbent": 24,
+      "model_sha256": "d0dd69da7e937dc3f4ea8caa4ced084a874fa59c86f27d4e98b43c4e7337fe1b",
+      "selected": 1,
+      "status": "FEASIBLE"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 23.0,
+          "incumbent": 24
+        }
+      ],
+      "branches": 5503,
+      "budget": 0.15,
+      "capacity": "affine",
+      "conflicts": 155,
+      "dtime": 0.15003856425483175,
+      "final_bound": 23.0,
+      "fixed": 1,
+      "incumbent": 24,
+      "model_sha256": "4ce0b627d8d50778908cf278fde4c5b2346f193c0b5a39871023f21e3027fc77",
+      "selected": 1,
+      "status": "FEASIBLE"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.15,
+      "capacity": "cumulative",
+      "conflicts": 0,
+      "dtime": 0.0018943019999997995,
+      "final_bound": 22.0,
+      "fixed": null,
+      "incumbent": 22,
+      "model_sha256": "477c9ac5ee8298cd9cf35fbe8d7380ded1b9b2e006ca4246b70026c572f61a2a",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.15,
+      "capacity": "common",
+      "conflicts": 0,
+      "dtime": 0.0018902079999997994,
+      "final_bound": 22.0,
+      "fixed": null,
+      "incumbent": 22,
+      "model_sha256": "e2d0a04e1edb4bf3a7e2394a8cfebcd692bdc18d8cfcea0fcf2844c4bf6ccbd4",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.15,
+      "capacity": "conditional",
+      "conflicts": 0,
+      "dtime": 0.0025431100000000615,
+      "final_bound": 22.0,
+      "fixed": null,
+      "incumbent": 22,
+      "model_sha256": "14655ead81bedc32360941f15043efdf3f3cd7ac7e2d4a85cc10810ab2f4f197",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.15,
+      "capacity": "affine",
+      "conflicts": 0,
+      "dtime": 0.004221912000000106,
+      "final_bound": 22.0,
+      "fixed": null,
+      "incumbent": 22,
+      "model_sha256": "9d6fb5c2903abf68356cc52fd806dba286a7bbe0d2c58873dfc2d7d19215d8f0",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.25,
+      "capacity": "cumulative",
+      "conflicts": 0,
+      "dtime": 0.023418364000001378,
+      "final_bound": 22.0,
+      "fixed": 0,
+      "incumbent": 22,
+      "model_sha256": "332548c2e6ea857954b77f8c2eaea169592484d20fab732eade6da7fe1dc4ad8",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.25,
+      "capacity": "common",
+      "conflicts": 0,
+      "dtime": 0.023750813000001533,
+      "final_bound": 22.0,
+      "fixed": 0,
+      "incumbent": 22,
+      "model_sha256": "1c691539d174736a99f1158c3fe935bcf21ce4e8513bf25406994a6da6740bbf",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.25,
+      "capacity": "conditional",
+      "conflicts": 0,
+      "dtime": 0.023750813000001533,
+      "final_bound": 22.0,
+      "fixed": 0,
+      "incumbent": 22,
+      "model_sha256": "064d891d56e055f2fe5c88c4324b9d0754be92a498ad9343d9c0d0c54bf8a90e",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.25,
+      "capacity": "affine",
+      "conflicts": 0,
+      "dtime": 0.023750813000001533,
+      "final_bound": 22.0,
+      "fixed": 0,
+      "incumbent": 22,
+      "model_sha256": "c3186c2cae43be360c137b9fdc8b34f0cb4712521d7e9d87ffb485a186c96e6e",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 24
+        }
+      ],
+      "branches": 13901,
+      "budget": 0.25,
+      "capacity": "cumulative",
+      "conflicts": 328,
+      "dtime": 0.2500770534746319,
+      "final_bound": 23.0,
+      "fixed": 1,
+      "incumbent": 24,
+      "model_sha256": "c54084d1b8838897fa4c96ec47c3c56b9027e73e703f1feff3710032b0f9cc68",
+      "selected": 1,
+      "status": "FEASIBLE"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 24
+        },
+        {
+          "bound": 22.0,
+          "incumbent": 23
+        }
+      ],
+      "branches": 6386,
+      "budget": 0.25,
+      "capacity": "common",
+      "conflicts": 331,
+      "dtime": 0.20471815902143603,
+      "final_bound": 23.0,
+      "fixed": 1,
+      "incumbent": 23,
+      "model_sha256": "037858b3ccac8ad79a9390b57c93a1b1b37dda0c213d6f526253d9360b35d97c",
+      "selected": 1,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 23.0,
+          "incumbent": 24
+        }
+      ],
+      "branches": 9032,
+      "budget": 0.25,
+      "capacity": "conditional",
+      "conflicts": 259,
+      "dtime": 0.2500273483648027,
+      "final_bound": 23.0,
+      "fixed": 1,
+      "incumbent": 24,
+      "model_sha256": "d0dd69da7e937dc3f4ea8caa4ced084a874fa59c86f27d4e98b43c4e7337fe1b",
+      "selected": 1,
+      "status": "FEASIBLE"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 23.0,
+          "incumbent": 24
+        }
+      ],
+      "branches": 9032,
+      "budget": 0.25,
+      "capacity": "affine",
+      "conflicts": 259,
+      "dtime": 0.2500273483648027,
+      "final_bound": 23.0,
+      "fixed": 1,
+      "incumbent": 24,
+      "model_sha256": "4ce0b627d8d50778908cf278fde4c5b2346f193c0b5a39871023f21e3027fc77",
+      "selected": 1,
+      "status": "FEASIBLE"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.25,
+      "capacity": "cumulative",
+      "conflicts": 0,
+      "dtime": 0.0018943019999997995,
+      "final_bound": 22.0,
+      "fixed": null,
+      "incumbent": 22,
+      "model_sha256": "477c9ac5ee8298cd9cf35fbe8d7380ded1b9b2e006ca4246b70026c572f61a2a",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.25,
+      "capacity": "common",
+      "conflicts": 0,
+      "dtime": 0.0018902079999997994,
+      "final_bound": 22.0,
+      "fixed": null,
+      "incumbent": 22,
+      "model_sha256": "e2d0a04e1edb4bf3a7e2394a8cfebcd692bdc18d8cfcea0fcf2844c4bf6ccbd4",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.25,
+      "capacity": "conditional",
+      "conflicts": 0,
+      "dtime": 0.0025431100000000615,
+      "final_bound": 22.0,
+      "fixed": null,
+      "incumbent": 22,
+      "model_sha256": "14655ead81bedc32360941f15043efdf3f3cd7ac7e2d4a85cc10810ab2f4f197",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.25,
+      "capacity": "affine",
+      "conflicts": 0,
+      "dtime": 0.004221912000000106,
+      "final_bound": 22.0,
+      "fixed": null,
+      "incumbent": 22,
+      "model_sha256": "9d6fb5c2903abf68356cc52fd806dba286a7bbe0d2c58873dfc2d7d19215d8f0",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.5,
+      "capacity": "cumulative",
+      "conflicts": 0,
+      "dtime": 0.023418364000001378,
+      "final_bound": 22.0,
+      "fixed": 0,
+      "incumbent": 22,
+      "model_sha256": "332548c2e6ea857954b77f8c2eaea169592484d20fab732eade6da7fe1dc4ad8",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.5,
+      "capacity": "common",
+      "conflicts": 0,
+      "dtime": 0.023750813000001533,
+      "final_bound": 22.0,
+      "fixed": 0,
+      "incumbent": 22,
+      "model_sha256": "1c691539d174736a99f1158c3fe935bcf21ce4e8513bf25406994a6da6740bbf",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.5,
+      "capacity": "conditional",
+      "conflicts": 0,
+      "dtime": 0.023750813000001533,
+      "final_bound": 22.0,
+      "fixed": 0,
+      "incumbent": 22,
+      "model_sha256": "064d891d56e055f2fe5c88c4324b9d0754be92a498ad9343d9c0d0c54bf8a90e",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.5,
+      "capacity": "affine",
+      "conflicts": 0,
+      "dtime": 0.023750813000001533,
+      "final_bound": 22.0,
+      "fixed": 0,
+      "incumbent": 22,
+      "model_sha256": "c3186c2cae43be360c137b9fdc8b34f0cb4712521d7e9d87ffb485a186c96e6e",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 24
+        }
+      ],
+      "branches": 30728,
+      "budget": 0.5,
+      "capacity": "cumulative",
+      "conflicts": 722,
+      "dtime": 0.5001493649039483,
+      "final_bound": 23.0,
+      "fixed": 1,
+      "incumbent": 24,
+      "model_sha256": "c54084d1b8838897fa4c96ec47c3c56b9027e73e703f1feff3710032b0f9cc68",
+      "selected": 1,
+      "status": "FEASIBLE"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 24
+        },
+        {
+          "bound": 22.0,
+          "incumbent": 23
+        }
+      ],
+      "branches": 6386,
+      "budget": 0.5,
+      "capacity": "common",
+      "conflicts": 331,
+      "dtime": 0.20471815902143603,
+      "final_bound": 23.0,
+      "fixed": 1,
+      "incumbent": 23,
+      "model_sha256": "037858b3ccac8ad79a9390b57c93a1b1b37dda0c213d6f526253d9360b35d97c",
+      "selected": 1,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 23.0,
+          "incumbent": 24
+        },
+        {
+          "bound": 23.0,
+          "incumbent": 23
+        }
+      ],
+      "branches": 19098,
+      "budget": 0.5,
+      "capacity": "conditional",
+      "conflicts": 609,
+      "dtime": 0.4382084170252907,
+      "final_bound": 23.0,
+      "fixed": 1,
+      "incumbent": 23,
+      "model_sha256": "d0dd69da7e937dc3f4ea8caa4ced084a874fa59c86f27d4e98b43c4e7337fe1b",
+      "selected": 1,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 23.0,
+          "incumbent": 24
+        },
+        {
+          "bound": 23.0,
+          "incumbent": 23
+        }
+      ],
+      "branches": 19098,
+      "budget": 0.5,
+      "capacity": "affine",
+      "conflicts": 609,
+      "dtime": 0.4382084170252907,
+      "final_bound": 23.0,
+      "fixed": 1,
+      "incumbent": 23,
+      "model_sha256": "4ce0b627d8d50778908cf278fde4c5b2346f193c0b5a39871023f21e3027fc77",
+      "selected": 1,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.5,
+      "capacity": "cumulative",
+      "conflicts": 0,
+      "dtime": 0.0018943019999997995,
+      "final_bound": 22.0,
+      "fixed": null,
+      "incumbent": 22,
+      "model_sha256": "477c9ac5ee8298cd9cf35fbe8d7380ded1b9b2e006ca4246b70026c572f61a2a",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.5,
+      "capacity": "common",
+      "conflicts": 0,
+      "dtime": 0.0018902079999997994,
+      "final_bound": 22.0,
+      "fixed": null,
+      "incumbent": 22,
+      "model_sha256": "e2d0a04e1edb4bf3a7e2394a8cfebcd692bdc18d8cfcea0fcf2844c4bf6ccbd4",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.5,
+      "capacity": "conditional",
+      "conflicts": 0,
+      "dtime": 0.0025431100000000615,
+      "final_bound": 22.0,
+      "fixed": null,
+      "incumbent": 22,
+      "model_sha256": "14655ead81bedc32360941f15043efdf3f3cd7ac7e2d4a85cc10810ab2f4f197",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 0.5,
+      "capacity": "affine",
+      "conflicts": 0,
+      "dtime": 0.004221912000000106,
+      "final_bound": 22.0,
+      "fixed": null,
+      "incumbent": 22,
+      "model_sha256": "9d6fb5c2903abf68356cc52fd806dba286a7bbe0d2c58873dfc2d7d19215d8f0",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 4.0,
+      "capacity": "cumulative",
+      "conflicts": 0,
+      "dtime": 0.023418364000001378,
+      "final_bound": 22.0,
+      "fixed": 0,
+      "incumbent": 22,
+      "model_sha256": "332548c2e6ea857954b77f8c2eaea169592484d20fab732eade6da7fe1dc4ad8",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 4.0,
+      "capacity": "common",
+      "conflicts": 0,
+      "dtime": 0.023750813000001533,
+      "final_bound": 22.0,
+      "fixed": 0,
+      "incumbent": 22,
+      "model_sha256": "1c691539d174736a99f1158c3fe935bcf21ce4e8513bf25406994a6da6740bbf",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 4.0,
+      "capacity": "conditional",
+      "conflicts": 0,
+      "dtime": 0.023750813000001533,
+      "final_bound": 22.0,
+      "fixed": 0,
+      "incumbent": 22,
+      "model_sha256": "064d891d56e055f2fe5c88c4324b9d0754be92a498ad9343d9c0d0c54bf8a90e",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 4.0,
+      "capacity": "affine",
+      "conflicts": 0,
+      "dtime": 0.023750813000001533,
+      "final_bound": 22.0,
+      "fixed": 0,
+      "incumbent": 22,
+      "model_sha256": "c3186c2cae43be360c137b9fdc8b34f0cb4712521d7e9d87ffb485a186c96e6e",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 24
+        },
+        {
+          "bound": 23.0,
+          "incumbent": 23
+        }
+      ],
+      "branches": 41134,
+      "budget": 4.0,
+      "capacity": "cumulative",
+      "conflicts": 830,
+      "dtime": 0.6671017893044608,
+      "final_bound": 23.0,
+      "fixed": 1,
+      "incumbent": 23,
+      "model_sha256": "c54084d1b8838897fa4c96ec47c3c56b9027e73e703f1feff3710032b0f9cc68",
+      "selected": 1,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 24
+        },
+        {
+          "bound": 22.0,
+          "incumbent": 23
+        }
+      ],
+      "branches": 6386,
+      "budget": 4.0,
+      "capacity": "common",
+      "conflicts": 331,
+      "dtime": 0.20471815902143603,
+      "final_bound": 23.0,
+      "fixed": 1,
+      "incumbent": 23,
+      "model_sha256": "037858b3ccac8ad79a9390b57c93a1b1b37dda0c213d6f526253d9360b35d97c",
+      "selected": 1,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 23.0,
+          "incumbent": 24
+        },
+        {
+          "bound": 23.0,
+          "incumbent": 23
+        }
+      ],
+      "branches": 19098,
+      "budget": 4.0,
+      "capacity": "conditional",
+      "conflicts": 609,
+      "dtime": 0.4382084170252907,
+      "final_bound": 23.0,
+      "fixed": 1,
+      "incumbent": 23,
+      "model_sha256": "d0dd69da7e937dc3f4ea8caa4ced084a874fa59c86f27d4e98b43c4e7337fe1b",
+      "selected": 1,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 23.0,
+          "incumbent": 24
+        },
+        {
+          "bound": 23.0,
+          "incumbent": 23
+        }
+      ],
+      "branches": 19098,
+      "budget": 4.0,
+      "capacity": "affine",
+      "conflicts": 609,
+      "dtime": 0.4382084170252907,
+      "final_bound": 23.0,
+      "fixed": 1,
+      "incumbent": 23,
+      "model_sha256": "4ce0b627d8d50778908cf278fde4c5b2346f193c0b5a39871023f21e3027fc77",
+      "selected": 1,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 4.0,
+      "capacity": "cumulative",
+      "conflicts": 0,
+      "dtime": 0.0018943019999997995,
+      "final_bound": 22.0,
+      "fixed": null,
+      "incumbent": 22,
+      "model_sha256": "477c9ac5ee8298cd9cf35fbe8d7380ded1b9b2e006ca4246b70026c572f61a2a",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 4.0,
+      "capacity": "common",
+      "conflicts": 0,
+      "dtime": 0.0018902079999997994,
+      "final_bound": 22.0,
+      "fixed": null,
+      "incumbent": 22,
+      "model_sha256": "e2d0a04e1edb4bf3a7e2394a8cfebcd692bdc18d8cfcea0fcf2844c4bf6ccbd4",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 4.0,
+      "capacity": "conditional",
+      "conflicts": 0,
+      "dtime": 0.0025431100000000615,
+      "final_bound": 22.0,
+      "fixed": null,
+      "incumbent": 22,
+      "model_sha256": "14655ead81bedc32360941f15043efdf3f3cd7ac7e2d4a85cc10810ab2f4f197",
+      "selected": 0,
+      "status": "OPTIMAL"
+    },
+    {
+      "bounds_at_solutions": [
+        {
+          "bound": 22.0,
+          "incumbent": 22
+        }
+      ],
+      "branches": 0,
+      "budget": 4.0,
+      "capacity": "affine",
+      "conflicts": 0,
+      "dtime": 0.004221912000000106,
+      "final_bound": 22.0,
+      "fixed": null,
+      "incumbent": 22,
+      "model_sha256": "9d6fb5c2903abf68356cc52fd806dba286a7bbe0d2c58873dfc2d7d19215d8f0",
+      "selected": 0,
+      "status": "OPTIMAL"
+    }
+  ],
+  "source_sha256": "e3051ea5a935a437424aaebf38814e38a689d361c9530e1486bb598c28f4ccc6",
+  "workers": 1
+}

@@ -1,0 +1,322 @@
+{
+  "export_commit": "ed1f354c76c16e7020e126dfeb773abc42f14479",
+  "model_sha256": "375a8b6e6e14f0e826d360d674b79fb39b6b52b0167701930b66f11937a73d7d",
+  "donor_ssa_sha256": "c565560ea85c0e40a70b5f7a41904adadfe86672071c63b92b86bac805e124e0",
+  "match": {
+    "active_ops": 12341,
+    "matched_ops": 12335,
+    "misses": {
+      "const_choice": 6
+    },
+    "pins": {
+      "c": 11549,
+      "const_choice_": 31,
+      "shift_": 3816,
+      "const_choice_enc__": 16,
+      "alu_c_": 6288,
+      "select_choice_": 256
+    }
+  },
+  "completion": {
+    "workers": 1,
+    "seed": 0,
+    "budget": 2,
+    "cap": 903,
+    "clock_radius": 0,
+    "mixed_flow_range": [
+      26,
+      31
+    ],
+    "arms": {
+      "exact": {
+        "deterministic": 0.03648792915998763,
+        "branches": 1992,
+        "linear_conflict_count": 0,
+        "status": "OPTIMAL",
+        "cycles": 903,
+        "selected": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          0
+        ],
+        "physical": {
+          "tape_sha256": "e9b556727a68a5db40fdcc20737134bffe3e03ba3fee8f71f85daa0d9a7d7a6c",
+          "replay": {
+            "cycles": 903,
+            "samples": [
+              {
+                "layout": "problem",
+                "seed": 123,
+                "cycles": 903
+              },
+              {
+                "layout": "problem",
+                "seed": 9241,
+                "cycles": 903
+              },
+              {
+                "layout": "upstream.tests.frozen_problem",
+                "seed": 123,
+                "cycles": 903
+              },
+              {
+                "layout": "upstream.tests.frozen_problem",
+                "seed": 9241,
+                "cycles": 903
+              }
+            ],
+            "score_kind": "sampled_frozen_max_not_proven_worst"
+          },
+          "admitted": 34
+        },
+        "assignment_sha256": "7d0c1f1cb6b1816a85686c4b4042f5bd89dfa29d7cb57aacdbaa8160293398d5"
+      },
+      "mixed": {
+        "deterministic": 0.03724705475625664,
+        "branches": 2150,
+        "linear_conflict_count": 0,
+        "status": "OPTIMAL",
+        "cycles": 903,
+        "selected": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          1,
+          0,
+          0,
+          0,
+          1,
+          0,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          0
+        ],
+        "physical": {
+          "tape_sha256": "8907c9c4373ce5f2cc479146ce77422f3774054ec18f9e94d82e0836cb20cb15",
+          "replay": {
+            "cycles": 903,
+            "samples": [
+              {
+                "layout": "problem",
+                "seed": 123,
+                "cycles": 903
+              },
+              {
+                "layout": "problem",
+                "seed": 9241,
+                "cycles": 903
+              },
+              {
+                "layout": "upstream.tests.frozen_problem",
+                "seed": 123,
+                "cycles": 903
+              },
+              {
+                "layout": "upstream.tests.frozen_problem",
+                "seed": 9241,
+                "cycles": 903
+              }
+            ],
+            "score_kind": "sampled_frozen_max_not_proven_worst"
+          },
+          "admitted": 34
+        },
+        "assignment_sha256": "e7ba68397a0bcc0ef82dc07a2964fe61350807e7486399adc00a133206c5d924"
+      }
+    }
+  },
+  "recompiled_donor": {
+    "file_sha256": "a541fdc5158bf51af9d76739d8c2c584ac633dbefddd254e9d574e3c83361c34",
+    "kernel_sha256": "df0935c734fe85defd741e2dc7998946d3e6264a0cd68b55a1d2c5f317ca36f0",
+    "match": "identical physical kernel and all emitted SSA timing/lane records; file metadata differs"
+  },
+  "necessary_choice_envelope": {
+    "source": "https://github.com/jmalicki/anthropic-perf-eval/blob/fd38f2e20c438e29567e0bb4c3bec49e347957f4/docs/research/boolean-digit-choice/choice-service.md",
+    "makespan": 883,
+    "r7_flow_pairs": [
+      26,
+      31
+    ]
+  },
+  "reoptimization": {
+    "workers": 1,
+    "seed": 0,
+    "presolve": true,
+    "interleave": true,
+    "linearization_level": 2,
+    "models": {
+      "mixed-search": {
+        "cap": null,
+        "count": [
+          26,
+          31
+        ],
+        "budget": 2.0,
+        "optimize": true,
+        "presolve": true,
+        "arms": [
+          {
+            "arm": "export-hint",
+            "status": "UNKNOWN",
+            "deterministic": 2.0004466442977944,
+            "wall_backstop": false,
+            "first_deterministic_time": null,
+            "first_cycles": null,
+            "branches": 8720,
+            "cycles": null,
+            "bound": 879.0,
+            "selected": null,
+            "info": ""
+          },
+          {
+            "arm": "transported",
+            "status": "FEASIBLE",
+            "deterministic": 2.0004466442977944,
+            "wall_backstop": false,
+            "first_deterministic_time": 1.471355618284338,
+            "first_cycles": 903.0,
+            "branches": 8720,
+            "cycles": 903,
+            "bound": 879.0,
+            "selected": 27,
+            "info": "complete_hint",
+            "assignment_sha256": "e7ba68397a0bcc0ef82dc07a2964fe61350807e7486399adc00a133206c5d924",
+            "replayed_assignment": "mixed completion"
+          }
+        ]
+      },
+      "open-search": {
+        "cap": null,
+        "count": null,
+        "budget": 4.0,
+        "optimize": true,
+        "presolve": true,
+        "arms": [
+          {
+            "arm": "export-hint",
+            "status": "FEASIBLE",
+            "deterministic": 4.001341526489472,
+            "wall_backstop": false,
+            "first_deterministic_time": 1.4712812382843419,
+            "first_cycles": 888.0,
+            "branches": 9516,
+            "cycles": 888,
+            "bound": 879.0,
+            "selected": 0,
+            "info": "complete_hint",
+            "assignment_sha256": "dcd1c3aa7db2fc9b17ef72c84e02f0b5daf87db579eddc08614e514649fb9887",
+            "replayed_assignment": "protected open arm from receipt.json"
+          },
+          {
+            "arm": "transported",
+            "status": "FEASIBLE",
+            "deterministic": 4.000923580039186,
+            "wall_backstop": false,
+            "first_deterministic_time": 1.4712812382843419,
+            "first_cycles": 903.0,
+            "branches": 9555,
+            "cycles": 903,
+            "bound": 879.0,
+            "selected": 27,
+            "info": "complete_hint",
+            "assignment_sha256": "e7ba68397a0bcc0ef82dc07a2964fe61350807e7486399adc00a133206c5d924",
+            "replayed_assignment": "mixed completion"
+          }
+        ]
+      },
+      "no-presolve-first": {
+        "cap": 903,
+        "count": [
+          26,
+          31
+        ],
+        "budget": 0.25,
+        "optimize": false,
+        "presolve": false,
+        "arms": [
+          {
+            "arm": "export-hint",
+            "status": "UNKNOWN",
+            "deterministic": 0.2507629019845381,
+            "wall_backstop": false,
+            "first_deterministic_time": null,
+            "first_cycles": null,
+            "branches": 8042,
+            "cycles": null,
+            "bound": 879.0,
+            "selected": null,
+            "info": ""
+          },
+          {
+            "arm": "transported",
+            "status": "FEASIBLE",
+            "deterministic": 0.0,
+            "wall_backstop": false,
+            "first_deterministic_time": 0.0,
+            "first_cycles": 903.0,
+            "branches": 0,
+            "cycles": 903,
+            "bound": 879.0,
+            "selected": 27,
+            "info": "complete_hint",
+            "assignment_sha256": "e7ba68397a0bcc0ef82dc07a2964fe61350807e7486399adc00a133206c5d924",
+            "replayed_assignment": "mixed completion"
+          }
+        ]
+      }
+    }
+  }
+}

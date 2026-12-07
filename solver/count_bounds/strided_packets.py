@@ -52,7 +52,7 @@ def project(keep_graph, strided_graph, *, child_round):
         if any(op["opcode"] == "demanded_packet_select" for op in original):
             raise ValueError("incumbent already uses demanded packet selects")
         if variants and (
-            sorted(op["srcs"][-1]["Imm"] for op in variants) != [0, 1]
+            sorted(op["srcs"][-1]["Imm"] for op in variants) not in ([0, 1], [2, 3])
             or keep_work.load != strided_work.load
             or keep_work.load != 8
             or keep_work.store != strided_work.store

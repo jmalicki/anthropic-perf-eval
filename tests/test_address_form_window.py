@@ -6,8 +6,11 @@ import json
 import subprocess
 import sys
 
+import pytest
 
-def test_count_bounds_cli_keeps_address_and_select_choices_open(tmp_path):
+
+@pytest.mark.parametrize("paid_full_offsets", [False, True])
+def test_count_bounds_cli_keeps_address_and_select_choices_open(tmp_path, paid_full_offsets):
     ops = []
     lowered = []
 
@@ -48,6 +51,11 @@ def test_count_bounds_cli_keeps_address_and_select_choices_open(tmp_path):
         distance = op("load", "const", k + 3, imm=6 * k)
         offset = op("alu", "+", k + 4, [base_scalar, distance])
         offsets.append(op("valu", "vbroadcast", k + 5, [offset], vector=True))
+    if paid_full_offsets:
+        for j, k in enumerate((1, 3, 5, 7)):
+            distance = op("load", "const", 11 + j, imm=3 * k)
+            offset = op("alu", "+", 12 + j, [base_scalar, distance])
+            offsets.append(op("valu", "vbroadcast", 13 + j, [offset], vector=True))
     bits = []
     for k in range(3):
         seed = op("load", "vload", k + 9, [base_scalar], vector=True)
@@ -60,8 +68,8 @@ def test_count_bounds_cli_keeps_address_and_select_choices_open(tmp_path):
     lanes = list(range(100, 108))
     for j, lane in enumerate(lanes):
         op("load", "vload", 24 + j // 2, [addr], vector=True, address_lanes=lane)
-    for offset in offsets:
-        op("valu", "^", 24, [base, offset], vector=True)
+    for j, offset in enumerate(offsets):
+        op("valu", "^", 24 + j // 6, [base, offset], vector=True)
     sched = dict(
         ssa_ops=ops,
         ops=lowered,
@@ -91,7 +99,9 @@ def test_count_bounds_cli_keeps_address_and_select_choices_open(tmp_path):
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
     choices = {s["id"]: s["alts"] for s in json.loads(instance.read_text())["sites"]}
-    assert set(choices[str(addr)]) == {"a", "b", "c"}
+    assert set(choices[str(addr)]) == ({"a", "b", "c", "d"} if paid_full_offsets else {"a", "b", "c"})
+    if paid_full_offsets:
+        assert [op["engine"] for op in choices[str(addr)]["d"]["ops"]] == ["flow"] * 7
     assert set(choices[str(select)]) == {"vselect", "fma"}
     baseline = choices[str(addr)]["a"]["ops"]
     assert {o["id"] for o in baseline if o.get("shiftable")} == {f"o{doubled}", f"o{path}"}

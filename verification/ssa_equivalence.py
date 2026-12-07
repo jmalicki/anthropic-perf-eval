@@ -85,6 +85,8 @@ With --temporal-memory, SSA ops run in listed program order. Loads see prior wri
 and scalar store addresses may be trees of selects over fixed words. The proof runs independently
 for the frozen upstream and local layouts. It checks all declared outputs and all words
 either program can write, except index words under --values-only.
+Selects between reads of the initial image normalize to reads at selected addresses. This keeps
+the same initial-memory function visible to Z3 when comparing a select tree with an indexed load.
 
 Exit status: 0 proved, 1 counterexample, 2 not proved, 3 input error or any checker error
 (an exception is never reported as a counterexample).
@@ -295,10 +297,11 @@ class NormTerms(Terms):
     samples, so a wrong normalisation fails loudly instead of proving something false.
     """
 
-    def __init__(self, layout: Layout, images: np.ndarray) -> None:
+    def __init__(self, layout: Layout, images: np.ndarray, *, temporal_memory: bool = False) -> None:
         super().__init__()
         self.layout = layout
         self.images = images
+        self.temporal_memory = temporal_memory
         self.rows = np.arange(images.shape[0])
         # Fixed words at or above the input bound (header words holding the shape, e.g. a
         # rounds count of 2^30): a load whose address may reach one can read it.
@@ -501,6 +504,26 @@ class NormTerms(Terms):
             d = self.scale(d, MASK)
         return self._intern(("eqz", d))
 
+    def _select_term(self, condition: int, yes: int, no: int) -> int:
+        # Within an arm, repeated tests of the same word have a known outcome.
+        # Limit the walk to the two-stage mux and its priority overwrite.
+        def restrict(value, truth, depth):
+            node = self.defs[value]
+            if depth == 0 or node[0] != "sel":
+                return value
+            _, guard, left, right = node
+            if guard == condition:
+                return restrict(left if truth else right, truth, depth - 1)
+            a = restrict(left, truth, depth - 1)
+            b = restrict(right, truth, depth - 1)
+            if (a, b) == (left, right):
+                return value
+            return self._select_term(guard, a, b)
+
+        yes = restrict(yes, True, 3)
+        no = restrict(no, False, 3)
+        return yes if yes == no else self._intern(("sel", condition, yes, no))
+
     def sel(self, c: int, t: int, f: int) -> int:
         cc = self.const_value(c)
         if cc is not None:
@@ -512,23 +535,30 @@ class NormTerms(Terms):
             return f
         if t == f:
             return t
+        yes, no = self.defs[t], self.defs[f]
+        if self.temporal_memory and yes[0] == no[0] == "mem":
+            # These terms read the same immutable initial image. Select the
+            # address so the prover can preserve memory congruence across a
+            # tree of field selects. The original reads have been audited.
+            return self.mem(self.sel(c, yes[1], no[1]), record=False)
         # R24: two selectors encode an affine two-bit path only when
         # both conditions are known to be 0 or 1.
         inner = self.defs[t]
         if inner[0] == "sel" and inner[1] == f and self.is_bool(c) and self.is_bool(f):
-            if self.const_value(inner[2]) == 3 and self.const_value(inner[3]) == 2:
-                return self.linear(0, [(c, 2), (f, 1)])
+            delta = inner[3]
+            if self.linear(1, [(delta, 1)]) == inner[2]:
+                return self._fma(c, delta, f)
         # XOR distributes over a select (R18). Share factors that both arms
         # already carry so the factored and unfactored expressions intern alike.
         if self.defs[t][0] != "xor" or self.defs[f][0] != "xor":
-            return self._intern(("sel", c, t, f))
+            return self._select_term(c, t, f)
         ct, at = self._xor_parts(t)
         cf, af = self._xor_parts(f)
         common_c, common_a = ct & cf, at & af
         if common_c or common_a:
             common = self.xor([self.const(common_c), *sorted(common_a)])
-            return self.xor([common, self._intern(("sel", c, self.xor([t, common]), self.xor([f, common])))])
-        return self._intern(("sel", c, t, f))
+            return self.xor([common, self._select_term(c, self.xor([t, common]), self.xor([f, common]))])
+        return self._select_term(c, t, f)
 
     # ---- the Terms interface used by kernel_dataflow.ssa_values -------------------------
 
@@ -583,6 +613,10 @@ class NormTerms(Terms):
             return self.xor([a, b])
         if op == "==":
             return self.eqz(self.linear(0, [(a, 1), (b, MASK)]))
+        if op == "|" and (ca == MASK - 1 or cb == MASK - 1):
+            # All upper bits are set. Keep the low input bit visible to affine address proofs.
+            low = self._binop("&", b if ca == MASK - 1 else a, self.const(1))
+            return self.linear(-2, [(low, 1)])
         if op == "&" and (ca == 1 or cb == 1):
             lazy = self._late_hash_for_early_bit(b if ca == 1 else a)
             if lazy is not None:
@@ -905,6 +939,8 @@ class _TemporalMemory(_WrittenMemory):
                 original = self.terms.linear(delta, [(address, 1)])
                 return self.terms.xor([self.terms.mem(original), self.terms.const(mask)])
         original = self.strided_source(address)
+        if original is None:
+            original = self.boolean_field_source(address)
         if original is not None:
             return original
         if term[0] == "lin":
@@ -924,20 +960,12 @@ class _TemporalMemory(_WrittenMemory):
         starts = self.possible.get(address)
         if starts is None or len(starts) < 2 or not starts.issubset(self.words):
             return None
-        reads = []
-        common_mask = None
-        for word in sorted(starts):
-            mask, atoms = self.terms._xor_parts(self.words[word])
-            if len(atoms) != 1 or (common_mask is not None and common_mask != mask):
-                return None
-            item = self.terms.defs[next(iter(atoms))]
-            if item[0] != "mem":
-                return None
-            source = self.terms.const_value(item[1])
-            if source is None or not 0 <= source < self.end:
-                return None
-            common_mask = mask
-            reads.append((word, source))
+        words = sorted(starts)
+        values = self.immutable_sources(words)
+        if values is None:
+            return None
+        sources, common_mask = values
+        reads = list(zip(words, sources))
 
         # Solve slope * gap = difference mod 2^32. Choosing a gap with the
         # smallest power-of-two factor also covers even-stride tables.
@@ -957,6 +985,51 @@ class _TemporalMemory(_WrittenMemory):
         # This synthetic initial-memory lookup is in bounds: every possible
         # target word was checked above. The original program load remains audited.
         return self.terms.xor([self.terms.mem(original, record=False), self.terms.const(common_mask)])
+
+    def immutable_sources(self, words):
+        """Read source atoms from the current overlay, including covering overwrites."""
+        sources = []
+        mask = None
+        for word in words:
+            value = self.words.get(word)
+            if value is None:
+                return None
+            current_mask, atoms = self.terms._xor_parts(value)
+            if len(atoms) != 1 or (mask is not None and current_mask != mask):
+                return None
+            item = self.terms.defs[next(iter(atoms))]
+            if item[0] != "mem":
+                return None
+            source = self.terms.const_value(item[1])
+            if source is None or not 0 <= source < self.end:
+                return None
+            mask = current_mask
+            sources.append(source)
+        return sources, mask
+
+    def boolean_field_source(self, address):
+        """Prove an affine source map on the Boolean atoms of a packed record address."""
+        constant, coefficients = self.terms._lin_parts(address)
+        if not 1 <= len(coefficients) <= 8 or not all(self.terms.is_bool(atom) for atom in coefficients):
+            return None
+        # Index i is the assignment given by its bits in the insertion order of
+        # coefficients. Independent enumeration overapproximates correlations.
+        words = [constant % MOD]
+        for coefficient in coefficients.values():
+            words += [(word + coefficient) % MOD for word in words]
+        values = self.immutable_sources(words)
+        if values is None:
+            return None
+        sources, mask = values
+        base = sources[0]
+        weights = [(sources[1 << i] - base) % MOD for i in range(len(coefficients))]
+        predicted = [base]
+        for weight in weights:
+            predicted += [(source + weight) % MOD for source in predicted]
+        if predicted != sources:
+            return None
+        original = self.terms.linear(base, list(zip(coefficients, weights)))
+        return self.terms.xor([self.terms.mem(original, record=False), self.terms.const(mask)])
 
     def covered_affine_words(self, linear):
         _, constant, coefficients = linear
@@ -1453,7 +1526,7 @@ def _check_in_layout(
 ):
     t0 = time.perf_counter()
     images = layout.sample_images(max(samples, 2), seed)
-    terms = NormTerms(layout, images)
+    terms = NormTerms(layout, images, temporal_memory=temporal_memory)
     terms.program = "A"
     if temporal_memory:
         memory_a, memory_b = _TemporalMemory(terms), _TemporalMemory(terms)

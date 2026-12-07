@@ -185,3 +185,81 @@ def test_single_anchor_bank_replays(overlap):
     instructions, stats = build_tick_tock_kernel_ssa(**(args_to_build_kwargs(**options) | {"verbose": False}))
     assert not stats["budget_exceeded"]
     _replay_values(instructions, options)
+
+
+@pytest.mark.parametrize("anchored", [False, True])
+def test_restored_tree_record_retains_frame_and_real_d7_packet(anchored, tmp_path):
+    import json
+
+    from tests.test_packet_records import _replay
+    from verification.kernel_dataflow import check, format_report
+
+    d3 = {
+        "depth": 3,
+        "offset": 0,
+        "fields": [2, 0, 1],
+        "tree_resident": 7,
+        "tree_resident_restore": True,
+    }
+    d5 = {
+        "depth": 5,
+        "offset": 384,
+        "fields": [0, 2, 3],
+        "lease_values": True,
+        "lookbehind": True,
+        "anchor": {"field": 1, "target_depth": 7},
+    }
+    d7 = {"depth": 7, "offset": 0, "fields": [2, 0, 1], "lease_values": True}
+    if anchored:
+        d7["lookup"] = "anchor"
+    options = _graded_options() | {
+        "memory_contract": "frame-preserving",
+        "forest_height": 9,
+        "batch_size": 256,
+        "rounds": 9,
+        "packet_records": [d3, d5, d7],
+        "packet_address_reuse_prefix": [32 if r == 5 or r == 7 and not anchored else 0 for r in range(9)],
+        "packet_strided_selects": [[r, g, 2] for r in (4, 6, 8) for g in range(32)],
+    }
+    out = tmp_path / "sched.json"
+    instructions, stats = build_tick_tock_kernel_ssa(
+        **(args_to_build_kwargs(output_json=str(out), **options) | {"verbose": False})
+    )
+    assert not stats["budget_exceeded"]
+    report = check(instructions, json.loads(out.read_bytes()))
+    assert report.ok, format_report(report)
+    _replay(instructions, options, path_depth=8)
+
+
+@pytest.mark.parametrize("resident_depth", [3, 5])
+def test_affine_carry_through_plain_tree_resident_records(resident_depth, tmp_path):
+    """Exercise both directions across Tree and Indices, then carry on to a raw window."""
+    import json
+
+    from verification.kernel_dataflow import check, format_report
+
+    options = _graded_options() | {"forest_height": 8, "rounds": 9}
+    groups = options["batch_size"] // 8
+    options["packet_records"] = [
+        {"depth": 3, "offset": 0, "fields": [2, 0, 1]},
+        {"depth": 5, "offset": 24, "fields": [2, 0, 1]},
+    ]
+    resident = next(record for record in options["packet_records"] if record["depth"] == resident_depth)
+    resident.update(offset=0, tree_resident=0 if resident_depth == 3 else 23)
+    if resident_depth == 3:
+        resident["stride"] = 4  # Cancel the even stride before taking its modular inverse.
+    options["packet_address_reuse_prefix"] = [groups if r in (5, 7) else 0 for r in range(options["rounds"])]
+    options["deep_pointer_mode"] = "window-flow"
+    options["deep_pointer_prefix"] = [groups if r >= 7 else 0 for r in range(options["rounds"])]
+    out = tmp_path / "schedule.json"
+    instructions, stats = build_tick_tock_kernel_ssa(
+        **(args_to_build_kwargs(output_json=str(out), **options) | {"verbose": False})
+    )
+    assert not stats["budget_exceeded"]
+    checked = check(instructions, json.loads(out.read_bytes()))
+    assert checked.ok, format_report(checked)
+    _replay_values(instructions, options)
+
+    protected = options | {"memory_contract": "frame-preserving"}
+    with pytest.raises(ValueError, match="memory contract does not allow it"):
+        build_tick_tock_kernel_ssa(**args_to_build_kwargs(**protected))

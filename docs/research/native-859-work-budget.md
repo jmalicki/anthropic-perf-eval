@@ -1,4 +1,44 @@
-# What the native 890 compiler must change to reach 859 cycles
+# Native compiler work budgets for 861 cycles and below
+
+## Full-program comparison at 880
+
+The packed native 880 issues **1,123 more arithmetic lanes** than the public 861. Their respective unused arithmetic capacity is 178 and 161 lanes. The 19-cycle difference is therefore 1,123 lanes of additional work plus 17 lanes of additional idle capacity. Even perfect arithmetic packing of the current workload needs 878 cycles. [Native 880 archive and replay](https://github.com/jmalicki/anthropic-perf-eval/pull/506) · [Public program provenance](public-kernels/README.md)
+
+All rows below used height 10, batch 256 and 16 rounds on the frozen simulator. Both seeds, 123 and 9241, gave these exact counts. A vector arithmetic slot issues eight lanes. FLOW includes executed jumps.
+
+| Executed work | Native 880 | Public 864, straight-line | Public 861 |
+|---|---:|---:|---:|
+| Arithmetic lanes | 52,622 | 51,665 | 51,499 |
+| Index/address lanes at rounds 5 / 7 / 9 | 448 / 512 / 512 | 256 / 256 / 256 | 256 / 0 / 256 |
+| Broadcast lanes | 232 | 48 | 48 |
+| LOAD / STORE / FLOW issues | 1,658 / 95 / 859 | 1,688 / 530 / 851 | 1,684 / 1,434 / 849 |
+| Arithmetic capacity remaining at 861 | −962 | −5 | +161 |
+
+The three highlighted address differences relative to 861 total **960 lanes**. Even matching all three would leave the compiler two lanes over the 861 capacity before packing losses. The same comparison against the straight-line 864 gives 704 lanes. Its broadcast difference contributes another 184. These are counts of different operations in measured programs. Any replacement must also pay for its tables, constants, payload selection and next-round address.
+
+### What the public programs do with STORE
+
+The provenance trace follows each executed memory load's base register back to its producer. It counts one issue for a vector load even when several lanes consume the loaded data. The table counts loads whose base came directly from a reloaded word, or from one arithmetic operation with at least one such operand. In both cases the traced reload read a version written earlier by the same kernel. An input pointer fetched from the original header earns no credit.
+
+| Dynamic path into an issued VLOAD address | Native 880 | Public 864 | Public 861 |
+|---|---:|---:|---:|
+| Reloaded word directly supplies the address | 0 | 0 | 256 |
+| Reloaded word feeds a multiply-add supplying the address | 0 | 256 | 0 |
+| Reloaded word feeds a subtraction supplying the address | 0 | 0 | 256 |
+
+Every counted path reloads a word from the disposable index array. The 864 case supplies an address operand for a multiply-add. The 861 can supply the complete pointer to a load. Its earlier packet provides a descendant pointer, the store bank gathers the selected pointer fields, and a reload delivers them for the next lookup. The producer and the next consumer both matter when costing this representation. The counters cover these particular path lengths on two executions. [Packet address trace](../studies/packet-fma-recurrence.md)
+
+At an 861-cycle horizon the native program has room for **64 more LOADs, 1,627 more STOREs and two more FLOW issues**. A new full-batch address form that adds two FLOW issues per eight-item group therefore needs to free 62 FLOW issues elsewhere. A scratch or memory table that supplies 256 items with one new scalar LOAD each exceeds the LOAD budget by 192. The public STORE counts suggest testing alternatives that use existing wide loads to deliver both a payload and an address ingredient. Their full programs also overwrite protected memory. A native implementation must price legal placement and restoration, including every extra trip to memory. [Public 864 frame effects](public-864-frozen-frame.md) · [Public 861 frame effects](public-861-frozen-frame.md)
+
+The native instruction digest is `98fd3b71b24a49beb43809840dd21fd42f6946bfbe6cfcd9fafad7b792877c7c`. To reproduce, decompress the native kernel JSON from the linked 880 archive, fetch the pinned public tapes using the provenance guide, and run the command below. JSON includes per-seed issue totals, signed capacity remaining at the target and `stored_address_inputs` grouped by opcode and memory region.
+
+```sh
+python -m scripts.lane_role_attribution "$NATIVE_880" \
+  artifacts/public-kernels/864.kernel.json artifacts/public-kernels/861.kernel.json \
+  --seeds 123 9241 --target-cycles 861
+```
+
+## Earlier 890 comparison
 
 The 890-cycle full native kernel executes 53,086 arithmetic lanes at height 10, batch 256 and 16 rounds. Each bundle can issue 12 scalar operations and six eight-lane vector operations, for 60 arithmetic lanes. At unchanged work even perfect packing takes at least 885 cycles. An 859-cycle kernel therefore needs to remove or move off arithmetic **at least 1,546 lanes**, plus one more lane for each arithmetic slot left idle in its new schedule. The current schedule leaves 314 arithmetic lanes idle. Its 860 FLOW operations also require at least one fewer FLOW issue, while its 1,659 LOADs fit within the 1,718-slot budget. These are necessary counts for this emitted workload. Each alternative still needs legal dependencies, memory and scratch placement. [Native record and strict replay](https://github.com/jmalicki/anthropic-perf-eval/pull/347)
 

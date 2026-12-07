@@ -63,3 +63,5 @@ mod tests {
         assert!(true);
     }
 }
+
+mod speculative_build;

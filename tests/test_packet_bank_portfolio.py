@@ -18,6 +18,7 @@ def test_allocation_failure_only_rejects_the_exact_replay(tmp_path):
     checked = []
 
     def build(**kwargs):
+        assert kwargs["speculative_build"]
         path = Path(kwargs["output_json"])
         if kwargs.get("emit_only"):
             assert kwargs["packet_grandchild_cpsat_choice"]
@@ -107,3 +108,61 @@ def test_scratch_diagnostic_is_opt_out_per_trial(tmp_path, monkeypatch):
     with pytest.raises(scheduler_rs.ScratchBudgetExceeded):
         scheduler_rs.build_tick_tock_kernel_ssa(**options)
     assert json.loads(diagnostic.read_text())["ssa_ops"]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "CPSAT_EXPORT_MODEL",
+        "CPSAT_EXPORT_MODEL_DIR",
+        "CPSAT_EXPORT_INFEASIBLE",
+        "CPSAT_WINDOW_PROBE",
+        "CPSAT_REPLAY_DIR",
+        "CPSAT_EXPORT_ONLY",
+        "SCHEDULER_DEADLOCK_DUMP",
+    ],
+)
+def test_portfolio_preserves_external_diagnostics(tmp_path, monkeypatch, name):
+    marker = tmp_path / "caller.json"
+    marker.write_text("caller sentinel")
+    monkeypatch.setenv(name, str(marker))
+
+    def unexpected(**options):
+        pytest.fail("discovery or trial started")
+
+    with pytest.raises(ValueError, match="fixed packet-bank plan"):
+        build_packet_bank_portfolio(unexpected, RuntimeError, {})
+    assert marker.read_text() == "caller sentinel"
+
+
+@pytest.mark.parametrize("name", ["CPSAT_WINDOW_PROBE", "CPSAT_EXPORT_ONLY", "CPSAT_REPLAY_DIR"])
+def test_native_speculative_build_refuses_fixed_graph_diagnostics(tmp_path, monkeypatch, name):
+    import scheduler_rs
+
+    marker = tmp_path / "caller.json"
+    marker.write_text("unchanged")
+    monkeypatch.setenv(name, str(marker))
+    monkeypatch.setenv("CPSAT_EXPORT_MODEL", str(marker))
+    with pytest.raises(ValueError, match="require a fixed packet-bank plan"):
+        scheduler_rs.build_tick_tock_kernel_ssa(
+            forest_height=3,
+            n_nodes=15,
+            batch_size=8,
+            rounds=3,
+            speculative_build=True,
+        )
+    assert marker.read_text() == "unchanged"
+
+
+def test_emit_only_skips_physical_portfolio():
+    assert build_packet_bank_portfolio(lambda **options: options, RuntimeError, {"emit_only": True}) == {
+        "emit_only": True
+    }
+
+
+def test_missing_selection_is_reported(tmp_path):
+    def build(**options):
+        Path(options["output_json"]).write_text("{}")
+
+    with pytest.raises(ValueError, match="no eligible allocation"):
+        build_packet_bank_portfolio(build, RuntimeError, {"output_json": str(tmp_path / "schedule.json")})

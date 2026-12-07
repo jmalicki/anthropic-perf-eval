@@ -30,7 +30,15 @@ def check_identity(original_bundles, bundles):
 def solve_fixed(graph, hint, original_bundles, deterministic_time, *, workers=4, seed=0, time_limit=600.0):
     """Check the original dependence graph and issue widths before returning an emitted tape."""
     schedule, shifted, info = cpsat(
-        graph, hint, deterministic_time, time_limit, workers=workers, valu_shift=False, log=False, seed=seed
+        graph,
+        hint,
+        deterministic_time,
+        time_limit,
+        workers=workers,
+        valu_shift=False,
+        log=False,
+        seed=seed,
+        retry_without_hint=True,
     )
     result = info | dict(budget=deterministic_time, workers=workers, seed=seed, valu_shift=False)
     if schedule is None:
@@ -42,4 +50,9 @@ def solve_fixed(graph, hint, original_bundles, deterministic_time, *, workers=4,
         raise ValueError(f"fixed-instruction schedule violates the lifted graph: {errors[:4]}")
     bundles = emit(graph, schedule)
     check_identity(original_bundles, bundles)
-    return result | dict(bundles=bundles, instruction_identity=True, graph_checked=True)
+    return result | dict(
+        bundles=bundles,
+        instruction_identity=True,
+        graph_checked=True,
+        returned_hint_clocks=schedule == list(hint),
+    )

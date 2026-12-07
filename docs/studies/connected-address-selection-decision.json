@@ -1,0 +1,2618 @@
+{
+  "base_revision": "188b1f3e3a61e2a34cbcc75e4e3d7890cde085ea",
+  "profile_revision": "0965102a2457",
+  "seed_sha256": "ac7db31a3dd4d6e91c1fa4b3ece517e8fc9b5230d65b47915c427ef006cf1daa",
+  "resolved_seed_sha256": "fddc5b390a6fd6c184649bdc3c1faa5519f3a5191b4a364360c47e7a3bd9f8f9",
+  "eligible_sites": [
+    [
+      5,
+      0
+    ],
+    [
+      5,
+      1
+    ],
+    [
+      5,
+      2
+    ],
+    [
+      5,
+      3
+    ],
+    [
+      5,
+      4
+    ],
+    [
+      5,
+      5
+    ],
+    [
+      5,
+      6
+    ],
+    [
+      5,
+      7
+    ],
+    [
+      5,
+      8
+    ],
+    [
+      5,
+      9
+    ],
+    [
+      5,
+      10
+    ],
+    [
+      5,
+      11
+    ],
+    [
+      5,
+      12
+    ],
+    [
+      5,
+      13
+    ],
+    [
+      5,
+      14
+    ],
+    [
+      5,
+      15
+    ],
+    [
+      5,
+      16
+    ],
+    [
+      5,
+      17
+    ],
+    [
+      5,
+      18
+    ],
+    [
+      5,
+      19
+    ],
+    [
+      5,
+      20
+    ],
+    [
+      5,
+      21
+    ],
+    [
+      5,
+      22
+    ],
+    [
+      5,
+      23
+    ],
+    [
+      5,
+      24
+    ],
+    [
+      5,
+      25
+    ],
+    [
+      5,
+      26
+    ],
+    [
+      5,
+      27
+    ],
+    [
+      5,
+      28
+    ],
+    [
+      5,
+      29
+    ],
+    [
+      5,
+      30
+    ],
+    [
+      5,
+      31
+    ],
+    [
+      7,
+      0
+    ],
+    [
+      7,
+      1
+    ],
+    [
+      7,
+      2
+    ],
+    [
+      7,
+      3
+    ],
+    [
+      7,
+      4
+    ],
+    [
+      7,
+      5
+    ],
+    [
+      7,
+      6
+    ],
+    [
+      7,
+      7
+    ],
+    [
+      7,
+      8
+    ],
+    [
+      7,
+      9
+    ],
+    [
+      7,
+      10
+    ],
+    [
+      7,
+      11
+    ],
+    [
+      7,
+      12
+    ],
+    [
+      7,
+      13
+    ],
+    [
+      7,
+      14
+    ],
+    [
+      7,
+      15
+    ],
+    [
+      7,
+      16
+    ],
+    [
+      7,
+      17
+    ],
+    [
+      7,
+      18
+    ],
+    [
+      7,
+      19
+    ],
+    [
+      7,
+      20
+    ],
+    [
+      7,
+      21
+    ],
+    [
+      7,
+      22
+    ],
+    [
+      7,
+      23
+    ],
+    [
+      7,
+      24
+    ],
+    [
+      7,
+      25
+    ],
+    [
+      7,
+      26
+    ],
+    [
+      7,
+      27
+    ],
+    [
+      7,
+      28
+    ],
+    [
+      7,
+      29
+    ],
+    [
+      7,
+      30
+    ],
+    [
+      7,
+      31
+    ]
+  ],
+  "all_basic_issues": {
+    "alu": 10456,
+    "valu": 5283,
+    "load": 1654,
+    "store": 95,
+    "flow": 844
+  },
+  "fixed_build_options_match": true,
+  "joint_setup_profiles": [
+    {
+      "modes": [
+        "off",
+        "off"
+      ],
+      "probe_sites": [],
+      "setup_delta": {
+        "alu": 0,
+        "valu": 0,
+        "load": 0,
+        "store": 0,
+        "flow": 0
+      }
+    },
+    {
+      "modes": [
+        "off",
+        "some"
+      ],
+      "probe_sites": [
+        [
+          7,
+          0
+        ]
+      ],
+      "setup_delta": {
+        "alu": -38,
+        "valu": 7,
+        "load": 1,
+        "store": 0,
+        "flow": 1
+      }
+    },
+    {
+      "modes": [
+        "off",
+        "all"
+      ],
+      "probe_sites": [
+        [
+          7,
+          0
+        ],
+        [
+          7,
+          1
+        ],
+        [
+          7,
+          2
+        ],
+        [
+          7,
+          3
+        ],
+        [
+          7,
+          4
+        ],
+        [
+          7,
+          5
+        ],
+        [
+          7,
+          6
+        ],
+        [
+          7,
+          7
+        ],
+        [
+          7,
+          8
+        ],
+        [
+          7,
+          9
+        ],
+        [
+          7,
+          10
+        ],
+        [
+          7,
+          11
+        ],
+        [
+          7,
+          12
+        ],
+        [
+          7,
+          13
+        ],
+        [
+          7,
+          14
+        ],
+        [
+          7,
+          15
+        ],
+        [
+          7,
+          16
+        ],
+        [
+          7,
+          17
+        ],
+        [
+          7,
+          18
+        ],
+        [
+          7,
+          19
+        ],
+        [
+          7,
+          20
+        ],
+        [
+          7,
+          21
+        ],
+        [
+          7,
+          22
+        ],
+        [
+          7,
+          23
+        ],
+        [
+          7,
+          24
+        ],
+        [
+          7,
+          25
+        ],
+        [
+          7,
+          26
+        ],
+        [
+          7,
+          27
+        ],
+        [
+          7,
+          28
+        ],
+        [
+          7,
+          29
+        ],
+        [
+          7,
+          30
+        ],
+        [
+          7,
+          31
+        ]
+      ],
+      "setup_delta": {
+        "alu": -1294,
+        "valu": 164,
+        "load": 2,
+        "store": 0,
+        "flow": 0
+      }
+    },
+    {
+      "modes": [
+        "some",
+        "off"
+      ],
+      "probe_sites": [
+        [
+          5,
+          0
+        ]
+      ],
+      "setup_delta": {
+        "alu": -54,
+        "valu": 9,
+        "load": 1,
+        "store": 0,
+        "flow": 1
+      }
+    },
+    {
+      "modes": [
+        "some",
+        "some"
+      ],
+      "probe_sites": [
+        [
+          5,
+          0
+        ],
+        [
+          7,
+          0
+        ]
+      ],
+      "setup_delta": {
+        "alu": 12,
+        "valu": 3,
+        "load": 1,
+        "store": 0,
+        "flow": 1
+      }
+    },
+    {
+      "modes": [
+        "some",
+        "all"
+      ],
+      "probe_sites": [
+        [
+          5,
+          0
+        ],
+        [
+          7,
+          0
+        ],
+        [
+          7,
+          1
+        ],
+        [
+          7,
+          2
+        ],
+        [
+          7,
+          3
+        ],
+        [
+          7,
+          4
+        ],
+        [
+          7,
+          5
+        ],
+        [
+          7,
+          6
+        ],
+        [
+          7,
+          7
+        ],
+        [
+          7,
+          8
+        ],
+        [
+          7,
+          9
+        ],
+        [
+          7,
+          10
+        ],
+        [
+          7,
+          11
+        ],
+        [
+          7,
+          12
+        ],
+        [
+          7,
+          13
+        ],
+        [
+          7,
+          14
+        ],
+        [
+          7,
+          15
+        ],
+        [
+          7,
+          16
+        ],
+        [
+          7,
+          17
+        ],
+        [
+          7,
+          18
+        ],
+        [
+          7,
+          19
+        ],
+        [
+          7,
+          20
+        ],
+        [
+          7,
+          21
+        ],
+        [
+          7,
+          22
+        ],
+        [
+          7,
+          23
+        ],
+        [
+          7,
+          24
+        ],
+        [
+          7,
+          25
+        ],
+        [
+          7,
+          26
+        ],
+        [
+          7,
+          27
+        ],
+        [
+          7,
+          28
+        ],
+        [
+          7,
+          29
+        ],
+        [
+          7,
+          30
+        ],
+        [
+          7,
+          31
+        ]
+      ],
+      "setup_delta": {
+        "alu": -1324,
+        "valu": 170,
+        "load": 1,
+        "store": 0,
+        "flow": 1
+      }
+    },
+    {
+      "modes": [
+        "all",
+        "off"
+      ],
+      "probe_sites": [
+        [
+          5,
+          0
+        ],
+        [
+          5,
+          1
+        ],
+        [
+          5,
+          2
+        ],
+        [
+          5,
+          3
+        ],
+        [
+          5,
+          4
+        ],
+        [
+          5,
+          5
+        ],
+        [
+          5,
+          6
+        ],
+        [
+          5,
+          7
+        ],
+        [
+          5,
+          8
+        ],
+        [
+          5,
+          9
+        ],
+        [
+          5,
+          10
+        ],
+        [
+          5,
+          11
+        ],
+        [
+          5,
+          12
+        ],
+        [
+          5,
+          13
+        ],
+        [
+          5,
+          14
+        ],
+        [
+          5,
+          15
+        ],
+        [
+          5,
+          16
+        ],
+        [
+          5,
+          17
+        ],
+        [
+          5,
+          18
+        ],
+        [
+          5,
+          19
+        ],
+        [
+          5,
+          20
+        ],
+        [
+          5,
+          21
+        ],
+        [
+          5,
+          22
+        ],
+        [
+          5,
+          23
+        ],
+        [
+          5,
+          24
+        ],
+        [
+          5,
+          25
+        ],
+        [
+          5,
+          26
+        ],
+        [
+          5,
+          27
+        ],
+        [
+          5,
+          28
+        ],
+        [
+          5,
+          29
+        ],
+        [
+          5,
+          30
+        ],
+        [
+          5,
+          31
+        ]
+      ],
+      "setup_delta": {
+        "alu": -1390,
+        "valu": 176,
+        "load": 2,
+        "store": 0,
+        "flow": 0
+      }
+    },
+    {
+      "modes": [
+        "all",
+        "some"
+      ],
+      "probe_sites": [
+        [
+          5,
+          0
+        ],
+        [
+          5,
+          1
+        ],
+        [
+          5,
+          2
+        ],
+        [
+          5,
+          3
+        ],
+        [
+          5,
+          4
+        ],
+        [
+          5,
+          5
+        ],
+        [
+          5,
+          6
+        ],
+        [
+          5,
+          7
+        ],
+        [
+          5,
+          8
+        ],
+        [
+          5,
+          9
+        ],
+        [
+          5,
+          10
+        ],
+        [
+          5,
+          11
+        ],
+        [
+          5,
+          12
+        ],
+        [
+          5,
+          13
+        ],
+        [
+          5,
+          14
+        ],
+        [
+          5,
+          15
+        ],
+        [
+          5,
+          16
+        ],
+        [
+          5,
+          17
+        ],
+        [
+          5,
+          18
+        ],
+        [
+          5,
+          19
+        ],
+        [
+          5,
+          20
+        ],
+        [
+          5,
+          21
+        ],
+        [
+          5,
+          22
+        ],
+        [
+          5,
+          23
+        ],
+        [
+          5,
+          24
+        ],
+        [
+          5,
+          25
+        ],
+        [
+          5,
+          26
+        ],
+        [
+          5,
+          27
+        ],
+        [
+          5,
+          28
+        ],
+        [
+          5,
+          29
+        ],
+        [
+          5,
+          30
+        ],
+        [
+          5,
+          31
+        ],
+        [
+          7,
+          0
+        ]
+      ],
+      "setup_delta": {
+        "alu": -1476,
+        "valu": 189,
+        "load": 1,
+        "store": 0,
+        "flow": 1
+      }
+    },
+    {
+      "modes": [
+        "all",
+        "all"
+      ],
+      "probe_sites": [
+        [
+          5,
+          0
+        ],
+        [
+          5,
+          1
+        ],
+        [
+          5,
+          2
+        ],
+        [
+          5,
+          3
+        ],
+        [
+          5,
+          4
+        ],
+        [
+          5,
+          5
+        ],
+        [
+          5,
+          6
+        ],
+        [
+          5,
+          7
+        ],
+        [
+          5,
+          8
+        ],
+        [
+          5,
+          9
+        ],
+        [
+          5,
+          10
+        ],
+        [
+          5,
+          11
+        ],
+        [
+          5,
+          12
+        ],
+        [
+          5,
+          13
+        ],
+        [
+          5,
+          14
+        ],
+        [
+          5,
+          15
+        ],
+        [
+          5,
+          16
+        ],
+        [
+          5,
+          17
+        ],
+        [
+          5,
+          18
+        ],
+        [
+          5,
+          19
+        ],
+        [
+          5,
+          20
+        ],
+        [
+          5,
+          21
+        ],
+        [
+          5,
+          22
+        ],
+        [
+          5,
+          23
+        ],
+        [
+          5,
+          24
+        ],
+        [
+          5,
+          25
+        ],
+        [
+          5,
+          26
+        ],
+        [
+          5,
+          27
+        ],
+        [
+          5,
+          28
+        ],
+        [
+          5,
+          29
+        ],
+        [
+          5,
+          30
+        ],
+        [
+          5,
+          31
+        ],
+        [
+          7,
+          0
+        ],
+        [
+          7,
+          1
+        ],
+        [
+          7,
+          2
+        ],
+        [
+          7,
+          3
+        ],
+        [
+          7,
+          4
+        ],
+        [
+          7,
+          5
+        ],
+        [
+          7,
+          6
+        ],
+        [
+          7,
+          7
+        ],
+        [
+          7,
+          8
+        ],
+        [
+          7,
+          9
+        ],
+        [
+          7,
+          10
+        ],
+        [
+          7,
+          11
+        ],
+        [
+          7,
+          12
+        ],
+        [
+          7,
+          13
+        ],
+        [
+          7,
+          14
+        ],
+        [
+          7,
+          15
+        ],
+        [
+          7,
+          16
+        ],
+        [
+          7,
+          17
+        ],
+        [
+          7,
+          18
+        ],
+        [
+          7,
+          19
+        ],
+        [
+          7,
+          20
+        ],
+        [
+          7,
+          21
+        ],
+        [
+          7,
+          22
+        ],
+        [
+          7,
+          23
+        ],
+        [
+          7,
+          24
+        ],
+        [
+          7,
+          25
+        ],
+        [
+          7,
+          26
+        ],
+        [
+          7,
+          27
+        ],
+        [
+          7,
+          28
+        ],
+        [
+          7,
+          29
+        ],
+        [
+          7,
+          30
+        ],
+        [
+          7,
+          31
+        ]
+      ],
+      "setup_delta": {
+        "alu": -2972,
+        "valu": 376,
+        "load": 2,
+        "store": 0,
+        "flow": 0
+      }
+    }
+  ],
+  "deterministic_budget_per_solve": 10.0,
+  "reduced_oracle": {
+    "status": "OPTIMAL",
+    "objective": 879,
+    "objective_lower": 879.0,
+    "deterministic_time": 0.00010742480846561376,
+    "tie_status": "LIMIT",
+    "ties_complete": false,
+    "path_coverage_complete": true,
+    "cover_paths": [
+      [
+        "some/off"
+      ]
+    ],
+    "model_sizes": {
+      "variables": 210,
+      "constraints": 197,
+      "intervals": 0
+    },
+    "sites": [
+      [
+        5,
+        0
+      ],
+      [
+        5,
+        31
+      ],
+      [
+        7,
+        0
+      ],
+      [
+        7,
+        31
+      ]
+    ],
+    "candidate_count": 16,
+    "actual_optimum": 879,
+    "actual_instances": [
+      {
+        "sites": [],
+        "issues": {
+          "alu": 10456,
+          "valu": 5283,
+          "load": 1654,
+          "store": 95,
+          "flow": 844
+        },
+        "work_floor": 879
+      },
+      {
+        "sites": [
+          [
+            7,
+            31
+          ]
+        ],
+        "issues": {
+          "alu": 10450,
+          "valu": 5285,
+          "load": 1656,
+          "store": 95,
+          "flow": 846
+        },
+        "work_floor": 879
+      },
+      {
+        "sites": [
+          [
+            7,
+            0
+          ]
+        ],
+        "issues": {
+          "alu": 10418,
+          "valu": 5289,
+          "load": 1655,
+          "store": 95,
+          "flow": 847
+        },
+        "work_floor": 879
+      },
+      {
+        "sites": [
+          [
+            7,
+            0
+          ],
+          [
+            7,
+            31
+          ]
+        ],
+        "issues": {
+          "alu": 10402,
+          "valu": 5290,
+          "load": 1656,
+          "store": 95,
+          "flow": 848
+        },
+        "work_floor": 879
+      },
+      {
+        "sites": [
+          [
+            5,
+            31
+          ]
+        ],
+        "issues": {
+          "alu": 10466,
+          "valu": 5283,
+          "load": 1656,
+          "store": 95,
+          "flow": 846
+        },
+        "work_floor": 879
+      },
+      {
+        "sites": [
+          [
+            5,
+            31
+          ],
+          [
+            7,
+            31
+          ]
+        ],
+        "issues": {
+          "alu": 10460,
+          "valu": 5285,
+          "load": 1656,
+          "store": 95,
+          "flow": 848
+        },
+        "work_floor": 879
+      },
+      {
+        "sites": [
+          [
+            5,
+            31
+          ],
+          [
+            7,
+            0
+          ]
+        ],
+        "issues": {
+          "alu": 10436,
+          "valu": 5288,
+          "load": 1655,
+          "store": 95,
+          "flow": 849
+        },
+        "work_floor": 879
+      },
+      {
+        "sites": [
+          [
+            5,
+            31
+          ],
+          [
+            7,
+            0
+          ],
+          [
+            7,
+            31
+          ]
+        ],
+        "issues": {
+          "alu": 10428,
+          "valu": 5288,
+          "load": 1656,
+          "store": 95,
+          "flow": 850
+        },
+        "work_floor": 879
+      },
+      {
+        "sites": [
+          [
+            5,
+            0
+          ]
+        ],
+        "issues": {
+          "alu": 10402,
+          "valu": 5291,
+          "load": 1655,
+          "store": 95,
+          "flow": 847
+        },
+        "work_floor": 879
+      },
+      {
+        "sites": [
+          [
+            5,
+            0
+          ],
+          [
+            7,
+            31
+          ]
+        ],
+        "issues": {
+          "alu": 10460,
+          "valu": 5285,
+          "load": 1655,
+          "store": 95,
+          "flow": 849
+        },
+        "work_floor": 879
+      },
+      {
+        "sites": [
+          [
+            5,
+            0
+          ],
+          [
+            7,
+            0
+          ]
+        ],
+        "issues": {
+          "alu": 10468,
+          "valu": 5284,
+          "load": 1655,
+          "store": 95,
+          "flow": 849
+        },
+        "work_floor": 879
+      },
+      {
+        "sites": [
+          [
+            5,
+            0
+          ],
+          [
+            7,
+            0
+          ],
+          [
+            7,
+            31
+          ]
+        ],
+        "issues": {
+          "alu": 10476,
+          "valu": 5282,
+          "load": 1655,
+          "store": 95,
+          "flow": 851
+        },
+        "work_floor": 879
+      },
+      {
+        "sites": [
+          [
+            5,
+            0
+          ],
+          [
+            5,
+            31
+          ]
+        ],
+        "issues": {
+          "alu": 10474,
+          "valu": 5281,
+          "load": 1656,
+          "store": 95,
+          "flow": 848
+        },
+        "work_floor": 879
+      },
+      {
+        "sites": [
+          [
+            5,
+            0
+          ],
+          [
+            5,
+            31
+          ],
+          [
+            7,
+            31
+          ]
+        ],
+        "issues": {
+          "alu": 10468,
+          "valu": 5283,
+          "load": 1656,
+          "store": 95,
+          "flow": 850
+        },
+        "work_floor": 879
+      },
+      {
+        "sites": [
+          [
+            5,
+            0
+          ],
+          [
+            5,
+            31
+          ],
+          [
+            7,
+            0
+          ]
+        ],
+        "issues": {
+          "alu": 10476,
+          "valu": 5282,
+          "load": 1655,
+          "store": 95,
+          "flow": 851
+        },
+        "work_floor": 879
+      },
+      {
+        "sites": [
+          [
+            5,
+            0
+          ],
+          [
+            5,
+            31
+          ],
+          [
+            7,
+            0
+          ],
+          [
+            7,
+            31
+          ]
+        ],
+        "issues": {
+          "alu": 10460,
+          "valu": 5283,
+          "load": 1656,
+          "store": 95,
+          "flow": 852
+        },
+        "work_floor": 879
+      }
+    ],
+    "chosen_providers": [
+      "address:5:0:basic",
+      "address:5:1:basic",
+      "address:5:2:basic",
+      "address:5:3:basic",
+      "address:5:4:basic",
+      "address:5:5:basic",
+      "address:5:6:basic",
+      "address:5:7:basic",
+      "address:5:8:basic",
+      "address:5:9:basic",
+      "address:5:10:basic",
+      "address:5:11:basic",
+      "address:5:12:basic",
+      "address:5:13:basic",
+      "address:5:14:basic",
+      "address:5:15:basic",
+      "address:5:16:basic",
+      "address:5:17:basic",
+      "address:5:18:basic",
+      "address:5:19:basic",
+      "address:5:20:basic",
+      "address:5:21:basic",
+      "address:5:22:basic",
+      "address:5:23:basic",
+      "address:5:24:basic",
+      "address:5:25:basic",
+      "address:5:26:basic",
+      "address:5:27:basic",
+      "address:5:28:basic",
+      "address:5:29:basic",
+      "address:5:30:basic",
+      "address:5:31:full",
+      "setup:5:some",
+      "address:7:0:basic",
+      "address:7:1:basic",
+      "address:7:2:basic",
+      "address:7:3:basic",
+      "address:7:4:basic",
+      "address:7:5:basic",
+      "address:7:6:basic",
+      "address:7:7:basic",
+      "address:7:8:basic",
+      "address:7:9:basic",
+      "address:7:10:basic",
+      "address:7:11:basic",
+      "address:7:12:basic",
+      "address:7:13:basic",
+      "address:7:14:basic",
+      "address:7:15:basic",
+      "address:7:16:basic",
+      "address:7:17:basic",
+      "address:7:18:basic",
+      "address:7:19:basic",
+      "address:7:20:basic",
+      "address:7:21:basic",
+      "address:7:22:basic",
+      "address:7:23:basic",
+      "address:7:24:basic",
+      "address:7:25:basic",
+      "address:7:26:basic",
+      "address:7:27:basic",
+      "address:7:28:basic",
+      "address:7:29:basic",
+      "address:7:30:basic",
+      "address:7:31:basic",
+      "setup:7:off"
+    ],
+    "issue_profile_mismatches": [
+      [
+        [
+          7,
+          31
+        ]
+      ],
+      [
+        [
+          7,
+          0
+        ],
+        [
+          7,
+          31
+        ]
+      ],
+      [
+        [
+          5,
+          31
+        ]
+      ],
+      [
+        [
+          5,
+          31
+        ],
+        [
+          7,
+          31
+        ]
+      ],
+      [
+        [
+          5,
+          31
+        ],
+        [
+          7,
+          0
+        ],
+        [
+          7,
+          31
+        ]
+      ],
+      [
+        [
+          5,
+          0
+        ],
+        [
+          5,
+          31
+        ]
+      ],
+      [
+        [
+          5,
+          0
+        ],
+        [
+          5,
+          31
+        ],
+        [
+          7,
+          31
+        ]
+      ],
+      [
+        [
+          5,
+          0
+        ],
+        [
+          5,
+          31
+        ],
+        [
+          7,
+          0
+        ],
+        [
+          7,
+          31
+        ]
+      ]
+    ]
+  },
+  "ranking_proofs": {
+    "pooled": {
+      "status": "OPTIMAL",
+      "objective": 877,
+      "objective_lower": 877,
+      "deterministic_time": 0.009088103341513259,
+      "selection_score": 34,
+      "rank_objective": 37745,
+      "rank_objective_lower": 37745.0,
+      "tie_status": "LIMIT",
+      "ties_complete": false,
+      "path_coverage_complete": true,
+      "cover_paths": [
+        [
+          "off/some"
+        ],
+        [
+          "off/some"
+        ],
+        [
+          "off/some"
+        ],
+        [
+          "off/some"
+        ]
+      ],
+      "model_sizes": {
+        "variables": 211,
+        "constraints": 218,
+        "intervals": 0
+      }
+    },
+    "window": {
+      "status": "OPTIMAL",
+      "objective": 879,
+      "objective_lower": null,
+      "deterministic_time": 0.004263568185277565,
+      "selection_score": 32,
+      "rank_objective": 34095,
+      "rank_objective_lower": 34095.0,
+      "tie_status": "LIMIT",
+      "ties_complete": false,
+      "path_coverage_complete": true,
+      "cover_paths": [
+        [
+          "some/some"
+        ],
+        [
+          "some/some"
+        ],
+        [
+          "some/some"
+        ],
+        [
+          "off/some"
+        ]
+      ],
+      "model_sizes": {
+        "variables": 211,
+        "constraints": 218,
+        "intervals": 0
+      }
+    }
+  },
+  "control": {
+    "issues": {
+      "alu": 10474,
+      "valu": 5275,
+      "load": 1656,
+      "store": 95,
+      "flow": 860
+    },
+    "scratch_peak": 1235,
+    "cycles": 884,
+    "samples": [
+      {
+        "layout": "problem",
+        "seed": 123,
+        "cycles": 884
+      },
+      {
+        "layout": "problem",
+        "seed": 9241,
+        "cycles": 884
+      },
+      {
+        "layout": "upstream.tests.frozen_problem",
+        "seed": 123,
+        "cycles": 884
+      },
+      {
+        "layout": "upstream.tests.frozen_problem",
+        "seed": 9241,
+        "cycles": 884
+      }
+    ],
+    "dataflow_proved": true,
+    "instr_sha256": "03078db45b7f5412c0a939a90b565c7569274ed76017c6640ab56b09c34c875c",
+    "sites": [
+      [
+        5,
+        0
+      ],
+      [
+        5,
+        1
+      ],
+      [
+        5,
+        2
+      ],
+      [
+        5,
+        3
+      ],
+      [
+        5,
+        4
+      ],
+      [
+        5,
+        5
+      ],
+      [
+        5,
+        6
+      ],
+      [
+        5,
+        7
+      ]
+    ],
+    "native_work_floor": 878,
+    "arithmetic_lanes": 52674
+  },
+  "picks": [
+    {
+      "issues": {
+        "alu": 10330,
+        "valu": 5285,
+        "load": 1656,
+        "store": 95,
+        "flow": 876
+      },
+      "scratch_peak": 1275,
+      "cycles": 886,
+      "samples": [
+        {
+          "layout": "problem",
+          "seed": 123,
+          "cycles": 886
+        },
+        {
+          "layout": "problem",
+          "seed": 9241,
+          "cycles": 886
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123,
+          "cycles": 886
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241,
+          "cycles": 886
+        }
+      ],
+      "dataflow_proved": true,
+      "instr_sha256": "cfe25a22937b640a20a65e2a217c873d15d584eedfcabc7ca89cc52018a5e1c2",
+      "tag": "pick-0",
+      "sites": [
+        [
+          7,
+          5
+        ],
+        [
+          7,
+          6
+        ],
+        [
+          7,
+          13
+        ],
+        [
+          7,
+          14
+        ],
+        [
+          7,
+          15
+        ],
+        [
+          7,
+          16
+        ],
+        [
+          7,
+          17
+        ],
+        [
+          7,
+          21
+        ],
+        [
+          7,
+          22
+        ],
+        [
+          7,
+          23
+        ],
+        [
+          7,
+          24
+        ],
+        [
+          7,
+          25
+        ],
+        [
+          7,
+          26
+        ],
+        [
+          7,
+          27
+        ],
+        [
+          7,
+          29
+        ],
+        [
+          7,
+          30
+        ]
+      ],
+      "ranking": "pooled",
+      "native_work_floor": 877,
+      "projected_issues": {
+        "alu": 10418,
+        "valu": 5274,
+        "load": 1655,
+        "store": 95,
+        "flow": 877
+      },
+      "projected_work_floor": 877,
+      "arithmetic_lanes": 52610,
+      "cycles_delta": 2
+    },
+    {
+      "issues": {
+        "alu": 10338,
+        "valu": 5284,
+        "load": 1656,
+        "store": 95,
+        "flow": 876
+      },
+      "scratch_peak": 1307,
+      "cycles": 886,
+      "samples": [
+        {
+          "layout": "problem",
+          "seed": 123,
+          "cycles": 886
+        },
+        {
+          "layout": "problem",
+          "seed": 9241,
+          "cycles": 886
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123,
+          "cycles": 886
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241,
+          "cycles": 886
+        }
+      ],
+      "dataflow_proved": true,
+      "instr_sha256": "3ca54f9ab8749ab568a1b5bccd3019de9ce099856af2f55f0361397f83f21e63",
+      "tag": "pick-1",
+      "sites": [
+        [
+          7,
+          14
+        ],
+        [
+          7,
+          15
+        ],
+        [
+          7,
+          16
+        ],
+        [
+          7,
+          18
+        ],
+        [
+          7,
+          19
+        ],
+        [
+          7,
+          20
+        ],
+        [
+          7,
+          21
+        ],
+        [
+          7,
+          22
+        ],
+        [
+          7,
+          23
+        ],
+        [
+          7,
+          24
+        ],
+        [
+          7,
+          25
+        ],
+        [
+          7,
+          26
+        ],
+        [
+          7,
+          27
+        ],
+        [
+          7,
+          28
+        ],
+        [
+          7,
+          30
+        ],
+        [
+          7,
+          31
+        ]
+      ],
+      "ranking": "pooled",
+      "native_work_floor": 877,
+      "projected_issues": {
+        "alu": 10418,
+        "valu": 5274,
+        "load": 1655,
+        "store": 95,
+        "flow": 877
+      },
+      "projected_work_floor": 877,
+      "arithmetic_lanes": 52610,
+      "cycles_delta": 2
+    },
+    {
+      "issues": {
+        "alu": 10298,
+        "valu": 5289,
+        "load": 1656,
+        "store": 95,
+        "flow": 876
+      },
+      "scratch_peak": 1278,
+      "cycles": 886,
+      "samples": [
+        {
+          "layout": "problem",
+          "seed": 123,
+          "cycles": 886
+        },
+        {
+          "layout": "problem",
+          "seed": 9241,
+          "cycles": 886
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123,
+          "cycles": 886
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241,
+          "cycles": 886
+        }
+      ],
+      "dataflow_proved": true,
+      "instr_sha256": "851fab87f65ad53042d7660030a1e97f1bde61294f200e27716cf6cac0850bec",
+      "tag": "pick-2",
+      "sites": [
+        [
+          7,
+          14
+        ],
+        [
+          7,
+          15
+        ],
+        [
+          7,
+          16
+        ],
+        [
+          7,
+          17
+        ],
+        [
+          7,
+          19
+        ],
+        [
+          7,
+          20
+        ],
+        [
+          7,
+          21
+        ],
+        [
+          7,
+          22
+        ],
+        [
+          7,
+          23
+        ],
+        [
+          7,
+          24
+        ],
+        [
+          7,
+          25
+        ],
+        [
+          7,
+          26
+        ],
+        [
+          7,
+          27
+        ],
+        [
+          7,
+          28
+        ],
+        [
+          7,
+          30
+        ],
+        [
+          7,
+          31
+        ]
+      ],
+      "ranking": "pooled",
+      "native_work_floor": 877,
+      "projected_issues": {
+        "alu": 10418,
+        "valu": 5274,
+        "load": 1655,
+        "store": 95,
+        "flow": 877
+      },
+      "projected_work_floor": 877,
+      "arithmetic_lanes": 52610,
+      "cycles_delta": 2
+    },
+    {
+      "issues": {
+        "alu": 10234,
+        "valu": 5297,
+        "load": 1656,
+        "store": 95,
+        "flow": 876
+      },
+      "scratch_peak": 1210,
+      "cycles": 888,
+      "samples": [
+        {
+          "layout": "problem",
+          "seed": 123,
+          "cycles": 888
+        },
+        {
+          "layout": "problem",
+          "seed": 9241,
+          "cycles": 888
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123,
+          "cycles": 888
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241,
+          "cycles": 888
+        }
+      ],
+      "dataflow_proved": true,
+      "instr_sha256": "ba667b3fe7d9242e7573febf5a0d479f1b7953fcb722d7ddfe44a9e15761df94",
+      "tag": "pick-3",
+      "sites": [
+        [
+          7,
+          0
+        ],
+        [
+          7,
+          3
+        ],
+        [
+          7,
+          5
+        ],
+        [
+          7,
+          7
+        ],
+        [
+          7,
+          8
+        ],
+        [
+          7,
+          10
+        ],
+        [
+          7,
+          11
+        ],
+        [
+          7,
+          12
+        ],
+        [
+          7,
+          14
+        ],
+        [
+          7,
+          15
+        ],
+        [
+          7,
+          18
+        ],
+        [
+          7,
+          20
+        ],
+        [
+          7,
+          22
+        ],
+        [
+          7,
+          23
+        ],
+        [
+          7,
+          26
+        ],
+        [
+          7,
+          31
+        ]
+      ],
+      "ranking": "pooled",
+      "native_work_floor": 877,
+      "projected_issues": {
+        "alu": 10418,
+        "valu": 5274,
+        "load": 1655,
+        "store": 95,
+        "flow": 877
+      },
+      "projected_work_floor": 877,
+      "arithmetic_lanes": 52610,
+      "cycles_delta": 4
+    },
+    {
+      "issues": {
+        "alu": 10428,
+        "valu": 5283,
+        "load": 1656,
+        "store": 95,
+        "flow": 860
+      },
+      "scratch_peak": 1319,
+      "cycles": 885,
+      "samples": [
+        {
+          "layout": "problem",
+          "seed": 123,
+          "cycles": 885
+        },
+        {
+          "layout": "problem",
+          "seed": 9241,
+          "cycles": 885
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123,
+          "cycles": 885
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241,
+          "cycles": 885
+        }
+      ],
+      "dataflow_proved": true,
+      "instr_sha256": "adfa4d31a8bc5b89fe4325cab14ea511666a6a4d45456534a5f8051979181939",
+      "tag": "pick-4",
+      "sites": [
+        [
+          5,
+          8
+        ],
+        [
+          5,
+          14
+        ],
+        [
+          5,
+          22
+        ],
+        [
+          5,
+          26
+        ],
+        [
+          5,
+          29
+        ],
+        [
+          5,
+          30
+        ],
+        [
+          5,
+          31
+        ],
+        [
+          7,
+          31
+        ]
+      ],
+      "ranking": "window",
+      "native_work_floor": 879,
+      "projected_issues": {
+        "alu": 10468,
+        "valu": 5278,
+        "load": 1655,
+        "store": 95,
+        "flow": 861
+      },
+      "projected_work_floor": 879,
+      "arithmetic_lanes": 52692,
+      "cycles_delta": 1
+    },
+    {
+      "issues": {
+        "alu": 10428,
+        "valu": 5283,
+        "load": 1656,
+        "store": 95,
+        "flow": 860
+      },
+      "scratch_peak": 1298,
+      "cycles": 885,
+      "samples": [
+        {
+          "layout": "problem",
+          "seed": 123,
+          "cycles": 885
+        },
+        {
+          "layout": "problem",
+          "seed": 9241,
+          "cycles": 885
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123,
+          "cycles": 885
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241,
+          "cycles": 885
+        }
+      ],
+      "dataflow_proved": true,
+      "instr_sha256": "c6bfde0d13c012f0ab02e98ef981d123d0ee11d13a8e052e7f1d827a33705ac3",
+      "tag": "pick-5",
+      "sites": [
+        [
+          5,
+          8
+        ],
+        [
+          5,
+          14
+        ],
+        [
+          5,
+          22
+        ],
+        [
+          5,
+          26
+        ],
+        [
+          5,
+          29
+        ],
+        [
+          5,
+          30
+        ],
+        [
+          5,
+          31
+        ],
+        [
+          7,
+          29
+        ]
+      ],
+      "ranking": "window",
+      "native_work_floor": 879,
+      "projected_issues": {
+        "alu": 10468,
+        "valu": 5278,
+        "load": 1655,
+        "store": 95,
+        "flow": 861
+      },
+      "projected_work_floor": 879,
+      "arithmetic_lanes": 52692,
+      "cycles_delta": 1
+    },
+    {
+      "issues": {
+        "alu": 10444,
+        "valu": 5281,
+        "load": 1656,
+        "store": 95,
+        "flow": 860
+      },
+      "scratch_peak": 1283,
+      "cycles": 885,
+      "samples": [
+        {
+          "layout": "problem",
+          "seed": 123,
+          "cycles": 885
+        },
+        {
+          "layout": "problem",
+          "seed": 9241,
+          "cycles": 885
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123,
+          "cycles": 885
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241,
+          "cycles": 885
+        }
+      ],
+      "dataflow_proved": true,
+      "instr_sha256": "933c29a8d16a851c43bb26806f3d7e72eeeaf4a738f93c0caa4fedbfdac39bdc",
+      "tag": "pick-6",
+      "sites": [
+        [
+          5,
+          8
+        ],
+        [
+          5,
+          14
+        ],
+        [
+          5,
+          22
+        ],
+        [
+          5,
+          26
+        ],
+        [
+          5,
+          29
+        ],
+        [
+          5,
+          30
+        ],
+        [
+          5,
+          31
+        ],
+        [
+          7,
+          30
+        ]
+      ],
+      "ranking": "window",
+      "native_work_floor": 879,
+      "projected_issues": {
+        "alu": 10468,
+        "valu": 5278,
+        "load": 1655,
+        "store": 95,
+        "flow": 861
+      },
+      "projected_work_floor": 879,
+      "arithmetic_lanes": 52692,
+      "cycles_delta": 1
+    },
+    {
+      "issues": {
+        "alu": 10466,
+        "valu": 5283,
+        "load": 1656,
+        "store": 95,
+        "flow": 846
+      },
+      "scratch_peak": 1256,
+      "cycles": 886,
+      "samples": [
+        {
+          "layout": "problem",
+          "seed": 123,
+          "cycles": 886
+        },
+        {
+          "layout": "problem",
+          "seed": 9241,
+          "cycles": 886
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123,
+          "cycles": 886
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241,
+          "cycles": 886
+        }
+      ],
+      "dataflow_proved": true,
+      "instr_sha256": "d316253576db4acc356d16f3208325daf04987160dad44fced9f7786ef5437af",
+      "tag": "pick-7",
+      "sites": [
+        [
+          7,
+          5
+        ]
+      ],
+      "ranking": "window",
+      "native_work_floor": 879,
+      "projected_issues": {
+        "alu": 10418,
+        "valu": 5289,
+        "load": 1655,
+        "store": 95,
+        "flow": 847
+      },
+      "projected_work_floor": 879,
+      "arithmetic_lanes": 52730,
+      "cycles_delta": 2
+    }
+  ],
+  "measurement_revision": "3e3a0e86ed47",
+  "validation": {
+    "strict_upstream_passed": 9,
+    "frozen_frame_report_passed": 9,
+    "targeted_regression_passed": 43
+  }
+}

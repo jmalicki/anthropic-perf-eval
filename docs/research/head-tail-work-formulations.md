@@ -22,6 +22,45 @@ Two reduced native graphs check time to a proved optimum. Both used height 3, ba
 
 All entries are deterministic time to optimality. These smaller instances show the limit of the full-size result. Factoring saved 27 and 59 coefficient entries, respectively, with identical search effort to the dense static formulation.
 
+## Starting from weaker native schedules
+
+We repeated the dense and native factored static comparisons with four genuine
+starts on the same full 884 graph. Greedy justification budgets of 0, 1, 3 and
+10 produced starts of 922, 886, 885 and 884 cycles, respectively. The no-row
+exports agreed once their hints were removed. Each paired model used all
+71,148 original hint values in the same order, including seven fixed values.
+Factored static added 16 counts with hints computed from their exact sums.
+Expanding those counts again recovered every dense constraint.
+
+Each run used OR-Tools 9.15.6755, one interleaved worker, seed 1 and a limit of
+four deterministic units. Dense static first published its supplied start at
+2.364688 deterministic units in all four runs. Factored static published it
+at 1.620288 in all four, using 31.5% less deterministic time to reach that
+checkpoint.
+
+| Starting cycles | Dense deterministic time | Factored deterministic time | Dense branches | Factored branches |
+| ---: | ---: | ---: | ---: | ---: |
+| 922 | 4.000826 | 4.001255 | 8,666 | 8,873 |
+| 886 | 4.001188 | 4.001052 | 8,493 | 8,743 |
+| 885 | 4.000160 | 4.001086 | 8,528 | 8,786 |
+| 884 | 4.000221 | 4.001175 | 8,505 | 8,733 |
+
+Every arm held its original incumbent and an 880-cycle lower bound from
+first publication through the cutoff, with zero conflicts. On the 922 start,
+factoring reached 207 more branches, 15,431 versus 9,134 LP iterations and
+8,224,303 versus 7,981,674 integer propagations.
+
+To reproduce the pairs, export the original no-row graph as in the linked
+native study, varying only `greedy_justify` across the four values. Copy
+each exported hint into the dense static model, appending any missing fixed
+values in variable order. Apply `factor_static_work` to derive its matched
+factored model or use the native `factored_static` export with the same
+extended hint. Use `cpsat_plain.py --preset prod --seed 1 --workers 1
+--dtime 4` on each model. For the 922 start, the dense and factored SHA-256
+digests are
+`3ddf9dc49c63ffa5cf8d0a627a090210c33b8792881e2f9fe00821d7ab2acc8e`
+and `4d55280438375eb878c90c3335d58c70efd1bf33c1a5354b01159c3befaa8507`.
+
 ## What changes in the model
 
 The native option `--cpsat-makespan-rows floor` emits the strongest constant bound already computed by the static mode. It counts compulsory work between static precedence heads and tails, taking the minimum across permitted encodings. For this graph that is one constraint, `makespan >= 880`. The 56 additional inequalities in the full static formulation can propagate consequences of individual encoding decisions later during search. Floor mode provides a way to measure what that extra propagation costs and what it buys.
@@ -132,3 +171,36 @@ wall backstop of `420` seconds for both arms. Switch only
 `use_capacity_floor`. This proof concerns schedules of the kept instructions
 and scratch dependencies. It gives no lower bound for different compiler
 emissions or scratch allocations.
+
+### A common dependency through alternative implementations
+
+When every implementation reads a value, the value has a successor even if
+each implementation uses a different instruction. Dropping all guarded edges
+loses that fact. For each implementation, take the largest guaranteed lag
+over its applicable edges. An implementation without an applicable edge
+contributes zero. The minimum of these lags holds for every implementation.
+Take the maximum with the mandatory-edge lags. Apply this rule in topological
+order for issue clocks and in reverse for remaining cycles. If the union of
+the compatible edges is cyclic, the compiler uses the earlier one-directional
+projections. Conditionally live producers contribute no compulsory work.
+
+On the narrowed full 883-cycle program, CP-SAT had 124 Boolean select/FMA
+choices, 64 gather choices and its usual instruction encodings. The original
+arithmetic window proved 879 cycles with one mandatory cycle before the work.
+Retaining the dependency through the choices proves 880 cycles with one
+mandatory cycle on each side. The compiler counts 52,629 compulsory ALU-equivalent lanes at 60 lanes per
+interior cycle. At 879 cycles there are only 52,620 slots. At 860 the deficit
+in this window is 1,149 lanes. A transformation can retire work or move it
+outside the window by changing a dependency. The weaker individual resource
+floor is 869.
+The two exported models have 75,148 variables and 352,845 constraints. Clearing
+only the lower endpoint of the projected makespan row gives byte-identical
+models, including their complete hints. The normalized protobuf SHA-256 is
+`2c77b6caec399eb1bf7d43e4526f5489a1205ac183730bb7d15918fde00a2f61`.
+The original model returned the replayed 883-cycle schedule at a budget of 12
+deterministic units. A bound on this family leaves other SSA rewrites open.
+
+The native regression `projected_joins_match_or_relax_every_selected_dag`
+checks 256 dependency graphs and all four combinations of two binary choices.
+`python verification/makespan_rows.py` checks the local inference in Z3 and
+exhibits a counterexample when the maximum across implementations is used.

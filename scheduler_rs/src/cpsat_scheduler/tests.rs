@@ -12,6 +12,43 @@ mod ssa_tests {
 
     #[cfg(feature = "cpsat")]
     #[test]
+    fn issue_stage_direct_call_rejects_invalid_tuning_before_building() {
+        for (target, objective) in [
+            (IssueHintTarget::Auto, CpsatObjective::MakespanTiebreak),
+            (IssueHintTarget::Explicit(-1), CpsatObjective::Makespan),
+        ] {
+            let config = SsaCpsatConfig {
+                tuning: CpsatTuning { issue_hint_target: Some(target), objective, ..Default::default() },
+                ..Default::default()
+            };
+            let error = schedule_ssa_cpsat(&[], config, SsaCpsatHints::default(), None).unwrap_err();
+            assert!(error.contains("issue_hint_target"));
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn issue_stage_skips_free_timing_cut_even_with_empty_live_ins() {
+        let mut emit = SsaEmitContext::new();
+        let a = emit.emit_const(1);
+        let b = emit.emit_const(2);
+        emit.emit_alu(Opcode::Add, a, b);
+        compute_ssa_dependencies(&mut emit.ops, &emit.vreg_def, emit.zero_vreg, None);
+        for cut in [false, true] {
+            let config = SsaCpsatConfig {
+                deterministic_time_limit: Some(0.1),
+                tuning: CpsatTuning { issue_hint_target: Some(IssueHintTarget::Auto),
+                    objective: CpsatObjective::Makespan, workers: 1, ..Default::default() },
+                ..Default::default()
+            };
+            let hints = SsaCpsatHints { initial_live: cut.then_some(&[]), ..Default::default() };
+            let result = schedule_ssa_cpsat(&emit.ops, config, hints, None).unwrap().unwrap();
+            assert_eq!(result.solve_stats.unwrap().issue_hint.is_some(), !cut);
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
     fn test_ssa_cpsat_constchoice_decisions() {
         // Build a simple kernel with ConstChoice ops
         let mut emit = SsaEmitContext::new();
@@ -2479,6 +2516,100 @@ mod ssa_tests {
         assert_eq!(without_row.makespan, 5, "the case: 12 multiply_adds and 2 vselects in cycles 3 and 4");
         assert_eq!(with_row.makespan, 5, "capacity_valu cut the 5-cycle schedule");
         assert!(with_row.lb_cycles.unwrap_or(0) <= 5);
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn test_capacity_flow_ignores_forced_fma_selects() {
+        let mut emit = SsaEmitContext::new();
+        let one = emit.emit_const(1);
+        let v = emit.emit_vbroadcast_force(one);
+        let true_value = emit.emit_valu(Opcode::Add, v, v);
+        for _ in 0..5 {
+            emit.emit_select_choice_shared_delta(v, true_value, v, v);
+        }
+        let vreg_def = std::mem::take(&mut emit.vreg_def);
+        compute_ssa_dependencies(&mut emit.ops, &vreg_def, emit.zero_vreg, None);
+        let config = SsaCpsatConfig {
+            select_choice_mode: SelectChoiceMode::ForceFma,
+            deterministic_time_limit: Some(1.0),
+            force_zero_gap: true,
+            tuning: CpsatTuning { workers: 1, ..Default::default() },
+            ..Default::default()
+        };
+        let solved = schedule_ssa_cpsat(&emit.ops, config, SsaCpsatHints::default(), None)
+            .expect("valid model")
+            .expect("all five selects can use VALU in one cycle");
+        assert_eq!(solved.status, CpsatStatus::Optimal);
+        assert!(solved.makespan < 5, "a forced FMA issues no Flow op");
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn test_flow_can_issue_simultaneously_with_two_slots() {
+        use crate::kernel_builder::subprogram::{IssueCalendar, IssueReservation};
+
+        let mut emit = SsaEmitContext::new();
+        let input = emit.emit_const(7);
+        emit.emit_add_imm(input, 1);
+        emit.emit_add_imm(input, 2);
+        let vreg_def = std::mem::take(&mut emit.vreg_def);
+        compute_ssa_dependencies(&mut emit.ops, &vreg_def, emit.zero_vreg, None);
+        let calendar = IssueCalendar {
+            horizon: 4,
+            reserved: vec![IssueReservation { engine: Engine::Flow, start: 1, end: 2, slots: 1 }],
+        };
+        for disabled in [None, Some(OptionalConstraintGroup::FlowCumulative)] {
+            for (flow_slots, issue_calendar, expected_cycles) in [(2, None, 2), (1, Some(&calendar), 4)] {
+                let config = SsaCpsatConfig {
+                    machine: MachineConfig { flow_slots, ..Default::default() },
+                    deterministic_time_limit: Some(1.0),
+                    force_zero_gap: true,
+                    disable_optional_constraint_groups: disabled.into_iter().collect(),
+                    tuning: CpsatTuning { workers: 1, ..Default::default() },
+                    ..Default::default()
+                };
+                let result = schedule_ssa_cpsat(
+                    &emit.ops,
+                    config,
+                    SsaCpsatHints { issue_calendar, ..Default::default() },
+                    None,
+                ).expect("valid Flow model").expect("feasible schedule");
+                assert_eq!(result.status, CpsatStatus::Optimal);
+                assert_eq!(result.makespan, expected_cycles);
+                if flow_slots == 2 {
+                    assert_eq!(result.cycle_assignments, [0, 1, 1]);
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn test_capacity_rows_use_machine_valu_and_alu_slots() {
+        let mut emit = SsaEmitContext::new();
+        let k = emit.emit_const(3);
+        for _ in 0..13 {
+            emit.emit_vbroadcast_force(k);
+        }
+        for _ in 0..25 {
+            emit.emit_alu(Opcode::Add, k, k);
+        }
+        let vreg_def = std::mem::take(&mut emit.vreg_def);
+        compute_ssa_dependencies(&mut emit.ops, &vreg_def, emit.zero_vreg, None);
+        let config = SsaCpsatConfig {
+            machine: MachineConfig { valu_slots: 13, alu_slots: 25, ..Default::default() },
+            enable_valu_shift: true,
+            deterministic_time_limit: Some(1.0),
+            force_zero_gap: true,
+            tuning: CpsatTuning { workers: 1, ..Default::default() },
+            ..Default::default()
+        };
+        let solved = schedule_ssa_cpsat(&emit.ops, config, SsaCpsatHints::default(), None)
+            .expect("valid model")
+            .expect("issue capacity fits both groups of dependent operations in one cycle");
+        assert_eq!(solved.status, CpsatStatus::Optimal);
+        assert_eq!(solved.makespan, 2);
     }
 
     /// Under `Optimize` the solver must be able to take the multiply-add path for a delta
@@ -5541,6 +5672,61 @@ mod tests {
         assert_eq!(result.shifted_ops, forced);
     }
 
+    /// Six vector slots and twelve scalar slots let seven independent adds finish in
+    /// one cycle after their input is loaded, if exactly one is shifted to ALU.
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn test_shared_shift_count_preserves_optimal_makespan() {
+        use crate::types::Opcode;
+
+        let mut ops = vec![make_ssa_op(
+            0,
+            Engine::Load,
+            Opcode::Const,
+            Some(VReg::vector(0)),
+            vec![Operand::imm(1)],
+            vec![],
+        )];
+        for id in 1..=7 {
+            ops.push(make_ssa_op(
+                id,
+                Engine::Valu,
+                Opcode::Add,
+                Some(VReg::vector(id as u32)),
+                vec![Operand::vector(0), Operand::vector(0)],
+                vec![0],
+            ));
+        }
+        for disabled in [
+            None,
+            Some(OptionalConstraintGroup::CapacityValu),
+            Some(OptionalConstraintGroup::CapacityAlu),
+        ] {
+            let result = schedule_ssa_cpsat(
+                &ops,
+                SsaCpsatConfig {
+                    enable_valu_shift: true,
+                    asap_alap_tightening: AsapAlapTightening::None,
+                    deterministic_time_limit: Some(1.0),
+                    force_zero_gap: true,
+                    disable_optional_constraint_groups: disabled.into_iter().collect(),
+                    tuning: CpsatTuning {
+                        workers: 1,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                SsaCpsatHints::default(),
+                None,
+            )
+            .expect("post-solve validation")
+            .expect("schedule with a shifted add");
+            assert_eq!(result.status, CpsatStatus::Optimal, "{disabled:?}");
+            assert_eq!(result.makespan, 2, "{disabled:?}");
+            assert_eq!(result.shifted_ops.len(), 1, "{disabled:?}");
+        }
+    }
+
     /// Test engine capacity: A shiftable VALU op shifted to ALU uses 8 slots.
     /// Create scenario with 1 shifted VALU (8 slots) + 4 ALU ops (4 slots) = 12 total.
     /// Should work with enable_valu_shift=true and shift_hints.
@@ -7369,7 +7555,9 @@ mod tuning_tests {
     fn test_choice_restrictions_parse_validate_and_admit() {
         assert!(CpsatTuning::default().choice_restrictions.is_empty());
         // declared ordering rows plus a per-site restriction are refused
-        let err = CpsatTuning::from_json(Some(r#"{"choice_restrictions": {"fix_not": {"7": ["fma"]}}}"#)).unwrap_err();
+        let err = CpsatTuning::from_json(Some(
+            r#"{"symmetry_rows": "declared", "choice_restrictions": {"fix_not": {"7": ["fma"]}}}"#,
+        )).unwrap_err();
         assert!(err.contains("symmetry_rows"), "{}", err);
         let t = CpsatTuning::from_json(Some(
             r#"{"symmetry_rows": "none", "choice_restrictions": {"fix_not": {"7": ["fma"]},
@@ -7541,7 +7729,7 @@ mod tuning_alap_tests {
     #[test]
     fn test_greedy_alap_slack_json() {
         let default = CpsatTuning::default();
-        assert_eq!(default.greedy_alap_slack, Some(15));
+        assert_eq!(default.greedy_alap_slack, None);
         assert!(default.horizon_at_least_num_ops);
         assert!(default.horizon_at_least_max_latency_path);
         // null switches the cap off; a missing key keeps the default.
@@ -7593,6 +7781,68 @@ mod tuning_alap_tests {
                     assert!(cycle <= greedy[idx], "op {} at {} is after its greedy cycle {}", idx, cycle, greedy[idx]);
                 }
             }
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn test_local_search_can_exclude_the_emission_optimum() {
+        use crate::kernel_builder::emit_ssa::{compute_ssa_dependencies, SsaEmitContext};
+        use crate::types::{Opcode, SymmetryHint};
+
+        let mut emit = SsaEmitContext::new();
+        let zero = emit.reserve_zero_vreg();
+        for word in 1..=32 {
+            emit.emit_add_imm(zero, word);
+        }
+        let chain = emit.ops.len();
+        let mut value = zero;
+        for _ in 0..16 {
+            value = emit.emit_alu(Opcode::Add, zero, value);
+        }
+        compute_ssa_dependencies(&mut emit.ops, &emit.vreg_def, emit.zero_vreg, None);
+        emit.ops[chain].dep_ids.extend(16..32);
+        // The hint issues independent FLOWs first. Without clipping, the
+        // solver can issue the other 16 first and overlap the chain with these.
+        let hint: Vec<i32> = (0..48).collect();
+        for (idx, op) in emit.ops[..32].iter_mut().enumerate() {
+            op.symmetry_hint = Some(SymmetryHint {
+                ordering_group: vec![],
+                lexicographic_stream: Some((vec![91], idx as i64)),
+            });
+        }
+        for (slack, symmetry_rows, optimum, scope) in [
+            (None, SymmetryRows::default(), 32, "emission"),
+            (None, SymmetryRows::Checked, 32, "emission"),
+            (Some(15), SymmetryRows::None, 48, "greedy_alap_restricted"),
+            (None, SymmetryRows::Declared, 48, "declared_symmetry_restricted"),
+            (Some(15), SymmetryRows::Declared, 48, "greedy_alap_and_declared_symmetry_restricted"),
+        ] {
+            let result = schedule_ssa_cpsat(
+                &emit.ops,
+                SsaCpsatConfig {
+                    asap_alap_tightening: AsapAlapTightening::None,
+                    time_limit_secs: 20.0,
+                    deterministic_time_limit: Some(2.0),
+                    verbose: false,
+                    tuning: CpsatTuning {
+                        workers: 1,
+                        objective: CpsatObjective::Makespan,
+                        greedy_alap_slack: slack,
+                        symmetry_rows,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                SsaCpsatHints { greedy_hints: Some(&hint), zero_reserved: true, ..Default::default() },
+                Some(true),
+            )
+            .unwrap()
+            .expect("a schedule");
+            assert_eq!(result.lb_scope, scope);
+            assert_eq!(result.makespan, optimum);
+            assert_eq!(result.lb_cycles, Some(optimum));
+            assert_eq!(result.status, CpsatStatus::Optimal);
         }
     }
 }
@@ -7842,6 +8092,40 @@ mod makespan_lower_bound_tests {
         assert_eq!(makespan_lower_bound(f64::NAN, None), 0);
         assert_eq!(makespan_lower_bound(7.0, Some(0)), 7, "a zero scale is read as 1");
     }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn test_solver_gap_optimal_can_leave_integer_makespan_unproved() {
+        use super::super::model::makespan_status;
+        use super::super::CpsatStatus;
+        use cp_sat::builder::{CpModelBuilder, IntVar, LinearExpr};
+        use cp_sat::proto::SatParameters;
+
+        let mut model = CpModelBuilder::default();
+        let clock = model.new_int_var([(11, 12)]);
+        let tie = model.new_int_var([(0, 0), (99, 99)]);
+        let score = model.new_int_var([(1199, 1200)]);
+        model.add_eq(LinearExpr::from(clock) * 99 + tie, 1188);
+        model.add_eq(score, LinearExpr::from(clock) * 100 + tie);
+        model.minimize(score);
+        model.add_hint(clock, 12);
+        model.add_hint(tie, 0);
+        model.add_hint(score, 1200);
+        let params = SatParameters {
+            num_workers: Some(1),
+            cp_model_presolve: Some(false),
+            absolute_gap_limit: Some(33.0),
+            max_deterministic_time: Some(0.2),
+            max_time_in_seconds: Some(20.0),
+            ..Default::default()
+        };
+        let response = model.solve_with_parameters(&params);
+        let status: CpsatStatus = response.status().into();
+        let bound = makespan_lower_bound(response.best_objective_bound, Some(100));
+        let incumbent = clock.solution_value(&response) as usize;
+        assert_eq!((status, incumbent, bound), (CpsatStatus::Optimal, 12, 11));
+        assert_eq!(makespan_status(status, bound, incumbent), CpsatStatus::Feasible);
+    }
 }
 
 // ============================================================================
@@ -8013,6 +8297,39 @@ mod tuning_lane_model_tests {
 mod memory_edge_tests {
     use super::*;
     use crate::kernel_builder::memory_deps::{compute_memory_dependencies, test_programs::store_load_same_word};
+
+    #[test]
+    fn ordered_store_slots_native_cp_keeps_intermediate_reads() {
+        use crate::kernel_builder::memory_deps::{order_tied_stores, test_programs::overlapping_stores};
+        for intermediate in [false, true] {
+            for ties in [false, true] {
+                let (mut ops, [first, second, read]) = overlapping_stores(intermediate);
+                compute_memory_dependencies(&mut ops).unwrap();
+                if ties {
+                    assert_eq!(order_tied_stores(&mut ops, Some((255, 16))), 1);
+                }
+                let result = schedule_ssa_cpsat(
+                    &ops,
+                    SsaCpsatConfig {
+                        deterministic_time_limit: Some(1.0),
+                        time_limit_secs: 60.0,
+                        verbose: false,
+                        enable_valu_shift: false,
+                        tuning: CpsatTuning { workers: 1, ..Default::default() },
+                        ..Default::default()
+                    },
+                    SsaCpsatHints::default(),
+                    None,
+                ).unwrap().expect("the overlapping-store program is feasible");
+                assert_eq!(result.status, CpsatStatus::Optimal);
+                let same_cycle = ties && !intermediate;
+                assert_eq!(result.cycle_assignments[first] == result.cycle_assignments[second], same_cycle);
+                assert_eq!(result.makespan, if same_cycle { 4 } else { 5 });
+                assert!(result.cycle_assignments[read] > result.cycle_assignments[second]);
+
+            }
+        }
+    }
 
     #[test]
     fn real_cpsat_coissues_dead_sink_stores_but_keeps_the_restore_later() {

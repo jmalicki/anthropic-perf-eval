@@ -1,0 +1,80 @@
+{
+  "prefix_witness_sha256": "439cd4822e5ba88c3f75502a3c0edf43a8aa46afb5290cd8ccf98309d09cd981",
+  "prefix_width": 7,
+  "pinned_prefix_jobs": 65,
+  "prefix_issue_set_upper_by_next_tick": {
+    "cumul_alu": 15,
+    "cumul_valu": 35,
+    "cumul_flow": 15,
+    "cumul_load": 26,
+    "cumul_store": 0
+  },
+  "other_alu_valu_eligible": {
+    "cumul_alu": [],
+    "cumul_valu": [
+      32,
+      2169,
+      942
+    ]
+  },
+  "tail_width": 3,
+  "pinned_tail_jobs": 14,
+  "source_sha256": "2ba06456f1b1cc7217983e36f183c998bd617aa3e7bc210967681ce3330603a7",
+  "donor_sha256": "176c2acc802369222a73c66c611b72a63f19e958bee7281c74bb723811093e47",
+  "dates_sha256": "fac87bc09971e6bb9402b94f851637b26d6d43ce32deae61c21a84f0c8a07764",
+  "source_witness_horizon": 883,
+  "horizon": 882,
+  "width": null,
+  "cuts": [
+    220,
+    441,
+    661
+  ],
+  "active_jobs": 18362,
+  "engine_counts": {
+    "cumul_valu": 5272,
+    "cumul_alu": 10479,
+    "cumul_load": 1655,
+    "cumul_store": 95,
+    "cumul_flow": 861
+  },
+  "cumulative_counts": {
+    "cumul_alu": [
+      2571,
+      5223,
+      7863
+    ],
+    "cumul_valu": [
+      1310,
+      2636,
+      3956
+    ],
+    "cumul_flow": [
+      218,
+      439,
+      659
+    ],
+    "cumul_load": [
+      429,
+      865,
+      1273
+    ],
+    "cumul_store": [
+      63,
+      63,
+      63
+    ]
+  },
+  "valu_deficit_from_full": [
+    10,
+    10,
+    10
+  ],
+  "signed_coordinates": 71133,
+  "signed_edges_checked": 455726,
+  "same_bin_active_edges": 70055,
+  "cross_bin_active_edges": 28081,
+  "violated_same_bin_edges": 20028,
+  "violated_cross_bin_edges": 0,
+  "signed_lift_sha256": "23e1b4d105f973420d28c0c8a55d8fde8876f90ece933ad5f6ccdb845ee9cb51"
+}

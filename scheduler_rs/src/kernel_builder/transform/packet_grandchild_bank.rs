@@ -27,9 +27,11 @@ fn plain_select(graph: &SsaGraph, facts: &ValueFacts, index: usize) -> Option<Si
     select_site(graph, facts, index)
 }
 
-#[derive(Clone)]
 struct PacketChoice {
-    root: Site,
+    at: usize,
+    dest: VReg,
+    second: VReg,
+    removed: Vec<usize>,
     first: VReg,
     /// Order indexed by (second predicate, first predicate).
     payloads: [Vec<VReg>; 4],
@@ -70,6 +72,93 @@ impl PacketChoice {
             unpack(graph, packs[2], t.index, zero)?,
             unpack(graph, packs[3], t.index, zero)?,
         ];
+        let packet = Self { at, dest: root.dest, second: root.cond, first: f.cond, removed: vec![at], payloads };
+        packet.check_records(graph)?;
+        Some(packet)
+    }
+
+    /// Eight scalar muxes can assemble the same pointer used by scalar gathers
+    /// and a vector arithmetic consumer. The reload defines the existing group
+    /// directly, preserving both uses of the same lanes.
+    fn find_scalar(graph: &SsaGraph, groups: &HashMap<VReg, Vec<VReg>>, dest: VReg, lanes: &[VReg]) -> Option<Self> {
+        if graph.def_index(dest).is_some() || graph.is_kept_live(dest) || !dest.is_vector() || lanes.len() != VLEN {
+            return None;
+        }
+        let select = |value| {
+            let index = graph.def_index(value)?;
+            let op = &graph.ops[index];
+            let [Operand::VReg(cond), Operand::VReg(t), Operand::VReg(f)] = op.srcs.as_slice() else {
+                return None;
+            };
+            (value.is_scalar()
+                && op.engine == Engine::Flow
+                && op.opcode == Opcode::Select
+                && [cond, t, f].iter().all(|v| v.is_scalar())
+                && op.trace_id.is_none()
+                && op.keep_live.is_none()
+                && op.mem_loc.is_none()
+                && op.mem_deps.is_empty()
+                && !op.live_out
+                && op.earliest_issue.is_none())
+            .then_some((index, *cond, *t, *f))
+        };
+        let mut removed = Vec::new();
+        let mut payloads = std::array::from_fn(|_| Vec::new());
+        let mut predicates = None;
+        let mut has_sub = false;
+        for (lane, &result) in lanes.iter().enumerate() {
+            let (root, second, high, low) = select(result)?;
+            let (f, first, tf, ff) = select(low)?;
+            let (t, high_first, tt, ft) = select(high)?;
+            if first != high_first
+                || graph.readers(f) != [root]
+                || graph.readers(t) != [root]
+                || graph.is_kept_live(low)
+                || graph.is_kept_live(high)
+                || removed.contains(&root)
+            {
+                return None;
+            }
+            let (first, first_lane) = graph.element_of(first)?;
+            let (second, second_lane) = graph.element_of(second)?;
+            if first_lane != lane
+                || second_lane != lane
+                || *predicates.get_or_insert((first, second)) != (first, second)
+            {
+                return None;
+            }
+            let mut has_load = false;
+            for &reader in graph.readers(root) {
+                let op = &graph.ops[reader];
+                has_load |= matches!(op.opcode, Opcode::Load | Opcode::Vload)
+                    && op.engine == Engine::Load
+                    && op.srcs.first() == Some(&Operand::VReg(result));
+                has_sub |=
+                    op.engine == Engine::Valu && op.opcode == Opcode::Sub && op.srcs.contains(&Operand::VReg(dest));
+            }
+            if !has_load {
+                return None;
+            }
+            removed.push(root);
+            for (arm, word) in payloads.iter_mut().zip([ff, tf, ft, tt]) {
+                arm.push(word);
+            }
+        }
+        let at = *removed.iter().max()?;
+        if !has_sub
+            || removed.iter().any(|&i| graph.readers(i).iter().any(|&reader| reader <= at))
+            || groups.iter().any(|(&group, words)| group != dest && words.iter().any(|v| lanes.contains(v)))
+        {
+            return None;
+        }
+        let (first, second) = predicates?;
+        let packet = Self { at, dest, first, second, removed, payloads };
+        packet.check_records(graph)?;
+        Some(packet)
+    }
+
+    fn check_records(&self, graph: &SsaGraph) -> Option<()> {
+        let payloads = &self.payloads;
         let words = |lane: usize| -> Option<[(VReg, usize); 4]> {
             Some([
                 graph.element_of(payloads[0][lane])?,
@@ -93,7 +182,7 @@ impl PacketChoice {
                 return None;
             }
         }
-        Some(Self { root, first: f.cond, payloads })
+        Some(())
     }
 }
 
@@ -133,8 +222,137 @@ fn addresses(edit: &mut Surgery, window: Window, at: usize, stamp: &Stamp) -> (V
     (first, vector)
 }
 
-fn lower(edit: &mut Surgery, site: PacketChoice, pair: BankPair, shared: &Addresses, child_route: Option<VReg>) {
-    let at = site.root.index;
+/// A scalar field can share scratch with a later packet load. A new
+/// consumer after that load needs a private value captured beforehand.
+struct PacketCaptures {
+    overwrites: HashMap<VReg, usize>,
+    saved: HashMap<VReg, VReg>,
+    zero: VReg,
+}
+
+impl PacketCaptures {
+    fn new(graph: &SsaGraph, zero: VReg) -> Result<Self, String> {
+        use super::super::packet_select::{selections, PacketSelect};
+        let mut overwrites = HashMap::new();
+        for op in selections(graph.ops) {
+            let select = PacketSelect::parse(op)?;
+            for (i, &packet) in select.packets.iter().enumerate() {
+                let lanes = graph.group_lanes(packet).ok_or("packet without lane aliases")?;
+                for (j, &field) in lanes.iter().enumerate() {
+                    if let Some(next) = select.overwriter(i, j) {
+                        let kill = graph.def_index(select.packets[next]).ok_or("missing packet load")?;
+                        overwrites.insert(field, kill);
+                    }
+                }
+            }
+        }
+        let mut saved = HashMap::new();
+        for (i, op) in graph.ops.iter().enumerate() {
+            if let (Engine::Alu, Opcode::Add, Some(dest), [Operand::VReg(a), Operand::VReg(b)]) =
+                (op.engine, op.opcode, op.dest, op.srcs.as_slice())
+            {
+                let field = if *a == zero {
+                    *b
+                } else if *b == zero {
+                    *a
+                } else {
+                    continue;
+                };
+                if dest.is_scalar() && !graph.is_redefined(dest) && overwrites.get(&field).is_some_and(|&kill| i < kill)
+                {
+                    saved.entry(field).or_insert(dest);
+                }
+            }
+        }
+        Ok(Self { overwrites, saved, zero })
+    }
+
+    fn preserve<const N: usize>(&mut self, edit: &mut Surgery, at: usize, payloads: &mut [Vec<VReg>; N]) {
+        for value in payloads.iter_mut().flatten() {
+            let Some(&kill) = self.overwrites.get(value) else { continue };
+            if at <= kill {
+                continue;
+            }
+            *value = *self.saved.entry(*value).or_insert_with(|| {
+                let dest = edit.fresh(false);
+                let stamp = Stamp::of(&edit.ops()[kill]);
+                edit.insert_before(
+                    kill,
+                    SsaOp::new(
+                        0,
+                        Engine::Alu,
+                        Opcode::Add,
+                        Some(dest),
+                        vec![Operand::VReg(*value), Operand::VReg(self.zero)],
+                    ),
+                    &stamp,
+                );
+                dest
+            });
+        }
+    }
+}
+
+/// Defining these lanes with FLOW selects allows the allocator to group their
+/// destinations without first copying four packet fields to contiguous vectors.
+fn select_payload_pair(
+    edit: &mut Surgery,
+    site: &PacketChoice,
+    stamp: &Stamp,
+    predicates: &[VReg],
+    dests: &[VReg],
+    pair: usize,
+) {
+    for (lane, (&pred, &dest)) in predicates.iter().zip(dests).enumerate() {
+        let f = site.payloads[2 * pair][lane];
+        let t = site.payloads[2 * pair + 1][lane];
+        edit.insert_before(
+            site.at,
+            SsaOp::new(
+                0,
+                Engine::Flow,
+                Opcode::Select,
+                Some(dest),
+                [pred, t, f].into_iter().map(Operand::VReg).collect(),
+            ),
+            stamp,
+        );
+    }
+}
+
+fn lower_register_select(edit: &mut Surgery, site: PacketChoice) {
+    let stamp = Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[site.at]) };
+    let predicates = edit.vector_lanes(site.first);
+    let packs: [VReg; 2] = std::array::from_fn(|pair| {
+        let (vector, lanes) = edit.fresh_decomposed_vector();
+        select_payload_pair(edit, &site, &stamp, &predicates, &lanes, pair);
+        vector
+    });
+    edit.insert_before(
+        site.at,
+        SsaOp::new(
+            0,
+            Engine::Flow,
+            Opcode::Vselect,
+            Some(site.dest),
+            [site.second, packs[1], packs[0]].into_iter().map(Operand::VReg).collect(),
+        ),
+        &stamp,
+    );
+    for index in site.removed {
+        edit.remove(index);
+    }
+}
+
+fn lower(
+    edit: &mut Surgery,
+    site: PacketChoice,
+    pair: BankPair,
+    shared: &Addresses,
+    child_route: Option<VReg>,
+    select_payload: bool,
+) {
+    let at = site.at;
     let stamp = Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[at]) };
     let mut choose = |cond, when_true| {
         let dest = edit.fresh(true);
@@ -151,11 +369,35 @@ fn lower(edit: &mut Surgery, site: PacketChoice, pair: BankPair, shared: &Addres
         );
         dest
     };
+    if select_payload {
+        let second = choose(site.second, shared.bank_lanes);
+        let predicates = edit.vector_lanes(site.first);
+        let payloads = std::array::from_fn(|pair| {
+            let lanes: Vec<_> = (0..VLEN).map(|_| edit.fresh(false)).collect();
+            select_payload_pair(edit, &site, &stamp, &predicates, &lanes, pair);
+            lanes
+        });
+        write_and_reload(
+            edit,
+            at,
+            &stamp,
+            pair,
+            shared.bank,
+            [shared.bank_lanes, second],
+            payloads,
+            Some(site.dest),
+            None,
+        );
+        for index in site.removed {
+            edit.remove(index);
+        }
+        return;
+    }
     // The bank receives default FF, TF on the first predicate, FT on the second
     // predicate, and TT only on both. Every other write goes to the lane's sink.
     let first = child_route.unwrap_or_else(|| choose(site.first, shared.bank_lanes));
-    let second = choose(site.root.cond, shared.bank_lanes);
-    let both = choose(site.root.cond, first);
+    let second = choose(site.second, shared.bank_lanes);
+    let both = choose(site.second, first);
     write_and_reload(
         edit,
         at,
@@ -164,9 +406,12 @@ fn lower(edit: &mut Surgery, site: PacketChoice, pair: BankPair, shared: &Addres
         shared.bank,
         [shared.bank_lanes, first, second, both],
         site.payloads,
-        Some(site.root.dest),
+        Some(site.dest),
+        Some((site.first, site.second)),
     );
-    edit.remove(at);
+    for index in site.removed {
+        edit.remove(index);
+    }
 }
 
 /// Every lane receives a default value first. Later stores overwrite its bank
@@ -180,6 +425,7 @@ fn write_and_reload<const N: usize>(
     targets: [VReg; N],
     payloads: [Vec<VReg>; N],
     dest: Option<VReg>,
+    predicates: Option<(VReg, VReg)>,
 ) -> VReg {
     let region = pair.bank.location.region;
     let bank = pair.bank.location.word_range().0;
@@ -200,13 +446,14 @@ fn write_and_reload<const N: usize>(
     let dest = dest.unwrap_or_else(|| edit.fresh(true));
     let mut read = SsaOp::new(0, Engine::Load, Opcode::Vload, Some(dest), vec![Operand::VReg(bank_pointer)]);
     read.mem_loc = Some(pair.bank.location);
+    read.packet_bank_predicates = predicates;
     edit.insert_before(at, read, stamp);
     dest
 }
 
 struct ChildChoice {
     select: Site,
-    incoming: VReg,
+    incoming: Option<VReg>,
     payloads: [Vec<VReg>; 2],
 }
 
@@ -220,7 +467,7 @@ impl ChildChoice {
         let first_bit = graph.def_index(leaf.first)?;
         graph.readers(first_bit).iter().find_map(|&index| {
             let select = plain_select(graph, facts, index)?;
-            if index >= leaf.root.index || select.cond != leaf.first || select.when_false == select.when_true {
+            if index >= leaf.at || select.cond != leaf.first || select.when_false == select.when_true {
                 return None;
             }
             let unpack_xor = |arm| -> Option<(Vec<VReg>, Vec<VReg>)> {
@@ -266,7 +513,42 @@ impl ChildChoice {
                 return None;
             }
             let incoming = (*groups.get(&input_left)?)?;
-            Some(Self { select, incoming, payloads: [left, right] })
+            Some(Self { select, incoming: Some(incoming), payloads: [left, right] })
+        })
+    }
+
+    /// In canonical SSA the two packet columns may still feed the select directly.
+    /// Replacing that select with a reload preserves every use of the selected value.
+    fn from_packed_fields(graph: &SsaGraph, facts: &ValueFacts, leaf: &PacketChoice, zero: VReg) -> Option<Self> {
+        let predicate = graph.def_index(leaf.first)?;
+        graph.readers(predicate).iter().find_map(|&at| {
+            let select = plain_select(graph, facts, at)?;
+            let op = &graph.ops[at];
+            if at >= leaf.at
+                || select.cond != leaf.first
+                || select.when_true == select.when_false
+                || op.live_out
+                || op.earliest_issue.is_some()
+                || !op.mem_deps.is_empty()
+                || op.select_choice_parent.is_some()
+                || !op.vselect_only_deps.is_empty()
+                || !op.fma_only_deps.is_empty()
+            {
+                return None;
+            }
+            let left = unpack(graph, select.when_false, at, zero)?;
+            let right = unpack(graph, select.when_true, at, zero)?;
+            for (lane, (&false_word, &true_word)) in left.iter().zip(&right).enumerate() {
+                let packet = graph.element_of(leaf.payloads[0][lane])?.0;
+                if false_word == true_word
+                    || graph.element_of(false_word)?.0 != packet
+                    || graph.element_of(true_word)?.0 != packet
+                    || leaf.payloads.iter().any(|arm| arm[lane] == false_word || arm[lane] == true_word)
+                {
+                    return None;
+                }
+            }
+            Some(Self { select, incoming: None, payloads: [left, right] })
         })
     }
 }
@@ -286,18 +568,31 @@ fn lower_child(edit: &mut Surgery, site: ChildChoice, pair: BankPair, shared: &A
         ),
         &stamp,
     );
-    let node = write_and_reload(edit, at, &stamp, pair, shared.bank, [shared.bank_lanes, routed], site.payloads, None);
-    edit.insert_before(
+    let reload_dest = site.incoming.is_none().then_some(site.select.dest);
+    let node = write_and_reload(
+        edit,
         at,
-        SsaOp::new(
-            0,
-            Engine::Valu,
-            Opcode::Xor,
-            Some(site.select.dest),
-            vec![Operand::VReg(site.incoming), Operand::VReg(node)],
-        ),
         &stamp,
+        pair,
+        shared.bank,
+        [shared.bank_lanes, routed],
+        site.payloads,
+        reload_dest,
+        None,
     );
+    if let Some(incoming) = site.incoming {
+        edit.insert_before(
+            at,
+            SsaOp::new(
+                0,
+                Engine::Valu,
+                Opcode::Xor,
+                Some(site.select.dest),
+                vec![Operand::VReg(incoming), Operand::VReg(node)],
+            ),
+            &stamp,
+        );
+    }
     edit.remove(at);
     routed
 }
@@ -367,7 +662,7 @@ fn allocate_banks(
     let mut eligible = 0;
     let mut applied = HashSet::new();
     for (candidate, (site, windows)) in candidates.iter().enumerate() {
-        let at = site.root.index;
+        let at = site.at;
         let available = |window: Window| windows.iter().any(|w| w.location == window.location && w.base == window.base);
         // Cap distinct reload banks so fixed pointer vectors amortize across
         // producer groups. Reused banks still need valid leases at each site.
@@ -452,62 +747,6 @@ fn check_child_lease(
     Ok(())
 }
 
-fn lower_allocation(
-    program: SsaProgram,
-    pairs: &[BankPair],
-    joint: Vec<(PacketChoice, usize, Option<ChildChoice>)>,
-    private_window: Option<Window>,
-) -> Result<(Finished, usize), String> {
-    let mut private_first = usize::MAX;
-    let mut bank_earliest = BTreeMap::<usize, usize>::new();
-    let mut sink_earliest = BTreeMap::<(VReg, i64), usize>::new();
-    for (site, i, child) in &joint {
-        let start = child.as_ref().map_or(site.root.index, |c| c.select.index);
-        if let Some(child) = child {
-            private_first = private_first.min(child.select.index);
-        }
-        let bank_start = if private_window.is_some() { site.root.index } else { start };
-        bank_earliest.entry(*i).and_modify(|a| *a = (*a).min(bank_start)).or_insert(bank_start);
-        let sink = pairs[*i].sink;
-        let key = (sink.base, sink.location.word_range().0);
-        sink_earliest.entry(key).and_modify(|a| *a = (*a).min(start)).or_insert(start);
-    }
-    let mut edit = Surgery::new(program)?;
-    let mut shared = BTreeMap::new();
-    let mut sinks = BTreeMap::new();
-    let mut private_addresses = None;
-    for (site, i, child) in joint {
-        let pair = pairs[i];
-        let pointers = shared.entry(i).or_insert_with(|| {
-            let at = bank_earliest[&i];
-            let stamp = Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[at]) };
-            let (bank, bank_lanes) = addresses(&mut edit, pair.bank, at, &stamp);
-            let key = (pair.sink.base, pair.sink.location.word_range().0);
-            let sink_lanes = *sinks.entry(key).or_insert_with(|| {
-                let at = sink_earliest[&key];
-                let stamp = Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[at]) };
-                addresses(&mut edit, pair.sink, at, &stamp).1
-            });
-            Addresses { bank, bank_lanes, sink_lanes }
-        });
-        let child_route = match (child, private_window) {
-            (Some(c), Some(bank)) => {
-                let (bank_pointer, bank_lanes) = *private_addresses.get_or_insert_with(|| {
-                    let stamp = Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[private_first]) };
-                    addresses(&mut edit, bank, private_first, &stamp)
-                });
-                let addresses = Addresses { bank: bank_pointer, bank_lanes, sink_lanes: pointers.sink_lanes };
-                lower_child(&mut edit, c, BankPair { bank, sink: pair.sink }, &addresses);
-                None
-            }
-            (Some(c), None) => Some(lower_child(&mut edit, c, pair, pointers)),
-            (None, _) => None,
-        };
-        lower(&mut edit, site, pair, pointers, child_route);
-    }
-    Ok((edit.finish_or_refuse()?, shared.len()))
-}
-
 #[cfg(feature = "cpsat")]
 #[path = "packet_bank_choice.rs"]
 mod choice;
@@ -523,8 +762,41 @@ pub(crate) fn apply(
     explicit: Option<&[(usize, usize)]>,
     share_sink: bool,
     reload_banks: Option<usize>,
+    child_sites: &[(usize, usize)],
+    dedicated: bool,
+    payload_select_groups: &[usize],
+    register_select_groups: &[usize],
+) -> Result<(SsaProgram, TransformOutcome), String> {
+    apply_with_choice(
+        program,
+        n_nodes,
+        batch_size,
+        limit,
+        explicit,
+        share_sink,
+        reload_banks,
+        child_sites,
+        dedicated,
+        payload_select_groups,
+        register_select_groups,
+        false,
+        false,
+    )
+    .map(|(program, outcome, _)| (program, outcome))
+}
+
+pub(crate) fn apply_with_choice(
+    program: SsaProgram,
+    n_nodes: usize,
+    batch_size: usize,
+    limit: Option<usize>,
+    explicit: Option<&[(usize, usize)]>,
+    share_sink: bool,
+    reload_banks: Option<usize>,
     configured_child_sites: &[(usize, usize)],
     dedicated: bool,
+    payload_select_groups: &[usize],
+    register_select_groups: &[usize],
     choose_with_cpsat: bool,
     seed_bounded: bool,
 ) -> Result<(SsaProgram, TransformOutcome, Option<BankSelectionReport>), String> {
@@ -535,9 +807,13 @@ pub(crate) fn apply(
     if choose_with_cpsat || seed_bounded {
         return Err("CP-SAT packet bank selection needs the cpsat feature".into());
     }
+    let routes: HashSet<_> = payload_select_groups.iter().chain(register_select_groups).copied().collect();
+    if routes.len() != payload_select_groups.len() + register_select_groups.len() {
+        return Err("packet payload routes must use distinct site ordinals".into());
+    }
     let requested: HashSet<_> = explicit.into_iter().flatten().copied().collect();
     let unchanged = |program, summary: String, refused| {
-        if !requested.is_empty() || !configured_child_sites.is_empty() || choose_with_cpsat {
+        if !requested.is_empty() || !configured_child_sites.is_empty() || !routes.is_empty() || choose_with_cpsat {
             return Err(format!("explicit grandchild bank sites were not applied: {summary}"));
         }
         Ok((program, TransformOutcome { sites: 0, summary, refused }, None))
@@ -576,18 +852,25 @@ pub(crate) fn apply(
             saved.extend(graph.producers(i));
         }
     }
-    let matched: Vec<_> = live
+    let mut matched: Vec<_> = live
         .into_iter()
         .enumerate()
         .filter_map(|(at, live)| live.then(|| PacketChoice::find(&graph, &facts, at, zero)).flatten())
         .collect();
+    matched.extend(
+        program
+            .vector_group_lanes
+            .iter()
+            .filter_map(|(&dest, lanes)| PacketChoice::find_scalar(&graph, &program.vector_group_lanes, dest, lanes)),
+    );
+    matched.sort_by_key(|site| site.at);
     let matching = matched.len();
     let mut first_refusal = None;
     let max_reload_banks = reload_banks.unwrap_or(4);
     let candidates: Vec<_> = matched
         .into_iter()
         .map(|site| {
-            let windows = checked_windows(&graph, &facts, &memory, &layout, site.root.index)
+            let windows = checked_windows(&graph, &facts, &memory, &layout, site.at)
                 .filter_map(|choice| match choice {
                     Ok(window) => Some(window),
                     Err(reason) => {
@@ -616,6 +899,12 @@ pub(crate) fn apply(
             allocation,
             configured_child_sites,
             seed_bounded,
+            n_nodes,
+            batch_size,
+            explicit,
+            payload_select_groups,
+            register_select_groups,
+            zero,
         )?;
         (chosen.allocation, Some(chosen.report))
     } else {
@@ -627,13 +916,10 @@ pub(crate) fn apply(
     let BankAllocation { pairs, selected, eligible } = allocation;
     let mut candidates: Vec<_> = candidates.into_iter().map(|(site, _)| Some(site)).collect();
     let sites = selected.len();
-    let mut summary = format!("packet grandchild bank: {eligible} legal sites, applying {sites}");
-    if let Some(report) = &selection_report {
-        summary.push_str(&format!(
-            ". CP-SAT OPTIMAL over {} checked palettes in {:.6} deterministic time, reload cap {}, child sites {:?}, projected issue pressure {}",
-            report.palettes, report.deterministic_time, report.reload_cap, report.child_sites, report.projected_issue_pressure,
-        ));
+    if routes.iter().any(|&ordinal| ordinal >= sites) {
+        return Err(format!("payload route ordinal outside the {sites} selected packet bank sites"));
     }
+    let summary = format!("packet grandchild bank: {eligible} legal sites, applying {sites}");
     if sites == 0 {
         let summary = match first_refusal {
             Some(reason) if eligible == 0 => {
@@ -653,20 +939,25 @@ pub(crate) fn apply(
         }
     }
     let mut private_window: Option<Window> = None;
+    let mut private_first = usize::MAX;
     let mut joint = Vec::new();
+    let mut bank_earliest = BTreeMap::<usize, usize>::new();
+    let mut sink_earliest = BTreeMap::<(VReg, i64), usize>::new();
     for (index, i) in selected {
         let site = candidates[index].take().expect("unique selected packet site");
-        let at = site.root.index;
+        let at = site.at;
         let pair = pairs[i];
         let child = if remaining.is_empty() {
             None
         } else {
-            ChildChoice::find(&graph, &facts, &site, &groups).filter(|c| {
-                graph.ops[c.select.index]
-                    .region
-                    .and_then(|r| Some((r.round? as usize, r.group? as usize)))
-                    .is_some_and(|key| remaining.remove(&key))
-            })
+            ChildChoice::find(&graph, &facts, &site, &groups)
+                .or_else(|| ChildChoice::from_packed_fields(&graph, &facts, &site, zero))
+                .filter(|c| {
+                    graph.ops[c.select.index]
+                        .region
+                        .and_then(|r| Some((r.round? as usize, r.group? as usize)))
+                        .is_some_and(|key| remaining.remove(&key))
+                })
         };
         if let Some(c) = &child {
             let start = c.select.index;
@@ -691,12 +982,26 @@ pub(crate) fn apply(
                 if bank.base != pair.sink.base {
                     return Err("dedicated child bank and sink require the same array base".into());
                 }
+                private_first = private_first.min(start);
                 (bank, start)
             } else {
                 (pair.bank, at)
             };
-            check_child_lease(&graph, &memory, BankPair { bank: child_bank, sink: pair.sink }, c, end)?;
+            for window in [child_bank, pair.sink] {
+                if graph.def_index(window.base).is_none_or(|d| d >= start) {
+                    return Err(format!("packet child {} needs an earlier bank base", c.select.dest.id));
+                }
+                let lease = memory.lease(window.location, start..end).map_err(|e| e.0)?;
+                if graph.ops[lease.overwrite_index].mem_loc != Some(window.location) {
+                    return Err(format!("packet child {} has no exact covering restore", c.select.dest.id));
+                }
+            }
         }
+        let start = child.as_ref().map_or(at, |c| c.select.index);
+        let bank_start = if dedicated { at } else { start };
+        bank_earliest.entry(i).and_modify(|a| *a = (*a).min(bank_start)).or_insert(bank_start);
+        let sink = (pair.sink.base, pair.sink.location.word_range().0);
+        sink_earliest.entry(sink).and_modify(|a| *a = (*a).min(start)).or_insert(start);
         joint.push((site, i, child));
     }
     if !remaining.is_empty() {
@@ -704,16 +1009,57 @@ pub(crate) fn apply(
         missing.sort_unstable();
         return Err(format!("no matching banked packet children at {missing:?}"));
     }
+    let mut captures = PacketCaptures::new(&graph, zero)?;
     let original_count = program.vreg_count;
-    let (finished, bank_count) = lower_allocation(program, &pairs, joint, private_window)?;
-    match finished {
+    let mut edit = Surgery::new(program)?;
+    let mut shared = BTreeMap::new();
+    let mut sinks = BTreeMap::new();
+    let mut private_addresses = None;
+    for (ordinal, (mut site, i, mut child)) in joint.into_iter().enumerate() {
+        captures.preserve(&mut edit, site.at, &mut site.payloads);
+        if let Some(c) = &mut child {
+            captures.preserve(&mut edit, c.select.index, &mut c.payloads);
+        }
+        let pair = pairs[i];
+        let pointers = shared.entry(i).or_insert_with(|| {
+            let at = bank_earliest[&i];
+            let stamp = Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[at]) };
+            let (bank, bank_lanes) = addresses(&mut edit, pair.bank, at, &stamp);
+            let key = (pair.sink.base, pair.sink.location.word_range().0);
+            let sink_lanes = *sinks.entry(key).or_insert_with(|| {
+                let at = sink_earliest[&key];
+                let stamp = Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[at]) };
+                addresses(&mut edit, pair.sink, at, &stamp).1
+            });
+            Addresses { bank, bank_lanes, sink_lanes }
+        });
+        let child_route = match (child, private_window) {
+            (Some(c), Some(bank)) => {
+                let (bank_pointer, bank_lanes) = *private_addresses.get_or_insert_with(|| {
+                    let stamp = Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[private_first]) };
+                    addresses(&mut edit, bank, private_first, &stamp)
+                });
+                let addresses = Addresses { bank: bank_pointer, bank_lanes, sink_lanes: pointers.sink_lanes };
+                lower_child(&mut edit, c, BankPair { bank, sink: pair.sink }, &addresses);
+                None
+            }
+            (Some(c), None) => Some(lower_child(&mut edit, c, pair, pointers)),
+            (None, _) => None,
+        };
+        if register_select_groups.contains(&ordinal) {
+            lower_register_select(&mut edit, site);
+        } else {
+            lower(&mut edit, site, pair, pointers, child_route, payload_select_groups.contains(&ordinal));
+        }
+    }
+    match edit.finish_or_refuse()? {
         Finished::Done(program, report) => Ok((
             program,
             TransformOutcome {
                 sites,
                 summary: format!(
                     "{summary}; {} bank pairs, {} dead producer operations",
-                    bank_count,
+                    shared.len(),
                     report.cascaded.len()
                 ),
                 refused: None,
@@ -735,6 +1081,53 @@ mod tests {
     use super::*;
 
     #[test]
+    fn bank_reads_save_only_fields_overwritten_before_the_new_use() {
+        use crate::kernel_builder::SsaEmitContext;
+        for tail in [false, true] {
+            let mut e = SsaEmitContext::new();
+            let zero = e.reserve_zero_vreg();
+            let address = e.emit_const_choice(64);
+            let predicate = e.emit_vbroadcast(zero);
+            let first = e.emit_vload(address);
+            let fields = e.decompose_vector(first);
+            let vulnerable = if tail { 0 } else { 6 };
+            let survivor = if tail { 7 } else { 0 };
+            let existing = e.emit_alu(Opcode::Add, fields[vulnerable], zero);
+            let mut packets = [first, e.emit_vload(address), e.emit_vload(address), e.emit_vload(address)];
+            for &packet in &packets[1..] {
+                e.decompose_vector(packet);
+            }
+            let kill = e.vreg_def[&packets[1]];
+            if tail {
+                packets.reverse();
+            }
+            e.emit_demanded_packet_select(predicate, packets, 0, tail);
+            let program = SsaProgram {
+                ops: e.ops,
+                vreg_def: e.vreg_def,
+                vreg_count: e.next_vreg_id,
+                const_alternatives: e.const_alternatives,
+                zero_vreg: e.zero_vreg,
+                vector_group_lanes: e.vector_group_lanes,
+            };
+            let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+            let mut captures = PacketCaptures::new(&graph, zero).unwrap();
+            let mut edit = Surgery::new(program).unwrap();
+            let field = fields[vulnerable];
+            let other = fields[vulnerable + 1];
+            let live = fields[survivor];
+            let mut payloads = [vec![field, other, live, other]];
+            captures.preserve(&mut edit, kill, &mut payloads);
+            assert_eq!(payloads[0], [field, other, live, other]);
+            captures.preserve(&mut edit, kill + 1, &mut payloads);
+            assert_eq!(payloads[0][0], existing);
+            assert_eq!(payloads[0][2], live);
+            assert_ne!(payloads[0][1], other);
+            assert_eq!(payloads[0][1], payloads[0][3]);
+        }
+    }
+
+    #[test]
     fn shared_sink_preserves_every_bank_and_the_restored_frame() {
         let spec = ProblemSpec {
             rounds: 8,
@@ -748,7 +1141,7 @@ mod tests {
         };
         let original = raw_program(&spec);
         for (cap, expected_banks) in [(None, 4), (Some(1), 1)] {
-            let (edited, report, _) = apply(
+            let (edited, report) = apply(
                 clone_program(&original),
                 spec.n_nodes,
                 spec.batch_size,
@@ -758,8 +1151,8 @@ mod tests {
                 cap,
                 &[],
                 false,
-                false,
-                false,
+                &[],
+                &[],
             )
             .unwrap();
             assert_eq!(report.sites, 4, "{}", report.summary);
@@ -797,7 +1190,7 @@ mod tests {
             ..Default::default()
         };
         let original = raw_program(&spec);
-        let (edited, report, _) = apply(
+        let (edited, report) = apply(
             clone_program(&original),
             spec.n_nodes,
             spec.batch_size,
@@ -807,8 +1200,8 @@ mod tests {
             None,
             &[],
             false,
-            false,
-            false,
+            &[],
+            &[],
         )
         .unwrap();
         assert_eq!(report.sites, 2, "{}", report.summary);
@@ -824,13 +1217,13 @@ mod tests {
         let graph = SsaGraph::new(&pinned.ops, &pinned.vector_group_lanes);
         let layout = MemoryLayout::problem_with_tree(spec.n_nodes, spec.batch_size);
         let facts = ValueFacts::compute(&graph, pinned.zero_vreg, &layout, &[]);
-        let root = (0..graph.ops.len())
+        let site = (0..graph.ops.len())
             .find_map(|i| PacketChoice::find(&graph, &facts, i, pinned.zero_vreg.unwrap()))
-            .unwrap()
-            .root;
-        pinned.ops.last_mut().unwrap().keep_live = Some(vec![root.when_true]);
-        let (_, report, _) =
-            apply(pinned, spec.n_nodes, spec.batch_size, None, None, false, None, &[], false, false, false).unwrap();
+            .unwrap();
+        let site = plain_select(&graph, &facts, site.at).unwrap();
+        pinned.ops.last_mut().unwrap().keep_live = Some(vec![site.when_true]);
+        let (_, report) =
+            apply(pinned, spec.n_nodes, spec.batch_size, None, None, false, None, &[], false, &[], &[]).unwrap();
         assert_eq!(report.sites, 1, "{}", report.summary);
     }
 }

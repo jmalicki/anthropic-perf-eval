@@ -1,17 +1,38 @@
 """Materialize and evaluate exact native packet-bank plans with the requested scheduler."""
 
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
 def build_packet_bank_portfolio(build, scratch_errors, kwargs):
     """Try each ranked profile and the seed with identical scheduling and scratch settings."""
+    if kwargs.get("emit_only"):
+        return build(**kwargs)
+    diagnostics = (
+        "CPSAT_EXPORT_MODEL",
+        "CPSAT_EXPORT_MODEL_DIR",
+        "CPSAT_EXPORT_INFEASIBLE",
+        "CPSAT_EXPORT_ONLY",
+        "CPSAT_REPLAY_DIR",
+        "CPSAT_WINDOW_PROBE",
+        "SCHEDULER_DEADLOCK_DUMP",
+    )
+    if any(name in os.environ for name in diagnostics):
+        raise ValueError("external model diagnostics require a fixed packet-bank plan")
     with TemporaryDirectory(prefix="packet-bank-portfolio-") as directory:
         directory = Path(directory)
         graph_path = directory / "unplaced.json"
-        build(**(kwargs | {"emit_only": True, "verbose": False, "output_json": str(graph_path)}))
-        discovery = json.loads(graph_path.read_text())["packet_bank_selection"]
+        build(
+            **(
+                kwargs
+                | {"speculative_build": True, "emit_only": True, "verbose": False, "output_json": str(graph_path)}
+            )
+        )
+        discovery = json.loads(graph_path.read_text()).get("packet_bank_selection")
+        if discovery is None:
+            raise ValueError("packet bank portfolio found no eligible allocation")
         seed = {
             "reload_cap": discovery["seed_reload_cap"],
             "child_sites": kwargs["packet_child_shared_bank_sites"] or [],
@@ -46,6 +67,7 @@ def build_packet_bank_portfolio(build, scratch_errors, kwargs):
                         | fixed
                         | {
                             "output_json": str(schedule_path),
+                            "speculative_build": True,
                             "export_scratch_allocation_error": False,
                             "run_options_json": json.dumps(run_options),
                         }

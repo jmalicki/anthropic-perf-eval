@@ -80,6 +80,7 @@ def test_defaults_come_from_rust_and_are_recorded():
     assert defaults["workers"] == 8
     assert defaults["interleave_search"] is True
     assert defaults["compact_precedence"] is True
+    assert defaults["issue_hint_target"] is None
     assert defaults["subsolvers"] == [] and defaults["extra_subsolvers"] == [] and defaults["ignore_subsolvers"] == []
 
     kwargs = kernel_build_args.args_to_build_kwargs(_parse([]), use_git_sha=False)
@@ -94,6 +95,31 @@ def test_every_tuning_option_has_a_cli_flag_and_a_rust_key():
     assert sorted(keys) == sorted(defaults), "CPSAT_TUNING_OPTIONS and CpsatTuning must list the same keys"
     for dest, _ in kernel_build_args.CPSAT_TUNING_OPTIONS:
         assert getattr(args, dest) is None, f"--{dest.replace('_', '-')} must default to None (Rust owns the default)"
+
+
+@pytest.mark.deep
+def test_native_solver_result_reports_full_kernel_outcome():
+    options = {
+        "rounds": 2,
+        "batch_size": 16,
+        "cpsat_workers": 1,
+        "cpsat_time_limit": 100,
+        "cpsat_deterministic_time": 0.3,
+    }
+    _, stats = kernel_build_args.build_kernel_with_args(**options)
+    assert stats["cpsat_status"] in {"Feasible", "Optimal"}
+    assert stats["cpsat_stop"] in {"deterministic budget", "proved"}
+    assert stats["cpsat_deterministic_time"] >= 0
+    assert stats["cpsat_variables"] > 0
+    assert stats["cpsat_constraints"] > 0
+
+    # A subsequent greedy build must not inherit a previous solver response.
+    _, greedy_stats = kernel_build_args.build_kernel_with_args(**options, use_greedy=True)
+    assert "cpsat_status" not in greedy_stats
+
+    options["cpsat_deterministic_time"] = 0.000001
+    with pytest.raises(RuntimeError, match=r"Unknown, deterministic budget, .* deterministic time consumed"):
+        kernel_build_args.build_kernel_with_args(**options)
 
 
 def test_search_flags_travel_in_kwargs_and_run_options():
@@ -295,10 +321,12 @@ def _cycle_slack(model):
 
 
 @pytest.mark.deep
-def test_default_alap_cap_is_greedy_plus_15(tmp_path):
-    _, model_path, _, _ = _run(tmp_path, "base", [])
+def test_default_alap_is_not_hint_restricted(tmp_path):
+    _, model_path, sched, _ = _run(tmp_path, "base", [])
     slack = _cycle_slack(diff_cpsat_models.load(str(model_path)))
-    assert slack and max(slack) == 15
+    assert slack and max(slack) > 15
+    with open(sched) as f:
+        assert json.load(f)["lb_scope"] == "emission"
 
 
 @pytest.mark.deep
@@ -307,7 +335,9 @@ def test_alap_slack_reaches_the_model(tmp_path):
     slack = _cycle_slack(diff_cpsat_models.load(str(model_path)))
     assert slack and max(slack) == 5
     with open(sched) as f:
-        assert json.load(f)["run_options"]["cpsat_tuning"]["greedy_alap_slack"] == 5
+        recorded = json.load(f)
+    assert recorded["run_options"]["cpsat_tuning"]["greedy_alap_slack"] == 5
+    assert recorded["lb_scope"] == "greedy_alap_restricted"
 
 
 @pytest.mark.deep
@@ -351,7 +381,7 @@ def test_explicit_default_slack_and_horizon_are_the_default_model(tmp_path):
     _, same, _, _ = _run(
         tmp_path,
         "explicit",
-        ["--cpsat-greedy-alap-slack", "15", "--cpsat-horizon-num-ops", "--cpsat-horizon-max-latency"],
+        ["--cpsat-greedy-alap-slack", "none", "--cpsat-horizon-num-ops", "--cpsat-horizon-max-latency"],
     )
     assert not _model_diff(base, same)
 
@@ -680,20 +710,26 @@ SYMMETRY = ["--rounds", "4", "--batch-size", "64"]
 
 
 @pytest.mark.deep
-def test_symmetry_rows_declared_is_the_default_model(tmp_path):
+def test_declared_symmetry_rows_are_an_explicit_restriction(tmp_path):
     _, base, _, _ = _run(tmp_path, "base", SYMMETRY)
     _, explicit, sched, _ = _run(tmp_path, "declared", SYMMETRY + ["--cpsat-symmetry-rows", "declared"])
-    assert not _model_diff(base, explicit)
-    assert any(n.startswith("sym_ord_") for n in _constraint_names(diff_cpsat_models.load(str(base)))), (
+    assert not any(n.startswith("sym_ord_") for n in _constraint_names(diff_cpsat_models.load(str(base))))
+    assert any(n.startswith("sym_ord_") for n in _constraint_names(diff_cpsat_models.load(str(explicit)))), (
         "the instance has declared rows"
     )
     with open(sched) as f:
-        assert json.load(f)["run_options"]["cpsat_tuning"]["symmetry_rows"] == "declared"
+        declared = json.load(f)
+    assert declared["run_options"]["cpsat_tuning"]["symmetry_rows"] == "declared"
+    assert declared["lb_scope"] == "declared_symmetry_restricted"
 
 
 @pytest.mark.deep
 def test_symmetry_rows_none_and_checked(tmp_path):
-    _, none_path, _, _ = _run(tmp_path, "none", SYMMETRY + ["--cpsat-symmetry-rows", "none"])
+    _, none_path, sched, _ = _run(tmp_path, "none", SYMMETRY)
+    with open(sched) as f:
+        default = json.load(f)
+    assert default["lb_scope"] == "emission"
+    assert default["run_options"]["cpsat_tuning"]["symmetry_rows"] == "none"
     names = _constraint_names(diff_cpsat_models.load(str(none_path)))
     assert not any(n.startswith(("sym_ord_", "sym_lex_", "group_sym_")) for n in names)
     _, checked_path, _, _ = _run(tmp_path, "checked", SYMMETRY + ["--cpsat-symmetry-rows", "checked"])
@@ -714,3 +750,282 @@ def test_random_seed_reaches_the_solver(tmp_path):
     assert not _model_diff(base_path, model_path), "a solver parameter, not a model change"
     with open(sched) as f:
         assert json.load(f)["run_options"]["cpsat_tuning"]["random_seed"] == 7
+
+
+def test_select_precedence_pairs_opt_in_and_negative_control():
+    defaults = json.loads(scheduler_rs.resolve_cpsat_tuning())
+    assert defaults["select_precedence_pairs"] is False
+    for flag, value in (("--cpsat-select-precedence-pairs", True), ("--no-cpsat-select-precedence-pairs", False)):
+        kwargs = kernel_build_args.args_to_build_kwargs(_parse([flag]), use_git_sha=False)
+        assert json.loads(kwargs["cpsat_tuning_json"])["select_precedence_pairs"] is value
+        assert json.loads(kwargs["run_options_json"])["cpsat_tuning"]["select_precedence_pairs"] is value
+
+
+@pytest.mark.deep
+def test_select_precedence_pairs_preserve_source_guards_and_modes(tmp_path):
+    from ortools.sat import cp_model_pb2
+
+    extra = ["--rounds", "3", "--batch-size", "32", "--forest-height", "4", "--cpsat-lane-model", "sorted"]
+    _, baseline_path, _, _ = _run(tmp_path, "select_baseline", extra)
+    _, off_path, _, _ = _run(tmp_path, "select_off", [*extra, "--no-cpsat-select-precedence-pairs"])
+    assert off_path.read_bytes() == baseline_path.read_bytes()
+    _, enabled_path, _, _ = _run(tmp_path, "select_enabled", [*extra, "--cpsat-select-precedence-pairs"])
+    baseline = cp_model_pb2.CpModelProto.FromString(baseline_path.read_bytes())
+    enabled = cp_model_pb2.CpModelProto.FromString(enabled_path.read_bytes())
+    assert [v.name for v in baseline.variables] == [v.name for v in enabled.variables]
+    expected = set()
+    source_rows = 0
+    for ct in baseline.constraints:
+        row = ct.linear
+        if not ct.HasField("linear") or len(row.vars) != 3 or sorted(row.coeffs) != [-1, -1, 1]:
+            continue
+        terms = dict(zip(row.vars, row.coeffs, strict=True))
+        modes = [
+            i
+            for i, k in terms.items()
+            if k == -1 and baseline.variables[i].name.startswith(("select_fma_extra_", "select_choice_"))
+        ]
+        if len(modes) != 1 or len(row.domain) != 2 or row.domain[1] != (1 << 63) - 1:
+            continue
+        mode = modes[0]
+        source = next(i for i, k in terms.items() if k == -1 and i != modes[0])
+        dest = next(i for i, k in terms.items() if k == 1)
+        guards = tuple(sorted(ct.enforcement_literal))
+        expected.add((source, dest, guards, row.domain[0]))
+        expected.add((source, dest, tuple(sorted((*guards, mode))), row.domain[0] + 1))
+        source_rows += 1
+    actual = set()
+    for ct in enabled.constraints:
+        if not ct.name.startswith(("select_pair_", "cse_select_pair_")):
+            continue
+        terms = dict(zip(ct.linear.vars, ct.linear.coeffs, strict=True))
+        assert sorted(terms.values()) == [-1, 1]
+        source = next(i for i, k in terms.items() if k == -1)
+        dest = next(i for i, k in terms.items() if k == 1)
+        actual.add((source, dest, tuple(sorted(ct.enforcement_literal)), ct.linear.domain[0]))
+    assert source_rows == 44
+    assert len(actual) == 88
+    assert actual == expected
+    del enabled.constraints[-88:]
+    assert enabled == baseline
+
+
+@pytest.mark.deep
+def test_select_precedence_pairs_zero_selects(tmp_path):
+    from ortools.sat import cp_model_pb2
+
+    extra = ["--rounds", "1", "--batch-size", "16", "--forest-height", "4"]
+    _, baseline_path, _, _ = _run(tmp_path, "no_select_baseline", extra)
+    _, enabled_path, _, _ = _run(tmp_path, "no_select_enabled", [*extra, "--cpsat-select-precedence-pairs"])
+    baseline = cp_model_pb2.CpModelProto.FromString(baseline_path.read_bytes())
+    enabled = cp_model_pb2.CpModelProto.FromString(enabled_path.read_bytes())
+    assert not any(ct.name.startswith(("select_pair_", "cse_select_pair_")) for ct in enabled.constraints)
+    assert baseline == enabled
+
+
+def test_terminal_store_bound_opt_in():
+    defaults = json.loads(scheduler_rs.resolve_cpsat_tuning())
+    assert defaults["terminal_store_bound"] is False
+    for flag, enabled in (("--cpsat-terminal-store-bound", True), ("--no-cpsat-terminal-store-bound", False)):
+        kwargs = kernel_build_args.args_to_build_kwargs(_parse([flag]), use_git_sha=False)
+        assert json.loads(kwargs["cpsat_tuning_json"])["terminal_store_bound"] is enabled
+
+
+def test_flow_pair_bound_opt_in():
+    defaults = json.loads(scheduler_rs.resolve_cpsat_tuning())
+    assert defaults["flow_pair_bound"] is False
+    for flag, value in (("--cpsat-flow-pair-bound", True), ("--no-cpsat-flow-pair-bound", False)):
+        kwargs = kernel_build_args.args_to_build_kwargs(_parse([flag]), use_git_sha=False)
+        assert json.loads(kwargs["cpsat_tuning_json"])["flow_pair_bound"] is value
+        assert json.loads(kwargs["run_options_json"])["cpsat_tuning"]["flow_pair_bound"] is value
+
+
+def _check_flow_pair_bound_in_z3(proto, proof):
+    from itertools import combinations
+
+    import z3
+
+    clocks = {}
+
+    def var(index):
+        if index not in clocks:
+            clocks[index] = z3.Int(f"x{index}")
+        return clocks[index]
+
+    solver = z3.Solver()
+    solver.set(rlimit=100_000)
+    premises = set()
+    intervals = []
+    for member in proof["members"]:
+        premises.update(member["mode_rows"])
+        premises.update(i for i in member["mode_channel_rows"] if i is not None)
+        premises.update(member["tail_rows"])
+        intervals.extend(member["interval_rows"])
+    for index in premises:
+        row = proto.constraints[index]
+        assert not row.enforcement_literal and row.HasField("linear")
+        linear = row.linear
+        total = sum(coeff * var(i) for i, coeff in zip(linear.vars, linear.coeffs, strict=True))
+        solver.add(
+            z3.Or(
+                [
+                    z3.And(total >= lo, total <= hi)
+                    for lo, hi in zip(linear.domain[::2], linear.domain[1::2], strict=True)
+                ]
+            )
+        )
+    flow = proto.constraints[proof["flow_cumulative_row"]]
+    capacity = flow.cumulative.capacity
+    assert not flow.enforcement_literal and not capacity.vars and not capacity.coeffs and capacity.offset == 1
+    demands = dict(zip(flow.cumulative.intervals, flow.cumulative.demands, strict=True))
+    assert len(set(intervals)) == len(intervals)
+    active_events = []
+    for index in intervals:
+        row = proto.constraints[index]
+        demand = demands[index]
+        assert not demand.vars and not demand.coeffs and demand.offset == 1
+        size = row.interval.size
+        assert not size.vars and not size.coeffs and size.offset == 1
+        (start,) = row.interval.start.vars
+        (guard,) = row.enforcement_literal
+        assert guard < 0 and row.interval.start.offset == 0 and list(row.interval.start.coeffs) == [1]
+        assert list(row.interval.end.vars) == [start]
+        assert list(row.interval.end.coeffs) == [1] and row.interval.end.offset == 1
+        active_events.append((var(start), var(~guard) == 0))
+    for (start_a, active_a), (start_b, active_b) in combinations(active_events, 2):
+        solver.add(z3.Implies(z3.And(active_a, active_b), start_a != start_b))
+
+    makespan = var(proto.objective.vars[0])
+    solver.add(makespan < proof["bound"])
+    for index, clock in clocks.items():
+        domain = proto.variables[index].domain
+        solver.add(z3.Or([z3.And(clock >= lo, clock <= hi) for lo, hi in zip(domain[::2], domain[1::2], strict=True)]))
+    assert solver.check() == z3.unsat
+
+
+@pytest.mark.deep
+@pytest.mark.parametrize("shape", ["three_round", "five_round", "no_select"])
+def test_flow_pair_bound_export(tmp_path, shape):
+    import runpy
+    from pathlib import Path
+
+    from ortools.sat import cp_model_pb2
+
+    discover = runpy.run_path(str(Path(ROOT) / "docs/research/discover-flow-pairs/discover.py"))["discover"]
+    common = [
+        "--forest-height",
+        "4",
+        "--cpsat-workers",
+        "1",
+        "--cpsat-objective",
+        "makespan",
+        "--cpsat-random-seed",
+        "0",
+        "--cpsat-deterministic-time",
+        "1",
+    ]
+    shapes = {
+        "three_round": ["--rounds", "3", "--batch-size", "32", "--cpsat-lane-model", "sorted"],
+        "five_round": [
+            "--rounds",
+            "5",
+            "--batch-size",
+            "32",
+            "--n-nodes",
+            "31",
+            "--execution-contract",
+            "graded",
+            "--values-only",
+            "--merge-hash-stages",
+            "--index-form",
+            "mirrored",
+            "--cached-select",
+            "bits-flow",
+            "--select-bit-source",
+            "path",
+            "--cpsat-greedy-alap-slack",
+            "none",
+            "--cpsat-symmetry-rows",
+            "none",
+        ],
+        "no_select": ["--rounds", "1", "--batch-size", "16"],
+    }
+    flags = [*common, *shapes[shape]]
+    _, original_path, _, _ = _run(tmp_path, "flow_pair_original", flags)
+    _, candidate_path, _, _ = _run(tmp_path, "flow_pair_candidate", [*flags, "--cpsat-flow-pair-bound"])
+    baseline = cp_model_pb2.CpModelProto.FromString(original_path.read_bytes())
+    candidate = cp_model_pb2.CpModelProto.FromString(candidate_path.read_bytes())
+    report = discover(baseline)
+    proof = report["best"]
+    if shape == "three_round":
+        assert proof is not None and proof["bound"] == 54
+        row = candidate.constraints.pop()
+        assert row.name == "flow_pair_makespan_lower_bound" and not row.enforcement_literal
+        assert list(row.linear.vars) == list(baseline.objective.vars)
+        assert list(row.linear.coeffs) == [1]
+        assert list(row.linear.domain) == [proof["bound"], (1 << 63) - 1]
+        _check_flow_pair_bound_in_z3(baseline, proof)
+    elif shape == "five_round":
+        assert proof is not None and proof["bound"] <= report["ordinary_longest_path_bound"]
+    else:
+        assert proof is None
+    assert candidate == baseline
+
+
+@pytest.mark.parametrize("rounds,batch,floor", [(5, 32, 79), (1, 16, 17)])
+def test_mandatory_issue_window_export(tmp_path, rounds, batch, floor):
+    """The existing static floor adds one implied row to the ordinary solver model."""
+    from ortools.sat import cp_model_pb2
+
+    flags = [
+        "--forest-height",
+        "4",
+        "--n-nodes",
+        "31",
+        "--rounds",
+        str(rounds),
+        "--batch-size",
+        str(batch),
+        "--execution-contract",
+        "graded",
+        "--values-only",
+        "--merge-hash-stages",
+        "--index-form",
+        "mirrored",
+        "--cached-select",
+        "bits-flow",
+        "--select-bit-source",
+        "path",
+        "--cpsat-workers",
+        "1",
+        "--cpsat-objective",
+        "makespan",
+        "--cpsat-greedy-alap-slack",
+        "none",
+        "--cpsat-symmetry-rows",
+        "none",
+        "--no-validate",
+    ]
+    models = []
+    for mode in ("none", "floor"):
+        path = tmp_path / f"{mode}.pb"
+        env = dict(os.environ, CPSAT_EXPORT_ONLY="1", CPSAT_EXPORT_MODEL=str(path))
+        result = subprocess.run(
+            [sys.executable, os.path.join(ROOT, "generate_ssa_kernel.py"), *flags, "--cpsat-makespan-rows", mode],
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=110,
+        )
+        assert "CP-SAT export-only" in result.stderr, result.stdout + result.stderr
+        models.append(cp_model_pb2.CpModelProto.FromString(path.read_bytes()))
+
+    original, candidate = models
+    (row_index,) = [idx for idx, row in enumerate(candidate.constraints) if row.name == "makespan_ge_static_headtail"]
+    row = candidate.constraints.pop(row_index)
+    assert list(row.linear.domain) == [floor, (1 << 63) - 1]
+    assert not row.enforcement_literal
+    assert list(row.linear.vars) == list(original.objective.vars)
+    assert list(row.linear.coeffs) == [1]
+    assert candidate == original

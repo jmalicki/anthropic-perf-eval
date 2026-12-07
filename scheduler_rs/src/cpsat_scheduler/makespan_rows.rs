@@ -20,6 +20,9 @@
 //!
 //! # Rows
 //!
+//! * **Engine load** (`EngineLoad`): total work of the active unit issue intervals fits in
+//!   the elapsed cycles at the configured engine capacity. The interval guards supply the
+//!   coefficients directly, including choice literals and their complements.
 //! * **Static constant row** (`Floor`, `Static`, `FactoredStatic`, `Bucketed`): `makespan >= max over engines and (t, q)
 //!   of t + q + ceil(W_min / cap)`, where `W_min` takes the cheapest encoding of every op
 //!   (shiftable ops count 8 in the joint VALU+ALU row of capacity `8 * VALU + ALU`; selects
@@ -44,7 +47,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 #[cfg(feature = "cpsat")]
-use cp_sat::builder::{BoolVar, CpModelBuilder, IntVar, LinearExpr};
+use cp_sat::builder::{BoolVar, CpModelBuilder, IntVar, IntervalVar, LinearExpr};
 
 #[cfg(feature = "cpsat")]
 use super::config::{ConstChoiceMode, MakespanRows};
@@ -136,11 +139,10 @@ pub(crate) struct StaticPaths {
 /// # Returns
 /// Heads and tails indexed like `ops`.
 pub(crate) fn static_paths(ops: &[SsaOp], zero_latency_out: &HashSet<usize>) -> StaticPaths {
-    dependency_paths(ops, zero_latency_out, |_, _| true).expect("dependency graph has a cycle")
+    dependency_paths(ops, zero_latency_out, None, |_, _| true).expect("dependency graph has a cycle")
 }
 
-/// The projection has two graphs so no path can use one implementation to strengthen
-/// a mandatory node and then pass that strengthening into a different implementation.
+/// Lower bounds on issue clocks and time remaining, conditional on each operation being present.
 pub(crate) fn projected_paths(
     ops: &[SsaOp],
     expansion: Option<&Expansion>,
@@ -148,21 +150,59 @@ pub(crate) fn projected_paths(
     zero_latency_out: &HashSet<usize>,
 ) -> Option<StaticPaths> {
     if expansion.is_none() && omitted.is_empty() {
-        return dependency_paths(ops, zero_latency_out, |_, _| true);
+        return dependency_paths(ops, zero_latency_out, None, |_, _| true);
     }
     let owner = |i: usize| expansion.and_then(|e| e.optional[i].as_ref());
     let retained = |i| !omitted.contains(&i) && !matches!(owner(i), Some(Optional::Producer { .. }));
+    // An active predecessor in every implementation can constrain a common join,
+    // even when no individual predecessor is mandatory. The same rule in
+    // reverse applies to an output consumed in every implementation.
+    if let Some(e) = expansion.filter(|e| !e.groups.is_empty()) {
+        let compatible = |p: usize, s: usize| {
+            retained(p) && retained(s) && !matches!((owner(p), owner(s)),
+                (Some(Optional::Impl { g: a, k: x }), Some(Optional::Impl { g: b, k: y })) if a == b && x != y)
+        };
+        if let Some(paths) = dependency_paths(ops, zero_latency_out, Some(e), compatible) {
+            return Some(paths);
+        }
+    }
+    // Alternative dependency orders can make the union cyclic. Its simpler
+    // guarded projections still give independently valid distances.
     let keep = |p, s, boundary| {
         retained(p) && retained(s) && (owner(boundary).is_none() || owner(p) == owner(s))
     };
-    let head = dependency_paths(ops, zero_latency_out, |p, s| keep(p, s, p))?.head;
-    let tail = dependency_paths(ops, zero_latency_out, |p, s| keep(p, s, s))?.tail;
+    let head = dependency_paths(ops, zero_latency_out, None, |p, s| keep(p, s, p))?.head;
+    let tail = dependency_paths(ops, zero_latency_out, None, |p, s| keep(p, s, s))?.tail;
     Some(StaticPaths { head, tail })
+}
+
+/// For any active job, every mandatory neighbor and every neighbor in its own
+/// implementation is present. For another group, one implementation is present:
+/// within each arm take the largest known lag, then take the cheapest arm.
+/// An arm without an edge contributes zero. The argument works in either direction.
+fn adjacent_floor(values: &[i64], edges: &[(usize, i64)], node: usize, choices: Option<&Expansion>) -> i64 {
+    let Some(expansion) = choices else {
+        return edges.iter().map(|&(p, lag)| values[p] + lag).max().unwrap_or(0);
+    };
+    let mut floor = 0;
+    let mut alternatives: BTreeMap<usize, Vec<i64>> = BTreeMap::new();
+    for &(p, lag) in edges {
+        let distance = values[p] + lag;
+        let neighbor = expansion.optional[p].as_ref();
+        if neighbor.is_none() || neighbor == expansion.optional[node].as_ref() {
+            floor = floor.max(distance);
+        } else if let Some(&Optional::Impl { g, k }) = neighbor {
+            let arms = alternatives.entry(g).or_insert_with(|| vec![0; expansion.groups[g].implementations.len()]);
+            arms[k] = arms[k].max(distance);
+        }
+    }
+    alternatives.values().filter_map(|arms| arms.iter().min()).copied().fold(floor, i64::max)
 }
 
 fn dependency_paths(
     ops: &[SsaOp],
     zero_latency_out: &HashSet<usize>,
+    choices: Option<&Expansion>,
     keep: impl Fn(usize, usize) -> bool,
 ) -> Option<StaticPaths> {
     let n = ops.len();
@@ -208,15 +248,11 @@ fn dependency_paths(
     }
     let mut head = vec![0i64; n];
     for &i in &order {
-        for &(p, l) in &preds[i] {
-            head[i] = head[i].max(head[p] + l);
-        }
+        head[i] = adjacent_floor(&head, &preds[i], i, choices);
     }
     let mut tail = vec![0i64; n];
     for &i in order.iter().rev() {
-        for &(s, l) in &succs[i] {
-            tail[i] = tail[i].max(tail[s] + l);
-        }
+        tail[i] = adjacent_floor(&tail, &succs[i], i, choices);
     }
     Some(StaticPaths { head, tail })
 }
@@ -248,6 +284,8 @@ pub(crate) fn min_work(ops: &[SsaOp], idx: usize, engine: RowEngine, classes: &O
 /// The strongest constant row: `makespan >= bound`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct StaticBound {
+    pub(crate) work: i64,
+    pub(crate) capacity: i64,
     pub(crate) bound: i64,
     pub(crate) engine: RowEngine,
     pub(crate) t: i64,
@@ -315,7 +353,7 @@ pub(crate) fn projected_bound(
                     continue;
                 }
                 let bound = t as i64 + q as i64 + (work + cap - 1) / cap;
-                let candidate = StaticBound { bound, engine, t: t as i64, q: q as i64 };
+                let candidate = StaticBound { bound, engine, t: t as i64, q: q as i64, work, capacity: cap };
                 if best.map_or(true, |b| (bound, std::cmp::Reverse(candidate.engine)) > (b.bound, std::cmp::Reverse(b.engine))) {
                     best = Some(candidate);
                 }
@@ -642,6 +680,76 @@ fn factor_static_work(
     definitions
 }
 
+/// Aggregate active unit issues on one engine. The caller supplies intervals that, when
+/// present, start at or after zero and end by makespan. Exterior reservations are excluded.
+#[cfg(feature = "cpsat")]
+pub(crate) struct EngineLoad {
+    engine: Engine,
+    capacity: i64,
+    required: i64,
+    coefficients: BTreeMap<i32, i64>,
+}
+
+#[cfg(feature = "cpsat")]
+impl EngineLoad {
+    pub(crate) fn collect(
+        model: &CpModelBuilder,
+        engine: Engine,
+        capacity: i64,
+        intervals: impl IntoIterator<Item = IntervalVar>,
+    ) -> Self {
+        use cp_sat::proto::constraint_proto::Constraint;
+
+        let mut load = Self { engine, capacity, required: 0, coefficients: BTreeMap::new() };
+        for interval in intervals {
+            let proto = &model.proto().constraints[interval.0 as usize];
+            let Some(Constraint::Interval(interval)) = &proto.constraint else {
+                continue;
+            };
+            if !interval.size.as_ref().is_some_and(|size| size.vars.is_empty() && size.offset == 1) {
+                continue;
+            }
+            match proto.enforcement_literal.as_slice() {
+                [] => load.required += 1,
+                [literal] if *literal >= 0 => *load.coefficients.entry(*literal).or_default() += 1,
+                [literal] => {
+                    // A negated reference -k-1 contributes 1 - x_k.
+                    load.required += 1;
+                    *load.coefficients.entry(!*literal).or_default() -= 1;
+                }
+                _ => {} // A conjunctive guard requires a separate presence indicator.
+            }
+        }
+        load
+    }
+
+    pub(crate) fn add_row(self, model: &mut CpModelBuilder, makespan: IntVar) -> bool {
+        use cp_sat::proto::{constraint_proto::Constraint, ConstraintProto, LinearConstraintProto};
+
+        let (mut vars, mut coeffs): (Vec<_>, Vec<_>) = self
+            .coefficients
+            .into_iter()
+            .filter(|&(_, coeff)| coeff != 0)
+            .map(|(var, coeff)| (var, -coeff))
+            .unzip();
+        if self.required == 0 && vars.is_empty() {
+            return false;
+        }
+        vars.push(makespan.index());
+        coeffs.push(self.capacity);
+        model.proto_mut().constraints.push(ConstraintProto {
+            name: format!("engine_load_{}", self.engine.as_str()),
+            constraint: Some(Constraint::Linear(LinearConstraintProto {
+                vars,
+                coeffs,
+                domain: vec![self.required, i64::MAX],
+            })),
+            ..Default::default()
+        });
+        true
+    }
+}
+
 /// `coeff * work` as terms, and its constant times `coeff`.
 #[cfg(feature = "cpsat")]
 fn work_terms(w: &LinearWork, coeff: i64) -> (Vec<(i64, IntVar)>, i64) {
@@ -932,6 +1040,69 @@ mod tests {
 
     #[cfg(feature = "cpsat")]
     #[test]
+    fn engine_load_preserves_presence_and_makespan_assignments() {
+        use cp_sat::proto::{constraint_proto::Constraint, CpSolverStatus, SatParameters};
+        use std::ops::Not;
+
+        let mut template = CpModelBuilder::default();
+        let shifted = template.new_bool_var();
+        let implementation = template.new_bool_var();
+        let makespan = template.new_int_var([(1, 3)]);
+        let intervals: Vec<_> = [
+            None, Some(shifted), Some(shifted.not()), Some(shifted), Some(implementation), Some(implementation),
+        ].into_iter().map(|guard| {
+            let cycle = template.new_int_var([(0, 2)]);
+            template.add_le(LinearExpr::from(cycle) + 1, makespan);
+            match guard {
+                Some(guard) => template.new_optional_fixed_size_interval_var(cycle, 1, guard),
+                None => template.new_fixed_size_interval_var(cycle, 1),
+            }
+        }).collect();
+        // A calendar reservation can outlive makespan. It remains in the cumulative only.
+        let exterior = template.new_fixed_size_interval_var(4, 1);
+        template.add_cumulative(intervals.iter().copied().chain([exterior]), [1; 7], 2);
+
+        let mut candidate = CpModelBuilder::default();
+        *candidate.proto_mut() = template.proto().clone();
+        let load = EngineLoad::collect(&candidate, Engine::Alu, 2, intervals);
+        assert!(load.add_row(&mut candidate, makespan));
+        let generated = candidate.proto().constraints.last().unwrap();
+        let Some(Constraint::Linear(generated)) = &generated.constraint else {
+            panic!("expected a workload inequality");
+        };
+        assert_eq!(generated.vars, [shifted.index(), implementation.index(), makespan.index()]);
+        assert_eq!(generated.coeffs, [-1, -2, 2]);
+        assert_eq!(generated.domain, [2, i64::MAX]);
+        assert_eq!(candidate.proto().variables.len(), template.proto().variables.len());
+
+        let parameters = SatParameters {
+            num_workers: Some(1),
+            max_deterministic_time: Some(1.0),
+            ..Default::default()
+        };
+        for shifted_value in 0..=1 {
+            for implementation_value in 0..=1 {
+                for span in 1..=3 {
+                    let expected = if 2 + shifted_value + 2 * implementation_value <= 2 * span {
+                        CpSolverStatus::Optimal
+                    } else {
+                        CpSolverStatus::Infeasible
+                    };
+                    for arm in [&template, &candidate] {
+                        let mut fixed = CpModelBuilder::default();
+                        *fixed.proto_mut() = arm.proto().clone();
+                        fixed.add_eq(shifted, shifted_value);
+                        fixed.add_eq(implementation, implementation_value);
+                        fixed.add_eq(makespan, span);
+                        assert_eq!(fixed.solve_with_parameters(&parameters).status(), expected);
+                    }
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
     fn factored_static_preserves_each_row_and_reduced_optimum() {
         use cp_sat::proto::{CpSolverStatus, SatParameters};
 
@@ -1104,6 +1275,48 @@ mod tests {
         let paths = projected_paths(&ops, Some(&expansion), &HashSet::from([8]), &HashSet::new()).unwrap();
         assert_eq!(paths.head, [0, 1, 2, 0, 1, 1, 1, 0, 0]);
         assert_eq!(paths.tail, [0, 2, 1, 0, 1, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn projected_joins_match_or_relax_every_selected_dag() {
+        use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl};
+        let group = || AltGroup {
+            inline_ops: vec![], outputs: vec![], address_bindings: vec![],
+            implementations: (0..2).map(|_| AltImpl { name: String::new(), ops: vec![], outputs: vec![] }).collect(),
+        };
+        let expansion = Expansion {
+            optional: vec![
+                None, Some(Optional::Impl { g: 0, k: 0 }), Some(Optional::Impl { g: 0, k: 1 }),
+                None, Some(Optional::Impl { g: 1, k: 0 }), Some(Optional::Impl { g: 1, k: 1 }), None,
+            ],
+            groups: vec![group(), group()], ..Default::default()
+        };
+        let edges = [(0,1), (0,2), (1,3), (2,3), (3,4), (3,5), (4,6), (5,6)];
+        let empty = HashSet::new();
+        for mask in 0..1 << edges.len() {
+            let mut ops: Vec<_> = (0..7).map(|id| op(id, Engine::Load, Opcode::Load, &[])).collect();
+            for (bit, &(source, target)) in edges.iter().enumerate() {
+                if mask & (1 << bit) != 0 { ops[target].dep_ids.insert(source); }
+            }
+            let inferred = projected_paths(&ops, Some(&expansion), &empty, &empty).unwrap();
+            for first in 0..2 {
+                for second in 0..2 {
+                    let active = [true, first == 0, first == 1, true, second == 0, second == 1, true];
+                    let exact = dependency_paths(&ops, &empty, None, |p, s| active[p] && active[s]).unwrap();
+                    for i in 0..7 {
+                        if active[i] {
+                            assert!(inferred.head[i] <= exact.head[i] && inferred.tail[i] <= exact.tail[i]);
+                        }
+                    }
+                }
+            }
+            if mask == (1 << edges.len()) - 1 {
+                assert_eq!((inferred.head[6], inferred.tail[0]), (4, 4));
+                let omitted = HashSet::from([1]);
+                let relaxed = projected_paths(&ops, Some(&expansion), &omitted, &empty).unwrap();
+                assert_eq!((relaxed.head[6], relaxed.tail[0]), (2, 0));
+            }
+        }
     }
 
     #[test]

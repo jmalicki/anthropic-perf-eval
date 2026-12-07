@@ -1,0 +1,20 @@
+{
+  "name": "service-capacity",
+  "deterministic_budget": 8,
+  "probes": [
+    {
+      "name": "unrestricted",
+      "project": ["served", "accepted_\\d+"]
+    },
+    {
+      "name": "job-zero-accepted",
+      "project": ["served", "accepted_\\d+"],
+      "fix": {"accepted_0": 1}
+    },
+    {
+      "name": "require-three-jobs",
+      "project": "served",
+      "fix": {"served": 3}
+    }
+  ]
+}

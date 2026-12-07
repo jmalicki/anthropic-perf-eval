@@ -1,0 +1,44 @@
+{
+  "horizon": 880,
+  "earlier": 880,
+  "later": 879,
+  "prices": [
+    {
+      "resource": "alu",
+      "start": 1,
+      "stop": 2,
+      "weight": 1
+    },
+    {
+      "resource": "arithmetic lanes",
+      "start": 2,
+      "stop": 877,
+      "weight": 1
+    },
+    {
+      "resource": "flow",
+      "start": 0,
+      "stop": 1,
+      "weight": 8
+    },
+    {
+      "resource": "load",
+      "start": 0,
+      "stop": 1,
+      "weight": 8
+    },
+    {
+      "resource": "store",
+      "start": 878,
+      "stop": 879,
+      "weight": 8
+    },
+    {
+      "resource": "store",
+      "start": 879,
+      "stop": 880,
+      "weight": 24
+    }
+  ],
+  "project_valu_shift": true
+}

@@ -86,3 +86,18 @@ the same 32 grandchild sites. The selector chose one reload window and child
 sites `[6, 1]` and `[6, 2]`, yielding the 889-cycle, 1,429-word witness. That
 kernel passed symbolic replay, both simulator layouts, and strict upstream
 checks. Its fixed settings reproduced its instruction tape byte-for-byte.
+
+## Reconciliation with the current compiler
+
+The portfolio uses the fixed emitter for each palette, including mixed
+register and memory payload routes and scalar-assembled pointer packs. Lease
+validation starts at the first actual parent reader. A raw child retires its
+private scalar ADD copies. A child with XOR arms also pays the selected
+vector XOR. Only the four-store-per-lane parent reuses the child's address
+select. The other parents consume the route in the child itself, so the
+source-order overlap projection charges one local issue position.
+
+The unrestricted portfolio keeps trial graphs and schedules in private files.
+To export a CP-SAT model, collect a window probe, replay solver coordinates
+or request a deadlock dump, use the selected fixed cap and child sites. The
+portfolio rejects these graph-specific diagnostics before starting discovery.

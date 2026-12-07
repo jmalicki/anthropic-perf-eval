@@ -1,0 +1,203 @@
+{
+  "forced": {
+    "original": {
+      "source_sha256": "45445506a729bff93b1daff87ef60bf8486b81ed746c6610fb730a06d9b7d365",
+      "bound": 888,
+      "cycles": 890,
+      "unchanged_instructions_and_ticks": true,
+      "budget": 2,
+      "deterministic_time": 2.0014107850459824,
+      "branches": 25103,
+      "status": "FEASIBLE",
+      "window": {
+        "bound": 888,
+        "target": 887,
+        "engine": "valu",
+        "first_tick": 207,
+        "last_tick": 728,
+        "capacity": 6,
+        "available_slots": 3132,
+        "required_issues": 3133
+      },
+      "replay": [
+        {
+          "layout": "problem",
+          "seed": 123,
+          "cycles": 890
+        },
+        {
+          "layout": "problem",
+          "seed": 9241,
+          "cycles": 890
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123,
+          "cycles": 890
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241,
+          "cycles": 890
+        }
+      ]
+    },
+    "signed": {
+      "source_sha256": "45d39542000f4fbc0905cb402edea82975bc14713aad7087c55856080d2cbc48",
+      "bound": 893,
+      "cycles": 893,
+      "unchanged_instructions_and_ticks": true,
+      "budget": 2,
+      "deterministic_time": 0.011473957999976012,
+      "branches": 0,
+      "status": "OPTIMAL",
+      "window": {
+        "bound": 893,
+        "target": 892,
+        "engine": "valu",
+        "first_tick": 215,
+        "last_tick": 719,
+        "capacity": 6,
+        "available_slots": 3030,
+        "required_issues": 3031
+      },
+      "replay": [
+        {
+          "layout": "problem",
+          "seed": 123,
+          "cycles": 893
+        },
+        {
+          "layout": "problem",
+          "seed": 9241,
+          "cycles": 893
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 123,
+          "cycles": 893
+        },
+        {
+          "layout": "upstream.tests.frozen_problem",
+          "seed": 9241,
+          "cycles": 893
+        }
+      ]
+    }
+  },
+  "propagated_windows": {
+    "original": {
+      "bound": 889,
+      "target": 888,
+      "engine": "load",
+      "interval": [
+        0,
+        1
+      ],
+      "required": 6,
+      "slots": 4,
+      "saturated_issues": 4290,
+      "cutoffs": [
+        {
+          "operations": [
+            1153
+          ],
+          "tick": 55,
+          "at_or_before": true
+        }
+      ]
+    }
+  },
+  "both": {
+    "members": {
+      "original": {
+        "source_sha256": "45445506a729bff93b1daff87ef60bf8486b81ed746c6610fb730a06d9b7d365",
+        "bound": 888,
+        "cycles": 890,
+        "unchanged_instructions_and_ticks": true,
+        "budget": 1,
+        "deterministic_time": 1.0000685730742491,
+        "branches": 12471,
+        "status": "FEASIBLE",
+        "window": {
+          "bound": 888,
+          "target": 887,
+          "engine": "valu",
+          "first_tick": 207,
+          "last_tick": 728,
+          "capacity": 6,
+          "available_slots": 3132,
+          "required_issues": 3133
+        },
+        "replay": [
+          {
+            "layout": "problem",
+            "seed": 123,
+            "cycles": 890
+          },
+          {
+            "layout": "problem",
+            "seed": 9241,
+            "cycles": 890
+          },
+          {
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123,
+            "cycles": 890
+          },
+          {
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241,
+            "cycles": 890
+          }
+        ]
+      },
+      "signed": {
+        "source_sha256": "45d39542000f4fbc0905cb402edea82975bc14713aad7087c55856080d2cbc48",
+        "bound": 893,
+        "cycles": 893,
+        "unchanged_instructions_and_ticks": true,
+        "budget": 1,
+        "deterministic_time": 0.011473957999976012,
+        "branches": 0,
+        "status": "OPTIMAL",
+        "window": {
+          "bound": 893,
+          "target": 892,
+          "engine": "valu",
+          "first_tick": 215,
+          "last_tick": 719,
+          "capacity": 6,
+          "available_slots": 3030,
+          "required_issues": 3031
+        },
+        "replay": [
+          {
+            "layout": "problem",
+            "seed": 123,
+            "cycles": 893
+          },
+          {
+            "layout": "problem",
+            "seed": 9241,
+            "cycles": 893
+          },
+          {
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 123,
+            "cycles": 893
+          },
+          {
+            "layout": "upstream.tests.frozen_problem",
+            "seed": 9241,
+            "cycles": 893
+          }
+        ]
+      }
+    },
+    "chosen": "original",
+    "cycles": 890,
+    "solver_bound": 888,
+    "certified_bound": 889
+  }
+}
