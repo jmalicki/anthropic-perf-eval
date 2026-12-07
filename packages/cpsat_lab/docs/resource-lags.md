@@ -32,3 +32,17 @@ For a particular selection let `n` be the common count plus the lengths of the s
 The certified price's `linear_bound()` returns coefficient pairs in source variable coordinates and an inclusive integer lower bound. Append this row to the same open model to expose the deduction to CP-SAT. It incorporates negative selection literals, folds each group's minimum cost into the constant, and divides out a common factor using integer ceiling on the lower bound.
 
 The source model is preserved throughout. For a diagnosis on a real compiler export, compare the checked inequalities with the bound CP-SAT obtains under a matched deterministic budget. [Native application and solver measurements](../../../docs/research/resource-lag-closure/README.md)
+
+### A bound for every alternative
+
+`choice_resource_span` derives a lower bound on `after - before` for each arm of one unconditional exactly-one row. Supply clock indices (use `-1` for zero), the choice row and the cumulative rows to search. The procedure propagates Boolean clauses under each selection, then derives clock differences through auxiliary integer variables and searches the release and tail thresholds of each resource. Different arms may use different resources or thresholds. Its receipt names the source model, choice, implied literals, resource, capacity and interval rows covering each improved span. A branch can instead be bounded by its clock differences alone.
+
+```python
+from cpsat_lab import apply_choice_resource_span, choice_resource_span
+
+proof = choice_resource_span(model, before=start_index, after=end_index,
+                             exactly_one=layout_row, cumulatives=machine_rows)
+strengthened = apply_choice_resource_span(model, proof)
+```
+
+The second call reproduces the receipt and appends one linear inequality to a copy of the original model. With one selection literal active, the right-hand side evaluates to that arm's lower bound. The model retains all original decisions, hints, assumptions and objective terms. Discovery calls no optimizer. It scans each cumulative once per arm and does not enumerate products of independent choices. Contradictory branches detected during propagation raise a diagnostic. [Native scheduling comparison](../../../docs/research/native-choice-service/README.md)

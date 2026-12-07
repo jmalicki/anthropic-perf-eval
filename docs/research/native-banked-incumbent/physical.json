@@ -1,0 +1,36 @@
+{
+  "cycles": 888,
+  "instruction_sha256": "4ac7bed52802519f38a8f13c24e71145be9704ffdfa9b22126279569d3dde599",
+  "max_addr": 1527,
+  "peak_live": 1501,
+  "pooled_arithmetic_lanes": 52999,
+  "ports": {
+    "alu": 10575,
+    "flow": 860,
+    "load": 1672,
+    "store": 1279,
+    "valu": 5303
+  },
+  "samples": [
+    {
+      "cycles": 888,
+      "layout": "problem",
+      "seed": 123
+    },
+    {
+      "cycles": 888,
+      "layout": "problem",
+      "seed": 9241
+    },
+    {
+      "cycles": 888,
+      "layout": "upstream.tests.frozen_problem",
+      "seed": 123
+    },
+    {
+      "cycles": 888,
+      "layout": "upstream.tests.frozen_problem",
+      "seed": 9241
+    }
+  ]
+}

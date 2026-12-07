@@ -27,7 +27,7 @@ use crate::kernel_builder::pipeline::{Pass, PipelineContext};
 use crate::kernel_builder::transform::affine_packet_address::apply_affine_packet_address;
 use crate::kernel_builder::transform::two_bit_path::apply_two_bit_path;
 use crate::kernel_builder::transform::coalesce_loads::apply_coalesce_loads;
-use crate::kernel_builder::transform::header_read::apply_header_read;
+use crate::kernel_builder::transform::header_read::{apply_header_load_forward, apply_header_read};
 use crate::kernel_builder::transform::pointer_increments::apply_pointer_increments;
 use crate::kernel_builder::transform::route_produced_lanes::{apply_selected, RouteSelection};
 use crate::kernel_builder::transform::{
@@ -104,9 +104,23 @@ pub fn apply_transform_with(
     Ok(match t {
         TransformKind::CoalesceLoads => rule_outcome(apply_coalesce_loads(program, layout()?)?),
         TransformKind::HeaderRead => rule_outcome(apply_header_read(program, layout()?)?),
+        TransformKind::HeaderLoadForward => rule_outcome(apply_header_load_forward(program, layout()?)?),
+        TransformKind::DeadVstorePadding => rule_outcome(crate::kernel_builder::transform::dead_vstore_padding::apply_dead_vstore_padding(program, layout()?, &crate::kernel_builder::memory_contract::benchmark::frame_preserving())?),
         TransformKind::PointerIncrements => rule_outcome(apply_pointer_increments(program, layout()?)?),
         TransformKind::LoadedAddressField => rule_outcome(
             crate::kernel_builder::transform::loaded_address_field::apply_loaded_address_field(program, layout()?)?,
+        ),
+        TransformKind::ParallelMuxDelta | TransformKind::ParallelMuxFma => rule_outcome(
+            crate::kernel_builder::transform::collected_field_select::apply_parallel_mux(
+                program, MemoryLayout::problem(0), t == TransformKind::ParallelMuxFma,
+            )?,
+        ),
+        TransformKind::CollectedFieldSelectDelta | TransformKind::CollectedFieldSelectFma => rule_outcome(
+            crate::kernel_builder::transform::collected_field_select::apply_collected_field_select(
+                program,
+                layout()?,
+                t == TransformKind::CollectedFieldSelectFma,
+            )?,
         ),
         TransformKind::MemoryForward => rule_outcome(apply_memory_forward(program, layout()?)?),
         TransformKind::EarlyBranchBit => rule_outcome(apply_early_branch_bit(program, |_| true)?),
@@ -121,11 +135,14 @@ pub fn apply_transform_with(
             None,
             &[],
             false,
+            &[],
+            &[],
         )?,
         TransformKind::PackXor => apply_pack_xor(program, layout()?, None)?,
         TransformKind::SharedRoute => return Err("shared-route requires the transform pipeline".into()),
         TransformKind::LatePureCse => return Err("late-pure-cse requires the transform pipeline".into()),
         TransformKind::AddressCse => rule_outcome(apply_address_cse(program, layout()?)?),
+        TransformKind::ObservedVloadLanes => return Err("observed-vload-lanes runs in ComputeDependencies".into()),
         TransformKind::VectorConstants => rule_outcome(apply_vector_constants(program)?),
         TransformKind::VectorConstantsChoice => rule_outcome(apply_vector_constant_offers(program)?),
         TransformKind::PureCse => {
@@ -191,6 +208,7 @@ pub fn apply_transform_with(
                 program, nodes, batch, t == TransformKind::MemoryBankSelectForceOne,
             );
         }
+        TransformKind::SnapshotTable => return Err("snapshot-table requires the pipeline's memory contract".into()),
         TransformKind::FusedLoadWindow => rule_outcome(apply_fused_load_window(program, layout()?)?),
         TransformKind::TwoBitPath => {
             let (program, report, _) = apply_two_bit_path(program, layout()?, None)?;
@@ -257,15 +275,21 @@ impl Pass for TransformPass {
     fn run(&self, ctx: &mut PipelineContext) -> Result<String, String> {
         let mut transforms = ctx.config.compiler.transforms.clone();
         let late_cse = transforms.contains(&TransformKind::LatePureCse);
-        let address_cse = transforms.contains(&TransformKind::AddressCse);
-        transforms.retain(|&transform| !matches!(transform, TransformKind::LatePureCse | TransformKind::AddressCse));
+        // These consumers need the live addresses selected by the deferred packet pass.
+        let after_addresses = |kind: &TransformKind| matches!(
+            kind, TransformKind::ParallelMuxFma | TransformKind::ParallelMuxDelta | TransformKind::AddressCse
+        );
+        let late: Vec<_> = transforms.iter().copied().filter(after_addresses).collect();
+        transforms.retain(|kind| {
+            !matches!(kind, TransformKind::LatePureCse | TransformKind::ObservedVloadLanes) && !after_addresses(kind)
+        });
         let ordinal = ctx.config.compiler.route_lane_site;
         if ordinal.is_some() && !matches!(
             transforms.last(), Some(TransformKind::RouteLanesScratchOne | TransformKind::RouteLanesBankOne)
         ) {
             return Err("route_lane_site requires a terminal one-site lane routing transform".into());
         }
-        if transforms.is_empty() && !late_cse && !address_cse && ctx.config.compiler.address_forms.is_empty() {
+        if transforms.is_empty() && !late_cse && late.is_empty() && ctx.config.compiler.address_forms.is_empty() {
             return Ok("none".into());
         }
         if transforms.iter().rev().skip(1).any(|t| {
@@ -273,13 +297,14 @@ impl Pass for TransformPass {
                 t,
                 TransformKind::MemoryBankSelect
                     | TransformKind::MemoryBankSelectForceOne
+                    | TransformKind::SnapshotTable
                     | TransformKind::RouteLanesScratchOne
                     | TransformKind::RouteLanesBankOne
                     | TransformKind::RouteLanesBankSites
                     | TransformKind::SharedRoute
             )
         }) {
-            return Err("a memory bank select or lane routing transform must run once, after all other transforms".into());
+            return Err("a memory bank select, snapshot table, or lane routing transform must run once, after all other transforms".into());
         }
         let batch_size = ctx.config.compiler.transform_batch_size;
         let n_nodes = ctx.config.compiler.transform_n_nodes;
@@ -345,6 +370,8 @@ impl Pass for TransformPass {
                     ctx.config.compiler.packet_grandchild_reload_banks,
                     &ctx.config.compiler.packet_child_shared_bank_sites,
                     ctx.config.compiler.packet_child_dedicated_bank,
+                    &ctx.config.compiler.packet_bank_payload_select_groups,
+                    &ctx.config.compiler.packet_bank_register_select_groups,
                 )?
             } else if t == TransformKind::PackXor {
                 let b = batch_size.ok_or("pack-xor needs the batch size")?;
@@ -366,6 +393,15 @@ impl Pass for TransformPass {
                     apply_two_bit_path(program, layout, ctx.config.compiler.two_bit_path_prefix.as_deref())?;
                 ctx.two_bit_path_candidates = candidates;
                 rule_outcome((program, report))
+            } else if t == TransformKind::SnapshotTable {
+                let contract = ctx.memory_contract.as_ref().ok_or("snapshot-table requires a memory contract")?;
+                crate::kernel_builder::transform::snapshot_table::apply(
+                    program,
+                    n_nodes.ok_or("snapshot-table needs the tree size")?,
+                    batch_size.ok_or("snapshot-table needs the batch size")?,
+                    &contract.contract,
+                    contract.regions.as_ref(),
+                )?
             } else if t == TransformKind::SharedRoute {
                 let nodes = n_nodes.ok_or("shared-route needs the tree size")?;
                 let batch = batch_size.ok_or("shared-route needs the batch size")?;
@@ -374,6 +410,13 @@ impl Pass for TransformPass {
                 )?;
                 ctx.shared_route_report = Some(report);
                 (program, outcome)
+            } else if t == TransformKind::DeadVstorePadding {
+                let b = batch_size.ok_or("dead-vstore-padding requires the batch size")?;
+                let n = n_nodes.ok_or("dead-vstore-padding requires the tree size")?;
+                let contract = ctx.memory_contract.as_ref().ok_or("dead-vstore-padding requires a memory contract")?;
+                rule_outcome(crate::kernel_builder::transform::dead_vstore_padding::apply_dead_vstore_padding(
+                    program, MemoryLayout::problem_with_tree(n, b), &contract.contract
+                )?)
             } else if t == TransformKind::PureCse {
                 let (p, report, stats) = apply_pure_cse(
                     program,
@@ -405,9 +448,14 @@ impl Pass for TransformPass {
                         (Some(r), _) => format!(" (program refused: {})", r),
                         (None, TransformKind::CoalesceLoads) => " (no eligible contiguous scalar loads)".into(),
                         (None, TransformKind::HeaderRead) => " (no early header load or zero-offset address)".into(),
+                        (None, TransformKind::HeaderLoadForward) => " (no repeated read from an earlier live header vector)".into(),
+                        (None, TransformKind::DeadVstorePadding) => " (no unobservable VSTORE lane producers)".into(),
                         (None, TransformKind::PointerIncrements) => " (no pointer + 8k address to rebase)".into(),
                         (None, TransformKind::MemoryForward) => " (no eligible store-to-load forwarding pair)".into(),
                         (None, TransformKind::LoadedAddressField) => " (no proved packet field for an exclusive address pack)".into(),
+                        (None, TransformKind::ParallelMuxDelta | TransformKind::ParallelMuxFma) => " (no parallel mux arms with equal displacement)".into(),
+                        (None, TransformKind::CollectedFieldSelectDelta | TransformKind::CollectedFieldSelectFma) =>
+                            " (no Boolean select of packet columns with a uniform displacement)".into(),
                         (None, TransformKind::HashMerge) => " (already merged, e.g. with --merge-hash-stages?)".into(),
                         (None, TransformKind::PruneIndex) => " (mirrored index or --prune-dead-index?)".into(),
                         (None, TransformKind::ValuesOnly) => " (--values-only already set?)".into(),
@@ -432,6 +480,7 @@ impl Pass for TransformPass {
                             None,
                             TransformKind::MemoryBankSelect
                             | TransformKind::MemoryBankSelectForceOne
+                            | TransformKind::SnapshotTable
                             | TransformKind::RouteLanesScratchOne
                             | TransformKind::RouteLanesBankOne
                             | TransformKind::RouteLanesBankSites,
@@ -447,6 +496,7 @@ impl Pass for TransformPass {
                         (None, TransformKind::VectorConstants) => " (no live broadcast of 1, 2, 3, 9, 16, 19, 33, -3 or -7)".into(),
                         (None, TransformKind::VectorConstantsChoice) => " (no live broadcast of a derivable constant)".into(),
                         (None, TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse) => " (no eligible duplicate pure expressions)".into(),
+                        (None, TransformKind::ObservedVloadLanes) => String::new(),
                         (None, TransformKind::HashTailFold) => {
                             " (every restore's lazy word has another reader, e.g. the branch bit; values-only output?)".into()
                         }
@@ -549,7 +599,7 @@ impl Pass for TransformPass {
             }
             summaries.push(summary);
         }
-        if address_cse {
+        for kind in late {
             let program = SsaProgram {
                 ops: std::mem::take(&mut ctx.ops),
                 vreg_def: std::mem::take(&mut ctx.vreg_def),
@@ -558,9 +608,11 @@ impl Pass for TransformPass {
                 zero_vreg: ctx.zero_vreg,
                 vector_group_lanes: std::mem::take(&mut ctx.vector_group_lanes),
             };
-            let (p, outcome) = apply_transform_with(program, TransformKind::AddressCse, batch_size, n_nodes)?;
-            if let Some(reason) = outcome.refused {
-                return Err(format!("address-cse refused: {reason}"));
+            let (p, outcome) = apply_transform_with(program, kind, batch_size, n_nodes)?;
+            if kind == TransformKind::AddressCse {
+                if let Some(reason) = &outcome.refused {
+                    return Err(format!("address-cse refused: {reason}"));
+                }
             }
             ctx.ops = p.ops;
             ctx.vreg_def = p.vreg_def;
@@ -568,7 +620,8 @@ impl Pass for TransformPass {
             ctx.const_alternatives = p.const_alternatives;
             ctx.zero_vreg = p.zero_vreg;
             ctx.vector_group_lanes = p.vector_group_lanes;
-            ctx.transform_sites.push(("address-cse".into(), outcome.sites));
+            ctx.transform_sites.push((kind.as_str().into(), outcome.sites));
+            if ctx.config.verbose || ctx.config.greedy_verbose { eprintln!("[transform] {}", outcome.summary); }
             summaries.push(outcome.summary);
         }
         Ok(summaries.join("; "))

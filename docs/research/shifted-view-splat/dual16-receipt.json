@@ -1,0 +1,62 @@
+{
+  "arithmetic_lanes_saved_against_original": 8,
+  "carrier_copy_tick": 9,
+  "carrier_scratch": [
+    1231,
+    1240
+  ],
+  "carrier_seed_tick": 8,
+  "layouts": [
+    7,
+    8
+  ],
+  "mask_scratch": [
+    1215,
+    1222
+  ],
+  "replay_seeds_per_layout": [
+    123,
+    9241,
+    42,
+    1729
+  ],
+  "splat_ticks": [
+    88,
+    91
+  ],
+  "tapes": {
+    "composed": {
+      "cycles": 887,
+      "issues": {
+        "alu": 10504,
+        "flow": 860,
+        "load": 1713,
+        "store": 541,
+        "valu": 5201
+      },
+      "sha256": "41d6432048aeeaeccff0ced319547a02350f49655710c02f274439f9d0574035"
+    },
+    "original": {
+      "cycles": 887,
+      "issues": {
+        "alu": 10496,
+        "flow": 860,
+        "load": 1715,
+        "store": 541,
+        "valu": 5203
+      },
+      "sha256": "8ba50f954b5e9a384568285de24574fad4601a3256cc09bc87e82b3fabd2aac4"
+    },
+    "relocated": {
+      "cycles": 887,
+      "issues": {
+        "alu": 10496,
+        "flow": 858,
+        "load": 1715,
+        "store": 541,
+        "valu": 5203
+      },
+      "sha256": "ed46e44a2b50f43d51636f6e1d4c4a616bf7e81222ed4971623ae315004d6723"
+    }
+  }
+}
