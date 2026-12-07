@@ -93,3 +93,13 @@ in the same slot order. The regenerated census differs from
 [pinned ordinary compiler invocation](scatter-packet-consumers/joint-r5.md#reproduction)
 and pass `--expected-sha256` with the regenerated hash. The checker also
 accepts gzip input and verifies the uncompressed digest.
+
+An ordinary public build control used h5, batch 16, three rounds, the
+mirrored index form, graded execution, frame preservation, Values-only
+output, no greedy barriers and no CSE groups. With one worker, seed zero
+and two deterministic units, both disabled and open runs proved 50/50
+at 1.42054 consumed units. The open flag offered zero sites. Both emitted
+the same compact instruction digest
+`4638a96dcbc04572bc27c7d8d10237678ba36d9405688b695b2ec2f9ae3b0c4e`
+and passed physical dataflow verification and reference replay on both
+header ABIs.
