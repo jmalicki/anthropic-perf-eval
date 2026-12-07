@@ -27,20 +27,12 @@ SCENARIOS = {"flow_pressure": {"flow": 8}, "alu_pressure": {"alu": 120}}
 
 def fixed_engine_floor(issues, free_stores):
     """Floor for a fixed instruction stream with a granted STORE deletion."""
-    if any(
-        type(issues.get(engine)) is not int or issues[engine] < 0 for engine in CAPACITY
-    ):
+    if any(type(issues.get(engine)) is not int or issues[engine] < 0 for engine in CAPACITY):
         raise ValueError("nonnegative integer engine counts required")
     if type(free_stores) is not int or not 0 <= free_stores <= issues["store"]:
         raise ValueError("invalid store grant")
-    remaining = {
-        engine: issues[engine] - (free_stores if engine == "store" else 0)
-        for engine in CAPACITY
-    }
-    floors = {
-        engine: (count + CAPACITY[engine] - 1) // CAPACITY[engine]
-        for engine, count in remaining.items()
-    }
+    remaining = {engine: issues[engine] - (free_stores if engine == "store" else 0) for engine in CAPACITY}
+    floors = {engine: (count + CAPACITY[engine] - 1) // CAPACITY[engine] for engine, count in remaining.items()}
     return {
         "remaining_issues": remaining,
         "engine_floors": floors,
@@ -61,9 +53,7 @@ def compare_tapes(paths, horizon, *, logical_second=False):
             if not isinstance(tape, list) or len(tape) != 2 or type(tape[0]) is not int:
                 raise ValueError("expected logical scratch count and bundles")
             logical_scratch, tape = tape
-        if not isinstance(tape, list) or any(
-            not isinstance(bundle, dict) for bundle in tape
-        ):
+        if not isinstance(tape, list) or any(not isinstance(bundle, dict) for bundle in tape):
             raise ValueError("expected a list of physical bundles")
         counts = {}
         for engine in CAPACITY:
@@ -79,20 +69,15 @@ def compare_tapes(paths, horizon, *, logical_second=False):
                 "logical_scratch_words": logical_scratch,
                 "issues": counts,
                 "pooled_arithmetic": pooled,
-                "fixed_engine_slack": {
-                    e: horizon * c - counts[e] for e, c in CAPACITY.items()
-                },
+                "fixed_engine_slack": {e: horizon * c - counts[e] for e, c in CAPACITY.items()},
                 "pooled_arithmetic_slack": 60 * horizon - pooled,
             }
         )
     return {
         "horizon": horizon,
         "arms": arms,
-        "delta_second_minus_first": {
-            e: arms[1]["issues"][e] - arms[0]["issues"][e] for e in CAPACITY
-        },
-        "delta_pooled_arithmetic": arms[1]["pooled_arithmetic"]
-        - arms[0]["pooled_arithmetic"],
+        "delta_second_minus_first": {e: arms[1]["issues"][e] - arms[0]["issues"][e] for e in CAPACITY},
+        "delta_pooled_arithmetic": arms[1]["pooled_arithmetic"] - arms[0]["pooled_arithmetic"],
     }
 
 
@@ -102,9 +87,7 @@ def check_versions(*, overlay=True, restore=True):
     records = {name: tuple(f"{name}_{i}" for i in range(8)) for name in ("p", "q")}
     positions = {"p": 8, "q": 9}
     cases = 0
-    for p_choice, q_choice, order in itertools.product(
-        range(4), range(4), (("p", "q"), ("q", "p"))
-    ):
+    for p_choice, q_choice, order in itertools.product(range(4), range(4), (("p", "q"), ("q", "p"))):
         choices = {"p": p_choice + 3, "q": q_choice + 3}
         desired = {name: records[name][choices[name]] for name in records}
         baseline = list(cells)
@@ -126,10 +109,7 @@ def check_versions(*, overlay=True, restore=True):
         # A full record writes the other owner's slot. Since words are distinct,
         # the first owner's result is always overwritten by the second.
         first, second = order
-        if (
-            memory[positions[first]] == desired[first]
-            or memory[positions[second]] != desired[second]
-        ):
+        if memory[positions[first]] == desired[first] or memory[positions[second]] != desired[second]:
             raise ValueError("unproved cross-owner overwrite")
         if overlay:
             memory[positions[first]] = desired[first]
@@ -137,10 +117,7 @@ def check_versions(*, overlay=True, restore=True):
         loaded = memory[8:16]
         if loaded[0:2] != expected:
             raise ValueError("bad result last writer")
-        if (
-            last[positions[first]] != f"overlay_{first}"
-            or last[positions[second]] != second
-        ):
+        if last[positions[first]] != f"overlay_{first}" or last[positions[second]] != second:
             raise ValueError("bad reaching writer")
         # Two snapshot vectors preserve all protected words and restore them
         # only after the result vector has been loaded.
@@ -171,10 +148,7 @@ def solve(budget):
             for engine, capacity in CAPACITY.items():
                 first = COSTS["original"][engine]
                 second = COSTS["packed"][engine]
-                model.add(
-                    background.get(engine, 0) + first + (second - first) * choice
-                    <= capacity * horizon
-                )
+                model.add(background.get(engine, 0) + first + (second - first) * choice <= capacity * horizon)
             model.minimize(horizon)
             solver = cp_model.CpSolver()
             solver.parameters.num_workers = 1
@@ -229,9 +203,7 @@ def main():
     if args.compare_logical:
         if args.horizon is None:
             parser.error("--horizon is required with --compare-logical")
-        report["logical_comparison"] = compare_tapes(
-            args.compare_logical, args.horizon, logical_second=True
-        )
+        report["logical_comparison"] = compare_tapes(args.compare_logical, args.horizon, logical_second=True)
     if not args.verify_only:
         report["results"] = solve(args.budget)
     print(json.dumps(report, sort_keys=True))
