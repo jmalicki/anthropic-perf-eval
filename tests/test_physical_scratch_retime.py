@@ -40,3 +40,26 @@ def test_possible_trap_preserves_incumbent(tmp_path):
     result, receipt = run_stage(tmp_path, source, "trap")
     assert result == source
     assert "in-bounds" in receipt["skipped"]
+
+
+def test_public_stage_preserves_pauses_and_configured_scratch():
+    from types import SimpleNamespace
+
+    from generate_ssa_kernel import retime_physical_scratch
+
+    args = SimpleNamespace(forest_height=2, batch_size=8, rounds=1, scratch_budget_override=16)
+    pause = {"flow": [("pause",)]}
+    body = [
+        {"load": [("const", 0, 99)]},
+        {"alu": [("+", 8, 0, 0)]},
+        {"load": [("const", 0, 100)]},
+        {"alu": [("+", 9, 0, 0)]},
+    ]
+    result, stage = retime_physical_scratch([pause, *body, pause], args)
+    assert result[0] == result[-1] == pause
+    assert len(result) == 4
+    assert (stage["before"], stage["after"], stage["calendars"]) == (4, 2, 24)
+    limited = SimpleNamespace(forest_height=2, batch_size=8, rounds=1, scratch_budget_override=8)
+    fallback, stage = retime_physical_scratch(body, limited)
+    assert fallback == body
+    assert stage is None
