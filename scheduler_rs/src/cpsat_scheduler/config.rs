@@ -426,6 +426,8 @@ pub struct CpsatTuning {
     pub loaded_address_field_choice: bool,
     /// Let whole-kernel scheduling replace a multiplication by minus one with subtraction.
     pub unit_fma_choice: bool,
+    /// Offer a four-field bank and packed scalar alternatives at the selected reload ordinal.
+    pub packet_payload_choice: Option<usize>,
     /// Offer SSA constant materialization through absolute FLOW, LOAD, or a live header lane.
     pub constant_materialization: bool,
     /// Offer existing typed scalar words as explicit additive constant operands.
@@ -588,6 +590,7 @@ impl Default for CpsatTuning {
             affine_bit_join: false,
             loaded_address_field_choice: false,
             unit_fma_choice: false,
+            packet_payload_choice: None,
             constant_materialization: false,
             resident_scalar_const: false,
             symmetry_rows: SymmetryRows::None,

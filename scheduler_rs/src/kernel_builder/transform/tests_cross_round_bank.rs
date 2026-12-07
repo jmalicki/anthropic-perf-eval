@@ -496,7 +496,7 @@ fn matched_scalar_payload_bank_routes() {
     use crate::kernel_builder::pipeline::CpSatPipelineConfig;
 
     for rows in [0, SPREAD_ROWS] {
-        for (memory, register) in [(0, 0), (1, 0), (0, 1)] {
+        for (memory, register, joint) in [(0, 0, false), (1, 0, false), (0, 1, false), (0, 0, true)] {
             let mut ctx = fixture_with_spread(rows);
             ctx.config.compiler.transforms.push(TransformKind::PacketGrandchildBank);
             ctx.config.compiler.packet_bank_payload_select_groups = (0..memory).collect();
@@ -507,10 +507,11 @@ fn matched_scalar_payload_bank_routes() {
                 const_choice_mode: ConstChoiceMode::ForceLoad,
                 ..Default::default()
             };
+            config.tuning.packet_payload_choice = joint.then_some(0);
             config.tuning.workers = 1;
             config.tuning.random_seed = Some(0);
             config.tuning.objective = CpsatObjective::Makespan;
-            config.tuning.makespan_rows = MakespanRows::Static;
+            config.tuning.makespan_rows = if joint { MakespanRows::Floor } else { MakespanRows::Static };
             config.tuning.greedy_alap_slack = None;
             ctx.config.cpsat = Some(config);
             ctx.run_cpsat_pipeline(true).unwrap();
@@ -518,7 +519,7 @@ fn matched_scalar_payload_bank_routes() {
             let extra = ctx.cpsat_extra.as_ref().unwrap();
             let (stats, status) = extra.solve.as_ref().unwrap();
             eprintln!(
-                "arm memory={memory} register={register} spread={rows} {} bound={:?} {status:?} dtime={}",
+                "arm memory={memory} register={register} joint={joint} spread={rows} {} bound={:?} {status:?} dtime={}",
                 metrics(&ctx),
                 extra.lb_cycles,
                 stats.deterministic_time

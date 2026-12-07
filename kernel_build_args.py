@@ -163,6 +163,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_affine_bit_join", "affine_bit_join"),
     ("cpsat_loaded_address_field_choice", "loaded_address_field_choice"),
     ("cpsat_unit_fma_choice", "unit_fma_choice"),
+    ("cpsat_packet_payload_choice", "packet_payload_choice"),
     ("cpsat_resident_scalar_const", "resident_scalar_const"),
     ("cpsat_constant_materialization", "constant_materialization"),
     ("cpsat_select_precedence_pairs", "select_precedence_pairs"),

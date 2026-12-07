@@ -326,6 +326,10 @@ impl Expansion {
                         continue;
                     }
                     if let Some(Optional::Impl { g, k }) = optional[d] {
+                        if kind.is_none() && optional[i] == optional[d] && out[i].dep_ids.contains(&out[d].id) {
+                            readers[d].push(i);
+                            continue;
+                        }
                         return Err(format!(
                             "group {} implementation {}: op {} references {:?} through unsupported {} {:?}",
                             g,
@@ -383,18 +387,40 @@ impl Expansion {
             uses.sort_unstable();
             uses.dedup();
         }
+        let conditional_bank =
+            groups.iter().any(|g| g.inline_ops.iter().any(|id| out[idx_of[id]].packet_bank_predicates.is_some()));
+        let named_constants: BTreeSet<_> = if conditional_bank {
+            out.iter()
+                .flat_map(|op| op.const_alternatives.iter().flatten())
+                .flat_map(|enc| enc.dependencies())
+                .collect()
+        } else {
+            BTreeSet::new()
+        };
         loop {
             let mut changed = false;
             for i in 0..out.len() {
-                let choice =
-                    matches!(out[i].opcode, crate::types::Opcode::ConstChoice | crate::types::Opcode::SelectChoice);
+                let candidate = &out[i];
+                let literal = conditional_bank
+                    && candidate.engine == Engine::Load
+                    && matches!(candidate.opcode, Opcode::Const | Opcode::ConstChoice)
+                    && candidate.dest.is_some_and(|v| v.is_scalar())
+                    && matches!(candidate.srcs.as_slice(), [Operand::Imm(_)])
+                    && candidate.mem_loc.is_none()
+                    && !candidate.produces_constant.is_some_and(|tag| named_constants.contains(&tag));
+                let choice = !literal
+                    && matches!(out[i].opcode, crate::types::Opcode::ConstChoice | crate::types::Opcode::SelectChoice);
                 if optional[i].is_some()
                     || readers[i].is_empty()
                     || roots(&out[i])
                     // dep_ids can also carry effect ordering. Only known pure
                     // definitions may disappear because a binding removes their last use.
                     || (!address_bindings.is_empty()
-                        && (out[i].live_out || !out[i].dest.is_some_and(|dest| pure_cse::supported(&out[i], dest))))
+                        && (out[i].live_out || (out[i].engine == Engine::Valu && out[i].opcode.can_shift_to_alu())
+                        || (!literal && !out[i].dest.is_some_and(|dest| pure_cse::supported(&out[i], dest)))))
+                    || (conditional_bank && (out[i].live_out || out[i].earliest_issue.is_some()
+                        || out[i].produces_constant.is_some_and(|x| named_constants.contains(&x))
+                        || !out[i].dest.is_some_and(|dest| pure_cse::supported(&out[i], dest))))
                     || out[i].keep_live.is_some()
                     || choice
                 {
