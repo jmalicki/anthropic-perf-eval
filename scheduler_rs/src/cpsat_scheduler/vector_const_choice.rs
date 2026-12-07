@@ -21,7 +21,7 @@
 //! of the program `--transform vector-constants` writes (every derivation of that rule is an
 //! alternative here when its operands are broadcast in the program).
 //!
-//! The choice is resolved after the solve by [`resolve`]: each site that took its alternative
+//! The choice is resolved after the solve by [`apply_resolution`]: each site that took its alternative
 //! is rewritten to that op and absent roots are removed, so address assignment, lowering, the
 //! scheduler JSON and the dataflow replay see an ordinary SSA program.
 
@@ -499,7 +499,7 @@ pub fn apply_resolution(
     Ok(())
 }
 
-/// [`resolve`] without removing the absent roots, so op indices stay those of the model (the
+/// [`apply_resolution`] without removing the absent roots, so op indices stay those of the model (the
 /// post-solve checks give absent roots no cycle). Without `zero`, a `Ones` op has no operands
 /// (it reads nothing a model op writes either way).
 pub(crate) fn resolve_in_place(
