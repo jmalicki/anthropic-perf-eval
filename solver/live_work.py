@@ -16,12 +16,15 @@ def reach(starts, parents, stops):
     return live
 
 
-def minimum_granted_groups(parents, roots, always_free, groups, weights, target_units, budget):
+def minimum_granted_groups(
+    parents, roots, always_free, groups, weights, target_units, budget, *, replacement_costs=None
+):
     """Minimum groups whose free results permit the live work to meet a budget.
 
     Nodes can be any hashable ID, and group labels must be sortable. Shared
     ancestors are charged once if any original group that needs them remains.
     Candidate groups must be disjoint and non-nested on the live graph.
+    Optional nonnegative per-group costs charge for producing each replacement.
     """
     from ortools.sat.python import cp_model
 
@@ -35,6 +38,11 @@ def minimum_granted_groups(parents, roots, always_free, groups, weights, target_
         raise ValueError("expected distinct nonempty groups")
     if any(type(w) is not int or w < 0 for w in weights.values()):
         raise ValueError("work must be a nonnegative integer")
+    if replacement_costs is not None and (
+        replacement_costs.keys() != groups.keys()
+        or any(type(w) is not int or w < 0 for w in replacement_costs.values())
+    ):
+        raise ValueError("expected one nonnegative integer cost per group")
     weight = weights.__getitem__
     base = reach(roots, parents, always_free)
     all_ports = set.union(*groups.values())
@@ -67,7 +75,9 @@ def minimum_granted_groups(parents, roots, always_free, groups, weights, target_
             live = model.new_bool_var(f"shared_{i}")
             model.add_max_equality(live, [original[g] for g in support])
         priced.append(units * live)
-    model.add(sunk + sum(priced) <= target_units)
+    costs = replacement_costs or {}
+    replacement_work = sum(cost * (1 - original[g]) for g, cost in costs.items())
+    model.add(sunk + sum(priced) + replacement_work <= target_units)
     model.minimize(sum(1 - v for v in original.values()))
     solver = cp_model.CpSolver()
     solver.parameters.num_search_workers = 1
@@ -78,12 +88,14 @@ def minimum_granted_groups(parents, roots, always_free, groups, weights, target_
         raise RuntimeError(f"unresolved grant frontier: {solver.status_name(status)}")
     grants = None
     actual = None
+    total = None
     if status == cp_model.OPTIMAL:
         grants = [g for g in sorted(groups) if not solver.boolean_value(original[g])]
         free = always_free.union(*(groups[g] for g in grants))
         actual = charge(reach(roots, parents, free))
         expected = sunk + sum(units for support, units in floors.items() if set(support) - set(grants))
-        if actual != expected or actual > target_units:
+        total = actual + sum(costs.get(g, 0) for g in grants)
+        if actual != expected or total > target_units:
             raise ValueError("returned grant set does not pass the source slice")
     return {
         "groups": len(groups),
@@ -94,5 +106,6 @@ def minimum_granted_groups(parents, roots, always_free, groups, weights, target_
         "minimum_groups": len(grants) if grants is not None else None,
         "witness": grants,
         "witness_remaining_work": actual,
+        **({"witness_total_work": total} if replacement_costs is not None else {}),
         "deterministic": solver.response_proto.deterministic_time,
     }
