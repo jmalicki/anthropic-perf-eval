@@ -31,3 +31,26 @@ To rederive the transferred coordinates from independently emitted scheduler JSO
 ```sh
 PYTHONPATH=. python "$study/transfer.py" "$OUT/full.pb" "$PACKED_SSA" "$DIRECT_SSA" "$OUT/regenerated.json"
 ```
+
+## Integrated compiler and physical transfer
+
+On compiler `1704a6829`, the forced parallel-mux pass recognizes 94 sites before the scheduler exposes the three alternatives for child group 31. The source model has 72,997 variables and 403,182 constraints. The earlier 886-cycle assignment belongs to the historical model; its kernel and SSA digests still reproduce on that compiler. Recomputing the endpoint proof on the historical model excludes 884 cycles (52,843 compulsory arithmetic lanes against capacity 52,837). It leaves 885 open.
+
+On the integrated source, the ordinary packed greedy program and independently compiled direct greedy program both take 894 cycles. The direct arm saves eight arithmetic lanes (53,345 to 53,337) and uses seven more FLOW instructions (720 to 727). All 48,654 transferred primary coordinates were in domain. Native CP-SAT completed the 12,759-operation direct schedule into a full assignment in 0.035570 deterministic units. The exact native replay retained 16 absent XOR producers and checked all final words on both admitted headers and both seeds. All six reduced forced-arm assignments from the original controls also replayed on the integrated native emitter.
+
+| Integrated open model | Incumbent | Lower bound | Deterministic units |
+|---|---:|---:|---:|
+| Cold, ordinary hint | 917 | 891 | 2.17734 |
+| Transferred direct assignment | 894 | 891 | 2.17734 |
+| Same assignment with endpoint floor | 894 | 893 | 2.17734 |
+
+At horizon 892, the source requires 53,329 arithmetic lanes and can issue at most 53,317. The three source arms remain available. The floor excludes 892 regardless of the scheduler's implementation choice. The exact 894 assignment satisfies every constraint before and after the cut. The optimum on this graph is 893 or 894. [Integrated model, transfer and physical receipts](integrated.json)
+
+Rebuild the compiler at the pinned integrated revision and run the full export command above. Replace the historical assignment with `894-assignment.json.gz` for the warm replay. To regenerate the direct donor, use `register-child-routing/build.py "$OUT/donor" original 1` and produce its packed counterpart by running `selected-packet-payloads/build.py "$OUT/packed" --parallel-mux`. Both scripts are under `docs/research`. Feed `$OUT/packed/ssa.json` and `$OUT/donor/direct/ssa.json` to the transfer command above.
+
+The warm comparison uses the native interval checker from [#898](https://github.com/jmalicki/anthropic-perf-eval/pull/898). Set `SERVICE` to its `docs/research/joint-packet-payload` directory at commit `2ad9fc14e` and run from the packed XOR study checkout.
+
+```sh
+PYTHONPATH=".:packages/cpsat_lab:$SERVICE" python "$study/compare_floor.py" \
+  "$OUT/full.pb" "$study/894-assignment.json.gz" 892
+```
