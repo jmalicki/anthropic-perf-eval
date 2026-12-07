@@ -6,11 +6,30 @@ from scripts.inspect_schedule import slot_effects
 import problem
 
 
-def schedule(code):
+def schedule(code, *, dead_sink_offset=None):
     access = []
     for header in (7, 8):
         events = []
-        prove(code, header, events)
+        definite = []
+        prove(code, header, events, definite_writes=definite)
+        if dead_sink_offset is not None:
+            sink = header + dead_sink_offset
+            writes = [i for i, (_, w) in enumerate(events) if sink in w]
+            reads = [i for i, (r, _) in enumerate(events) if sink in r]
+            if len(writes) < 3 or not reads or max(reads) >= writes[0]:
+                raise ValueError("sink must be read only before its first overwritten version")
+            if sink not in definite[writes[-1]]:
+                raise ValueError("missing final sink restoration")
+            # prove() already checked that the original protected word is restored.
+            # Give each intermediate writer a private token, bounded by the
+            # last snapshot/read and final writer. This removes only dead WAWs.
+            for i in writes[:-1]:
+                token = ("dead sink", i)
+                events[i][1].remove(sink)
+                events[i][1].add(token)
+                for j in reads:
+                    events[j][0].add(token)
+                events[writes[-1]][1].add(token)
         access.append(events)
     writers = {}
     readers = defaultdict(set)

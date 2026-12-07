@@ -1,0 +1,304 @@
+{
+  "main_base": "697187f00a377985504a1474d0565f2572777fb4",
+  "physical_anchor_pairs": {
+    "address_cse_only": 16,
+    "both": 16,
+    "common_with_emitter": 14,
+    "emitter_only": 14
+  },
+  "rows": [
+    {
+      "address_cse": false,
+      "aliases": [],
+      "arithmetic_lanes": 53467,
+      "arm": "canonical-anchor",
+      "budget_exceeded": false,
+      "cold": false,
+      "cycles": 930,
+      "instruction_counts": {
+        "alu": 9883,
+        "flow": 735,
+        "load": 1712,
+        "store": 105,
+        "valu": 5448
+      },
+      "kernel_sha256": "1b781f3ad8a0a641bfeb1588a8c004294cfac6a1b0cdec0a1e86b445602debd3",
+      "lb_scope": null,
+      "lower_bound": null,
+      "peak_scratch": 1326,
+      "replays": 8,
+      "scratch_words_used": 1355
+    },
+    {
+      "address_cse": false,
+      "aliases": [
+        [
+          593,
+          241
+        ],
+        [
+          622,
+          253
+        ],
+        [
+          651,
+          265
+        ],
+        [
+          680,
+          277
+        ],
+        [
+          709,
+          289
+        ],
+        [
+          738,
+          301
+        ],
+        [
+          767,
+          313
+        ],
+        [
+          796,
+          325
+        ],
+        [
+          825,
+          337
+        ],
+        [
+          854,
+          349
+        ],
+        [
+          883,
+          361
+        ],
+        [
+          912,
+          373
+        ],
+        [
+          941,
+          386
+        ],
+        [
+          970,
+          399
+        ]
+      ],
+      "arithmetic_lanes": 53453,
+      "arm": "canonical-shared",
+      "budget_exceeded": false,
+      "cold": false,
+      "cycles": 929,
+      "instruction_counts": {
+        "alu": 9901,
+        "flow": 735,
+        "load": 1711,
+        "store": 105,
+        "valu": 5444
+      },
+      "kernel_sha256": "9f112b2096d5850c9cc6ba875936876800c159c9cd6d27516dac9d13454a30fa",
+      "lb_scope": null,
+      "lower_bound": null,
+      "peak_scratch": 1344,
+      "replays": 8,
+      "scratch_words_used": 1522
+    },
+    {
+      "address_cse": true,
+      "address_cse_sites": 44,
+      "aliases": [
+        [
+          486,
+          209
+        ],
+        [
+          520,
+          220
+        ],
+        [
+          548,
+          229
+        ],
+        [
+          577,
+          239
+        ],
+        [
+          606,
+          249
+        ],
+        [
+          635,
+          259
+        ],
+        [
+          664,
+          269
+        ],
+        [
+          693,
+          279
+        ],
+        [
+          722,
+          289
+        ],
+        [
+          751,
+          299
+        ],
+        [
+          780,
+          309
+        ],
+        [
+          809,
+          319
+        ],
+        [
+          838,
+          329
+        ],
+        [
+          865,
+          338
+        ],
+        [
+          892,
+          347
+        ],
+        [
+          919,
+          356
+        ],
+        [
+          8498,
+          209
+        ],
+        [
+          8501,
+          220
+        ]
+      ],
+      "arithmetic_lanes": 53423,
+      "arm": "canonical-anchor",
+      "budget_exceeded": false,
+      "cold": false,
+      "cycles": 916,
+      "instruction_counts": {
+        "alu": 10071,
+        "flow": 735,
+        "load": 1690,
+        "store": 105,
+        "valu": 5419
+      },
+      "kernel_sha256": "0f86b0a6d9bb470f7971bae378d350b702c1880760036fc7f1c86cf03629073e",
+      "lb_scope": null,
+      "lower_bound": null,
+      "peak_scratch": 1259,
+      "replays": 8,
+      "scratch_words_used": 1459
+    },
+    {
+      "address_cse": true,
+      "address_cse_sites": 27,
+      "aliases": [
+        [
+          492,
+          209
+        ],
+        [
+          526,
+          220
+        ],
+        [
+          554,
+          229
+        ],
+        [
+          583,
+          239
+        ],
+        [
+          612,
+          249
+        ],
+        [
+          641,
+          259
+        ],
+        [
+          670,
+          269
+        ],
+        [
+          699,
+          279
+        ],
+        [
+          728,
+          289
+        ],
+        [
+          757,
+          299
+        ],
+        [
+          786,
+          309
+        ],
+        [
+          815,
+          319
+        ],
+        [
+          844,
+          329
+        ],
+        [
+          871,
+          340
+        ],
+        [
+          898,
+          351
+        ],
+        [
+          925,
+          362
+        ],
+        [
+          8506,
+          209
+        ],
+        [
+          8509,
+          220
+        ]
+      ],
+      "arithmetic_lanes": 53426,
+      "arm": "canonical-shared",
+      "budget_exceeded": false,
+      "cold": false,
+      "cycles": 920,
+      "instruction_counts": {
+        "alu": 10106,
+        "flow": 735,
+        "load": 1693,
+        "store": 105,
+        "valu": 5415
+      },
+      "kernel_sha256": "7f892edc4ddf4ebfd57e94c9a451b68a73e80cd3ed130615e008abf2e1a46f09",
+      "lb_scope": null,
+      "lower_bound": null,
+      "peak_scratch": 1344,
+      "replays": 8,
+      "scratch_words_used": 1506
+    }
+  ]
+}

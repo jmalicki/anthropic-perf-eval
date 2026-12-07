@@ -1,0 +1,1 @@
+{"greedy_barriers":"none","greedy_groups_in_flight":24,"greedy_stagger_cycles":4,"greedy_split_shift":true,"greedy_justify":6,"pressure_inflation_threshold":0.95,"greedy_alu_priority":"native-first","cpsat_split_shift_hint":true}

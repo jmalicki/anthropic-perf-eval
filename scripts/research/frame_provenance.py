@@ -172,7 +172,7 @@ def bundle_effect(bundle, scratch, memory, *, tick=None, allow_flow=False):
     writes, stores, reads, definite = {}, {}, set(), set()
 
     def write(addr, val):
-        if addr in writes or not 0 <= addr < N:
+        if addr in writes or not 0 <= addr < len(scratch):
             raise ValueError(("ambiguous scratch write", addr))
         writes[addr] = val
 

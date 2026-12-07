@@ -1,0 +1,268 @@
+[
+  {
+    "relays": 0,
+    "source_sha256": "bb6c1f6c355cfbefdb5a9bfaa7a11727a054712f92dc38e65c8affd1327f2f18",
+    "engine_counts": {
+      "load": 1719,
+      "valu": 5143,
+      "flow": 818,
+      "alu": 10446,
+      "store": 148
+    },
+    "initial_zero_words_read": 29,
+    "granted_vectors": 32,
+    "grant_raw_edges": 288,
+    "raw_edges": 47826,
+    "arithmetic_lanes": 51590,
+    "earliest_lane_tokens_0_through_3": [
+      8,
+      115,
+      34,
+      188
+    ],
+    "arithmetic_lanes_available_before_tick_3": 128,
+    "octets": {
+      "groups": 38,
+      "opcodes": {
+        "^": 22,
+        ">>": 15,
+        "&": 1
+      },
+      "original_tick_has_valu_space": 2
+    },
+    "raw_prefix_cuts": [
+      {
+        "horizon": 859,
+        "first_tick": 0,
+        "work": 51590,
+        "capacity": 51540,
+        "deficit": 50
+      },
+      {
+        "horizon": 859,
+        "first_tick": 1,
+        "work": 51582,
+        "capacity": 51480,
+        "deficit": 102
+      },
+      {
+        "horizon": 859,
+        "first_tick": 2,
+        "work": 51467,
+        "capacity": 51420,
+        "deficit": 47
+      },
+      {
+        "horizon": 859,
+        "first_tick": 3,
+        "work": 51433,
+        "capacity": 51360,
+        "deficit": 73
+      },
+      {
+        "horizon": 860,
+        "first_tick": 0,
+        "work": 51590,
+        "capacity": 51600,
+        "deficit": 0
+      },
+      {
+        "horizon": 860,
+        "first_tick": 1,
+        "work": 51582,
+        "capacity": 51540,
+        "deficit": 42
+      },
+      {
+        "horizon": 860,
+        "first_tick": 2,
+        "work": 51467,
+        "capacity": 51480,
+        "deficit": 0
+      },
+      {
+        "horizon": 860,
+        "first_tick": 3,
+        "work": 51433,
+        "capacity": 51420,
+        "deficit": 13
+      }
+    ],
+    "h860_prefix_relaxations": [
+      {
+        "promoted_lane_tokens": 41,
+        "horizon": 860,
+        "first_tick": 1,
+        "work": 51541,
+        "capacity": 51540,
+        "deficit": 1
+      },
+      {
+        "promoted_lane_tokens": 42,
+        "horizon": 860,
+        "first_tick": 1,
+        "work": 51540,
+        "capacity": 51540,
+        "deficit": 0
+      },
+      {
+        "promoted_lane_tokens": 12,
+        "horizon": 860,
+        "first_tick": 3,
+        "work": 51421,
+        "capacity": 51420,
+        "deficit": 1
+      },
+      {
+        "promoted_lane_tokens": 13,
+        "horizon": 860,
+        "first_tick": 3,
+        "work": 51420,
+        "capacity": 51420,
+        "deficit": 0
+      }
+    ],
+    "fixed_scratch_witness": {
+      "horizon": 888,
+      "first_tick": 0,
+      "last_tick": 774,
+      "engine": "load",
+      "demand": 1551,
+      "capacity": 1550,
+      "lower_bound": 889
+    }
+  },
+  {
+    "relays": 32,
+    "source_sha256": "9404fed9d1393bb6dea217be6aebe9520c36326219d413e92bc474fc8241b648",
+    "engine_counts": {
+      "load": 1687,
+      "valu": 5143,
+      "flow": 850,
+      "alu": 10446,
+      "store": 148
+    },
+    "initial_zero_words_read": 29,
+    "granted_vectors": 32,
+    "grant_raw_edges": 288,
+    "raw_edges": 47858,
+    "arithmetic_lanes": 51590,
+    "earliest_lane_tokens_0_through_3": [
+      8,
+      115,
+      34,
+      188
+    ],
+    "arithmetic_lanes_available_before_tick_3": 128,
+    "octets": {
+      "groups": 38,
+      "opcodes": {
+        "^": 22,
+        ">>": 15,
+        "&": 1
+      },
+      "original_tick_has_valu_space": 2
+    },
+    "raw_prefix_cuts": [
+      {
+        "horizon": 859,
+        "first_tick": 0,
+        "work": 51590,
+        "capacity": 51540,
+        "deficit": 50
+      },
+      {
+        "horizon": 859,
+        "first_tick": 1,
+        "work": 51582,
+        "capacity": 51480,
+        "deficit": 102
+      },
+      {
+        "horizon": 859,
+        "first_tick": 2,
+        "work": 51467,
+        "capacity": 51420,
+        "deficit": 47
+      },
+      {
+        "horizon": 859,
+        "first_tick": 3,
+        "work": 51433,
+        "capacity": 51360,
+        "deficit": 73
+      },
+      {
+        "horizon": 860,
+        "first_tick": 0,
+        "work": 51590,
+        "capacity": 51600,
+        "deficit": 0
+      },
+      {
+        "horizon": 860,
+        "first_tick": 1,
+        "work": 51582,
+        "capacity": 51540,
+        "deficit": 42
+      },
+      {
+        "horizon": 860,
+        "first_tick": 2,
+        "work": 51467,
+        "capacity": 51480,
+        "deficit": 0
+      },
+      {
+        "horizon": 860,
+        "first_tick": 3,
+        "work": 51433,
+        "capacity": 51420,
+        "deficit": 13
+      }
+    ],
+    "h860_prefix_relaxations": [
+      {
+        "promoted_lane_tokens": 41,
+        "horizon": 860,
+        "first_tick": 1,
+        "work": 51541,
+        "capacity": 51540,
+        "deficit": 1
+      },
+      {
+        "promoted_lane_tokens": 42,
+        "horizon": 860,
+        "first_tick": 1,
+        "work": 51540,
+        "capacity": 51540,
+        "deficit": 0
+      },
+      {
+        "promoted_lane_tokens": 12,
+        "horizon": 860,
+        "first_tick": 3,
+        "work": 51421,
+        "capacity": 51420,
+        "deficit": 1
+      },
+      {
+        "promoted_lane_tokens": 13,
+        "horizon": 860,
+        "first_tick": 3,
+        "work": 51420,
+        "capacity": 51420,
+        "deficit": 0
+      }
+    ],
+    "fixed_scratch_witness": {
+      "horizon": 880,
+      "first_tick": 0,
+      "last_tick": 89,
+      "engine": "flow",
+      "demand": 91,
+      "capacity": 90,
+      "lower_bound": 881
+    }
+  }
+]

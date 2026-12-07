@@ -1,0 +1,234 @@
+{
+  "program_sha256": "ff4f57c1c88cbadee419d838be1406b5d1322ed1a4e75625c4da38294c7971ae",
+  "horizon": 860,
+  "group_upper_supplier": {
+    "multiply_add": 6,
+    "select": 26
+  },
+  "original": {
+    "lower_bound": 863,
+    "terms": {
+      "arithmetic": 51509,
+      "add_immediate": 191,
+      "select": 5602
+    },
+    "strongest_windows": {
+      "arithmetic": {
+        "head": 3,
+        "tail": 1,
+        "mandatory_arithmetic": 51489,
+        "flexible_adds": 0,
+        "select_lanes": 5602,
+        "work": 51489,
+        "capacity_per_tick": 60,
+        "lower_bound": 863,
+        "shortfall_at_previous_cycle": 9
+      },
+      "coupled": {
+        "head": 1,
+        "tail": 1,
+        "mandatory_arithmetic": 51509,
+        "flexible_adds": 191,
+        "select_lanes": 5602,
+        "work": 52401,
+        "capacity_per_tick": 61,
+        "lower_bound": 862,
+        "shortfall_at_previous_cycle": 2
+      },
+      "flow": {
+        "head": 12,
+        "tail": 10,
+        "mandatory_arithmetic": 45096,
+        "flexible_adds": 0,
+        "select_lanes": 5584,
+        "work": 698,
+        "capacity_per_tick": 1,
+        "lower_bound": 720,
+        "shortfall_at_previous_cycle": 1
+      }
+    },
+    "target_deficit": {
+      "arithmetic": 129,
+      "coupled": 63,
+      "flow": -140
+    }
+  },
+  "physical_issues": {
+    "original": {
+      "alu": 10518,
+      "arithmetic_lanes": 52054,
+      "flow": 860,
+      "load": 1720,
+      "store": 621,
+      "valu": 5192
+    },
+    "given": {
+      "alu": 10470,
+      "arithmetic_lanes": 51478,
+      "flow": 834,
+      "load": 1660,
+      "store": 621,
+      "valu": 5126
+    },
+    "router": {
+      "alu": 10518,
+      "arithmetic_lanes": 51734,
+      "flow": 834,
+      "load": 1660,
+      "store": 621,
+      "valu": 5152
+    },
+    "registers": {
+      "alu": 10518,
+      "arithmetic_lanes": 51734,
+      "flow": 930,
+      "load": 1660,
+      "store": 621,
+      "valu": 5152
+    }
+  },
+  "given": {
+    "lower_bound": 853,
+    "terms": {
+      "arithmetic": 50949,
+      "add_immediate": 191,
+      "select": 5394
+    },
+    "strongest_windows": {
+      "arithmetic": {
+        "head": 3,
+        "tail": 1,
+        "mandatory_arithmetic": 50929,
+        "flexible_adds": 0,
+        "select_lanes": 5394,
+        "work": 50929,
+        "capacity_per_tick": 60,
+        "lower_bound": 853,
+        "shortfall_at_previous_cycle": 49
+      },
+      "coupled": {
+        "head": 1,
+        "tail": 1,
+        "mandatory_arithmetic": 50949,
+        "flexible_adds": 191,
+        "select_lanes": 5394,
+        "work": 51815,
+        "capacity_per_tick": 61,
+        "lower_bound": 852,
+        "shortfall_at_previous_cycle": 26
+      },
+      "flow": {
+        "head": 12,
+        "tail": 10,
+        "mandatory_arithmetic": 44536,
+        "flexible_adds": 0,
+        "select_lanes": 5376,
+        "work": 672,
+        "capacity_per_tick": 1,
+        "lower_bound": 694,
+        "shortfall_at_previous_cycle": 1
+      }
+    },
+    "target_deficit": {
+      "arithmetic": -431,
+      "coupled": -523,
+      "flow": -166
+    }
+  },
+  "router": {
+    "lower_bound": 858,
+    "terms": {
+      "arithmetic": 51205,
+      "add_immediate": 191,
+      "select": 5394
+    },
+    "strongest_windows": {
+      "arithmetic": {
+        "head": 3,
+        "tail": 1,
+        "mandatory_arithmetic": 51185,
+        "flexible_adds": 0,
+        "select_lanes": 5394,
+        "work": 51185,
+        "capacity_per_tick": 60,
+        "lower_bound": 858,
+        "shortfall_at_previous_cycle": 5
+      },
+      "coupled": {
+        "head": 1,
+        "tail": 1,
+        "mandatory_arithmetic": 51205,
+        "flexible_adds": 191,
+        "select_lanes": 5394,
+        "work": 52071,
+        "capacity_per_tick": 61,
+        "lower_bound": 856,
+        "shortfall_at_previous_cycle": 38
+      },
+      "flow": {
+        "head": 12,
+        "tail": 10,
+        "mandatory_arithmetic": 44792,
+        "flexible_adds": 0,
+        "select_lanes": 5376,
+        "work": 672,
+        "capacity_per_tick": 1,
+        "lower_bound": 694,
+        "shortfall_at_previous_cycle": 1
+      }
+    },
+    "target_deficit": {
+      "arithmetic": -175,
+      "coupled": -267,
+      "flow": -166
+    }
+  },
+  "registers": {
+    "lower_bound": 858,
+    "terms": {
+      "arithmetic": 51205,
+      "add_immediate": 191,
+      "select": 6162
+    },
+    "strongest_windows": {
+      "arithmetic": {
+        "head": 3,
+        "tail": 1,
+        "mandatory_arithmetic": 51185,
+        "flexible_adds": 0,
+        "select_lanes": 6162,
+        "work": 51185,
+        "capacity_per_tick": 60,
+        "lower_bound": 858,
+        "shortfall_at_previous_cycle": 5
+      },
+      "coupled": {
+        "head": 1,
+        "tail": 1,
+        "mandatory_arithmetic": 51205,
+        "flexible_adds": 191,
+        "select_lanes": 6162,
+        "work": 52167,
+        "capacity_per_tick": 61,
+        "lower_bound": 858,
+        "shortfall_at_previous_cycle": 12
+      },
+      "flow": {
+        "head": 12,
+        "tail": 10,
+        "mandatory_arithmetic": 44792,
+        "flexible_adds": 0,
+        "select_lanes": 6144,
+        "work": 768,
+        "capacity_per_tick": 1,
+        "lower_bound": 790,
+        "shortfall_at_previous_cycle": 1
+      }
+    },
+    "target_deficit": {
+      "arithmetic": -175,
+      "coupled": -171,
+      "flow": -70
+    }
+  }
+}

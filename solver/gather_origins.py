@@ -1,9 +1,10 @@
 """Solve for affine address origins on typed SSA before scheduling or scratch allocation."""
 
+import re
 from dataclasses import dataclass
 from math import isfinite
-import re
 from typing import Any
+
 from ortools.sat.python import cp_model
 
 from problem import VLEN
@@ -36,7 +37,16 @@ def instruction_words(op, lanes):
     return dst, src
 
 
-def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budget=2, *, auxiliary_uses=()):
+def narrow_ssa(
+    ops: list[dict[str, Any]],
+    lanes,
+    safe_windows,
+    mode="open",
+    budget=2,
+    *,
+    certificate=False,
+    auxiliary_uses=(),
+):
     """Rewrite a closed, well-formed SSA program. safe_windows certifies the entire original read.
 
     Supply the complete auxiliary-use inventory (empty for constructed programs
@@ -56,7 +66,13 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
     valid = {
         "load": ("const", "const_choice", "vload", "load"),
         "store": ("store", "vstore"),
-        "flow": ("select", "select_choice", "demanded_packet_select", "vselect", "add_imm"),
+        "flow": (
+            "select",
+            "select_choice",
+            "demanded_packet_select",
+            "vselect",
+            "add_imm",
+        ),
     }
     for op in ops:
         if op["engine"] not in ("alu", "valu", *valid) or (
@@ -199,10 +215,12 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
                     # A one-operation FMA with no cached delta relies on the
                     # false arm being zero. An opaque encoding can also have
                     # implicit operands that the exported source list omits.
-                    shape = (op.get("select_fma_vector_ops"), op.get("select_fma_slot_offset"))
-                    # A cached delta may alias an explicit arm. The export
-                    # lists only encoding-exclusive dependencies, so it cannot
-                    # prove the identity of a shared delta in the (1, 0) form.
+                    shape = (
+                        op.get("select_fma_vector_ops"),
+                        op.get("select_fma_slot_offset"),
+                    )
+                    # A cached delta may alias an explicit arm, so the
+                    # (1, 0) form cannot establish its hidden identity.
                     if shape != (2, 1):
                         require_shift_zero(b)
                 if a != b:
@@ -299,7 +317,10 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
                 or (ref not in shifted and not shifted.intersection(e.get("producers", ())))
             ]
             if encodings != op["const_encodings"]:
-                updated.update(const_encodings=encodings, const_alu_derivable=any(e["enc"] == "alu" for e in encodings))
+                updated.update(
+                    const_encodings=encodings,
+                    const_alu_derivable=any(e["enc"] == "alu" for e in encodings),
+                )
         elif shifted and op.get("const_alu_derivable"):
             # Legacy exports record no operands for this low-cost encoding.
             # We cannot establish that its value and providers still match.
@@ -307,14 +328,16 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
         if changed_constants and op.get("vector_const_alternatives"):
             encodings = []
             for e in op["vector_const_alternatives"]:
-                if e["enc"] == "broadcast":
-                    encodings.append(e)
-                elif ref not in shifted and (
-                    e["enc"] == "ones"
-                    or (
-                        e["enc"] == "derive"
-                        and None not in changed_constants
-                        and all(signed(v) not in changed_constants for v in e["operands"])
+                if (
+                    e["enc"] == "broadcast"
+                    or ref not in shifted
+                    and (
+                        e["enc"] == "ones"
+                        or (
+                            e["enc"] == "derive"
+                            and None not in changed_constants
+                            and all(signed(v) not in changed_constants for v in e["operands"])
+                        )
                     )
                 ):
                     encodings.append(e)
@@ -323,4 +346,13 @@ def narrow_ssa(ops: list[dict[str, Any]], lanes, safe_windows, mode="open", budg
             updated["vector_const_alternatives"] = encodings
         rewritten.append(updated)
     receipt.update(selected=selected, literals=replacements, objective=solver.objective_value)
+    if certificate:
+        receipt["displacements"] = [
+            [
+                op["id"],
+                [solver.value(offsets[get(word).shift]) & 0xFFFFFFFF for word in dst],
+            ]
+            for op, dst, _ in statements
+            if dst
+        ]
     return (rewritten, retained_groups), receipt

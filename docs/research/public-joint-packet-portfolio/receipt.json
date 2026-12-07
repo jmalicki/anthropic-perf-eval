@@ -1,0 +1,2921 @@
+{
+  "independent": {
+    "actual_cycles": 219,
+    "bound": null,
+    "bound_scope": null,
+    "final_solve_deterministic_time": null,
+    "final_solver_status": null,
+    "issue_counts": {
+      "alu": 1669,
+      "flow": 81,
+      "load": 355,
+      "store": 16,
+      "valu": 1090
+    },
+    "kernel_sha256": "e0170cad65bb14e030b4e606c7c3995211f56451a8d9133030bc84cb1dde2f25",
+    "native_cycles": 221,
+    "ordered_instruction_sha256": "7857d211d70743045f30406d154c06f070ee1213ac02fc79aaa62618369b635e",
+    "postpass": {
+      "after": 219,
+      "before": 221,
+      "calendars": 24,
+      "kind": "physical scratch retiming",
+      "parent_instruction_sha256": "fcddbcf2d61fe868bf6e44bac50c634f5fd64a78319a96cc22c1637913b375c5",
+      "proof": {
+        "memory_order_edges": 665,
+        "scratch_word_reads": 25997
+      },
+      "result_instruction_sha256": "7857d211d70743045f30406d154c06f070ee1213ac02fc79aaa62618369b635e",
+      "schedule_role": "native pre-retiming scheduler mapping",
+      "vector_shifts": 31
+    },
+    "protected_frame_samples_verified": true,
+    "selection": {
+      "placed": [],
+      "ranked": [],
+      "refused": [],
+      "selected": "ordinary"
+    },
+    "symbolic_native_proved": true
+  },
+  "independent-linked": {
+    "actual_cycles": 593,
+    "bound": null,
+    "bound_scope": null,
+    "final_solve_deterministic_time": null,
+    "final_solver_status": null,
+    "issue_counts": {
+      "alu": 6417,
+      "flow": 499,
+      "load": 879,
+      "store": 60,
+      "valu": 3351
+    },
+    "kernel_sha256": "048553086b67dfd203c04cedb290e1539cec2f5b5dc20ed9bc1ce7f418fd1178",
+    "native_cycles": 600,
+    "ordered_instruction_sha256": "0e1cdf70361ca93d4699202d4db91923ca6de66c772a1c80a499671e2a977500",
+    "postpass": {
+      "after": 593,
+      "before": 600,
+      "calendars": 24,
+      "kind": "physical scratch retiming",
+      "parent_instruction_sha256": "5c6afef99085d4ee3ef8691872b04fa77a39fcc8f8d4b9c8cf6248c226a7193b",
+      "proof": {
+        "memory_order_edges": 1816,
+        "scratch_word_reads": 90144
+      },
+      "result_instruction_sha256": "0e1cdf70361ca93d4699202d4db91923ca6de66c772a1c80a499671e2a977500",
+      "schedule_role": "native pre-retiming scheduler mapping",
+      "vector_shifts": 28
+    },
+    "protected_frame_samples_verified": true,
+    "selection": {
+      "placed": [],
+      "ranked": [],
+      "refused": [],
+      "selected": "ordinary"
+    },
+    "symbolic_native_proved": true
+  },
+  "physical_family": {
+    "cycles": [
+      889,
+      889
+    ],
+    "data_only": {
+      "drain": {
+        "deterministic_time": 0.00021475600000000003,
+        "maximum": 1860
+      },
+      "floor": 885,
+      "memory_edges": 0,
+      "startup": {
+        "deterministic_time": 0.0021956320000000033,
+        "maximum": 1868
+      },
+      "weighted_arithmetic": 52934,
+      "width": 32
+    },
+    "postpass": {
+      "drain": {
+        "deterministic_time": 0.0012430769999999991,
+        "maximum": 1804
+      },
+      "floor": 886,
+      "memory_edges": 9261,
+      "startup": {
+        "deterministic_time": 0.002511623000000001,
+        "maximum": 1868
+      },
+      "weighted_arithmetic": 52934,
+      "width": 32
+    },
+    "result": "0739876a8d7af9a99b540193006d185cc84ca43a02a62ad889e38afb43e206e6",
+    "schedule_ssa_sha256": "ecf118839cdb945c76922076e978a3a1fd518051e8fd6783f23cae8652a1def2",
+    "source": "0739876a8d7af9a99b540193006d185cc84ca43a02a62ad889e38afb43e206e6",
+    "symbolic": [
+      {
+        "final_words": 504,
+        "header": 7,
+        "loads": 13097,
+        "stores": 1592
+      },
+      {
+        "final_words": 504,
+        "header": 8,
+        "loads": 13097,
+        "stores": 1592
+      }
+    ]
+  },
+  "public-cp-control": {
+    "actual_cycles": 929,
+    "bound": 885,
+    "bound_scope": "emission",
+    "final_solve_deterministic_time": 2.00287,
+    "final_solver_status": "FEASIBLE",
+    "issue_counts": {
+      "alu": 10345,
+      "flow": 845,
+      "load": 1660,
+      "store": 1087,
+      "valu": 5329
+    },
+    "kernel_sha256": "83332b75188f33a5676973f7df29c6116fb903e8df22c608f67f47e08ff8b644",
+    "native_cycles": 932,
+    "ordered_instruction_sha256": "b4009ae5726b7e1060a4020b08978bbd8963be09b5521d0ee04fbb8564406f54",
+    "postpass": {
+      "after": 929,
+      "before": 932,
+      "calendars": 24,
+      "kind": "physical scratch retiming",
+      "parent_instruction_sha256": "d4c562eb840537d2235c2cfec3c4b2341be4674b603e9550b5a90b2ee1d80775",
+      "proof": {
+        "memory_order_edges": 8241,
+        "scratch_word_reads": 148174
+      },
+      "result_instruction_sha256": "b4009ae5726b7e1060a4020b08978bbd8963be09b5521d0ee04fbb8564406f54",
+      "schedule_role": "native pre-retiming scheduler mapping",
+      "vector_shifts": 91
+    },
+    "protected_frame_samples_verified": true,
+    "selection": null,
+    "symbolic_native_proved": true
+  },
+  "public-cpsat": {
+    "actual_cycles": 889,
+    "bound": 884,
+    "bound_scope": "emission",
+    "final_solve_deterministic_time": 2.00087,
+    "final_solver_status": "FEASIBLE",
+    "issue_counts": {
+      "alu": 10494,
+      "flow": 846,
+      "load": 1664,
+      "store": 1151,
+      "valu": 5305
+    },
+    "kernel_sha256": "ce953ac2ada11a14b82bce661f472e75b0b34c192ee95fd53c9546ac051f9d38",
+    "native_cycles": 889,
+    "ordered_instruction_sha256": "0739876a8d7af9a99b540193006d185cc84ca43a02a62ad889e38afb43e206e6",
+    "postpass": null,
+    "protected_frame_samples_verified": true,
+    "selection": {
+      "catalogue_priced": 23,
+      "child_discovery_time": 0.28752263687648905,
+      "ordinary": 932,
+      "placed": [
+        {
+          "cycles": 935,
+          "justification": null,
+          "label": "hard/open",
+          "peak": 1441,
+          "selection_cycles": 935,
+          "work": {
+            "alu": 9450,
+            "flow": 881,
+            "lanes": 52818,
+            "load": 1665,
+            "store": 1151,
+            "valu": 5421
+          }
+        },
+        {
+          "cycles": 941,
+          "justification": null,
+          "label": "hard/fma",
+          "peak": 1457,
+          "selection_cycles": 941,
+          "work": {
+            "alu": 9374,
+            "flow": 846,
+            "lanes": 52934,
+            "load": 1664,
+            "store": 1151,
+            "valu": 5445
+          }
+        },
+        {
+          "cycles": 889,
+          "justification": "956 -> 889 cycles in 10 iteration(s), 948 shifted (600 split), peak live 1411 -> 1530 words, 13 candidate(s) checked, 11 rejected for scratch, 0 rejected by verification, 0 rejected for ASAP/ALAP domains [last scratch rejection: peak live 1554 words > budget 1535]",
+          "label": "hard/fma/late",
+          "peak": 1447,
+          "selection_cycles": 889,
+          "work": {
+            "alu": 10494,
+            "flow": 846,
+            "lanes": 52934,
+            "load": 1664,
+            "store": 1151,
+            "valu": 5305
+          }
+        },
+        {
+          "cycles": 1007,
+          "justification": null,
+          "label": "soft/open",
+          "peak": 1481,
+          "selection_cycles": 1007,
+          "work": {
+            "alu": 6786,
+            "flow": 876,
+            "lanes": 52634,
+            "load": 1690,
+            "store": 1551,
+            "valu": 5731
+          }
+        },
+        {
+          "cycles": 972,
+          "justification": "972 -> 972 cycles in 10 iteration(s), 698 shifted (0 split), peak live 1507 -> 1507 words, 21 candidate(s) checked, 21 rejected for scratch, 0 rejected by verification, 0 rejected for ASAP/ALAP domains [last scratch rejection: peak live 2107 words > budget 1535]",
+          "label": "soft/fma/late",
+          "peak": 1454,
+          "selection_cycles": 972,
+          "work": {
+            "alu": 8110,
+            "flow": 846,
+            "lanes": 52742,
+            "load": 1688,
+            "store": 1535,
+            "valu": 5579
+          }
+        }
+      ],
+      "ranked": [
+        {
+          "budget": 1.0,
+          "cohort": [],
+          "deterministic_time": 0.0699993298216202,
+          "forms": [
+            [
+              [
+                3,
+                0
+              ],
+              "a"
+            ],
+            [
+              [
+                3,
+                1
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                2
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                3
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                4
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                5
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                6
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                7
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                8
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                9
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                10
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                11
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                12
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                13
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                14
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                15
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                16
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                17
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                18
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                19
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                20
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                21
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                22
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                23
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                24
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                25
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                26
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                27
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                28
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                29
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                30
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                31
+              ],
+              "c"
+            ]
+          ],
+          "label": "hard/open",
+          "pressure": 881,
+          "routes": [
+            [
+              6,
+              4
+            ],
+            [
+              6,
+              5
+            ],
+            [
+              6,
+              17
+            ],
+            [
+              6,
+              25
+            ]
+          ],
+          "status": "OPTIMAL",
+          "work": {
+            "alu": 2905,
+            "flow": 881,
+            "lanes": 52801,
+            "load": 1666,
+            "store": 1151,
+            "valu": 6237
+          }
+        },
+        {
+          "budget": 1.0,
+          "cohort": [
+            -4
+          ],
+          "deterministic_time": 0.02039863220000239,
+          "forms": [
+            [
+              [
+                3,
+                0
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                1
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                2
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                3
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                4
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                5
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                6
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                7
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                8
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                9
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                10
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                11
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                12
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                13
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                14
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                15
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                16
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                17
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                18
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                19
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                20
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                21
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                22
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                23
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                24
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                25
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                26
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                27
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                28
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                29
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                30
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                31
+              ],
+              "b"
+            ]
+          ],
+          "label": "hard/fma",
+          "pressure": 883,
+          "routes": [
+            [
+              6,
+              4
+            ],
+            [
+              6,
+              5
+            ],
+            [
+              6,
+              17
+            ],
+            [
+              6,
+              25
+            ]
+          ],
+          "status": "OPTIMAL",
+          "work": {
+            "alu": 2901,
+            "flow": 847,
+            "lanes": 52925,
+            "load": 1664,
+            "store": 1151,
+            "valu": 6253
+          }
+        },
+        {
+          "budget": 1.0,
+          "cohort": [],
+          "deterministic_time": 1.0000350264209,
+          "forms": [
+            [
+              [
+                3,
+                0
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                1
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                2
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                3
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                4
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                5
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                6
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                7
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                8
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                9
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                10
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                11
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                12
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                13
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                14
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                15
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                16
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                17
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                18
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                19
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                20
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                21
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                22
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                23
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                24
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                25
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                26
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                27
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                28
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                29
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                30
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                31
+              ],
+              "c"
+            ]
+          ],
+          "label": "soft/open",
+          "pressure": 877,
+          "routes": [
+            [
+              6,
+              3
+            ],
+            [
+              6,
+              4
+            ],
+            [
+              6,
+              5
+            ],
+            [
+              6,
+              6
+            ],
+            [
+              6,
+              7
+            ],
+            [
+              6,
+              8
+            ],
+            [
+              6,
+              9
+            ],
+            [
+              6,
+              10
+            ],
+            [
+              6,
+              11
+            ],
+            [
+              6,
+              12
+            ],
+            [
+              6,
+              13
+            ],
+            [
+              6,
+              14
+            ],
+            [
+              6,
+              15
+            ],
+            [
+              6,
+              16
+            ],
+            [
+              6,
+              17
+            ],
+            [
+              6,
+              18
+            ],
+            [
+              6,
+              19
+            ],
+            [
+              6,
+              20
+            ],
+            [
+              6,
+              21
+            ],
+            [
+              6,
+              22
+            ],
+            [
+              6,
+              23
+            ],
+            [
+              6,
+              24
+            ],
+            [
+              6,
+              25
+            ],
+            [
+              6,
+              26
+            ],
+            [
+              6,
+              27
+            ],
+            [
+              6,
+              28
+            ],
+            [
+              6,
+              29
+            ],
+            [
+              6,
+              30
+            ],
+            [
+              6,
+              31
+            ]
+          ],
+          "status": "FEASIBLE",
+          "work": {
+            "alu": 2505,
+            "flow": 877,
+            "lanes": 52617,
+            "load": 1690,
+            "store": 1551,
+            "valu": 6264
+          }
+        },
+        {
+          "budget": 1.0,
+          "cohort": [
+            -4
+          ],
+          "deterministic_time": 1.0000185084933764,
+          "forms": [
+            [
+              [
+                3,
+                0
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                1
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                2
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                3
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                4
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                5
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                6
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                7
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                8
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                9
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                10
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                11
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                12
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                13
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                14
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                15
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                16
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                17
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                18
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                19
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                20
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                21
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                22
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                23
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                24
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                25
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                26
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                27
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                28
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                29
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                30
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                31
+              ],
+              "b"
+            ]
+          ],
+          "label": "soft/fma",
+          "pressure": 879,
+          "routes": [
+            [
+              6,
+              3
+            ],
+            [
+              6,
+              4
+            ],
+            [
+              6,
+              5
+            ],
+            [
+              6,
+              6
+            ],
+            [
+              6,
+              7
+            ],
+            [
+              6,
+              8
+            ],
+            [
+              6,
+              9
+            ],
+            [
+              6,
+              10
+            ],
+            [
+              6,
+              11
+            ],
+            [
+              6,
+              12
+            ],
+            [
+              6,
+              13
+            ],
+            [
+              6,
+              14
+            ],
+            [
+              6,
+              15
+            ],
+            [
+              6,
+              16
+            ],
+            [
+              6,
+              17
+            ],
+            [
+              6,
+              18
+            ],
+            [
+              6,
+              19
+            ],
+            [
+              6,
+              20
+            ],
+            [
+              6,
+              21
+            ],
+            [
+              6,
+              22
+            ],
+            [
+              6,
+              23
+            ],
+            [
+              6,
+              24
+            ],
+            [
+              6,
+              25
+            ],
+            [
+              6,
+              26
+            ],
+            [
+              6,
+              27
+            ],
+            [
+              6,
+              29
+            ],
+            [
+              6,
+              30
+            ],
+            [
+              6,
+              31
+            ]
+          ],
+          "status": "FEASIBLE",
+          "work": {
+            "alu": 2517,
+            "flow": 847,
+            "lanes": 52733,
+            "load": 1688,
+            "store": 1535,
+            "valu": 6277
+          }
+        }
+      ],
+      "refused": [
+        {
+          "address": "c",
+          "bank": true,
+          "cohort": [
+            -12,
+            -4
+          ],
+          "reason": "SSA build failed: no 14-word scratch window for VReg { id: 32080, width: Vector } over issue 371\u2013448"
+        },
+        {
+          "label": "soft/fma",
+          "reason": "SSA build failed: no 14-word scratch window for VReg { id: 32486, width: Vector } over issue 624\u2013642"
+        }
+      ],
+      "selected": "hard/fma/late",
+      "total_deterministic_time": 2.3779741338123883
+    },
+    "symbolic_native_proved": true
+  },
+  "public-greedy": {
+    "actual_cycles": 889,
+    "bound": null,
+    "bound_scope": null,
+    "final_solve_deterministic_time": null,
+    "final_solver_status": null,
+    "issue_counts": {
+      "alu": 10494,
+      "flow": 846,
+      "load": 1664,
+      "store": 1151,
+      "valu": 5305
+    },
+    "kernel_sha256": "ce953ac2ada11a14b82bce661f472e75b0b34c192ee95fd53c9546ac051f9d38",
+    "native_cycles": 889,
+    "ordered_instruction_sha256": "0739876a8d7af9a99b540193006d185cc84ca43a02a62ad889e38afb43e206e6",
+    "postpass": null,
+    "protected_frame_samples_verified": true,
+    "selection": {
+      "catalogue_priced": 23,
+      "child_discovery_time": 0.28752263687648905,
+      "ordinary": 928,
+      "placed": [
+        {
+          "cycles": 935,
+          "justification": null,
+          "label": "hard/open",
+          "peak": 1441,
+          "selection_cycles": 931,
+          "work": {
+            "alu": 9450,
+            "flow": 881,
+            "lanes": 52818,
+            "load": 1665,
+            "store": 1151,
+            "valu": 5421
+          }
+        },
+        {
+          "cycles": 941,
+          "justification": null,
+          "label": "hard/fma",
+          "peak": 1457,
+          "selection_cycles": 935,
+          "work": {
+            "alu": 9374,
+            "flow": 846,
+            "lanes": 52934,
+            "load": 1664,
+            "store": 1151,
+            "valu": 5445
+          }
+        },
+        {
+          "cycles": 889,
+          "justification": "956 -> 889 cycles in 10 iteration(s), 948 shifted (600 split), peak live 1411 -> 1530 words, 13 candidate(s) checked, 11 rejected for scratch, 0 rejected by verification, 0 rejected for ASAP/ALAP domains [last scratch rejection: peak live 1554 words > budget 1535]",
+          "label": "hard/fma/late",
+          "peak": 1447,
+          "selection_cycles": 889,
+          "work": {
+            "alu": 10494,
+            "flow": 846,
+            "lanes": 52934,
+            "load": 1664,
+            "store": 1151,
+            "valu": 5305
+          }
+        },
+        {
+          "cycles": 1007,
+          "justification": null,
+          "label": "soft/open",
+          "peak": 1481,
+          "selection_cycles": 1007,
+          "work": {
+            "alu": 6786,
+            "flow": 876,
+            "lanes": 52634,
+            "load": 1690,
+            "store": 1551,
+            "valu": 5731
+          }
+        },
+        {
+          "cycles": 972,
+          "justification": "972 -> 972 cycles in 10 iteration(s), 698 shifted (0 split), peak live 1507 -> 1507 words, 21 candidate(s) checked, 21 rejected for scratch, 0 rejected by verification, 0 rejected for ASAP/ALAP domains [last scratch rejection: peak live 2107 words > budget 1535]",
+          "label": "soft/fma/late",
+          "peak": 1454,
+          "selection_cycles": 969,
+          "work": {
+            "alu": 8110,
+            "flow": 846,
+            "lanes": 52742,
+            "load": 1688,
+            "store": 1535,
+            "valu": 5579
+          }
+        }
+      ],
+      "ranked": [
+        {
+          "budget": 1.0,
+          "cohort": [],
+          "deterministic_time": 0.0699993298216202,
+          "forms": [
+            [
+              [
+                3,
+                0
+              ],
+              "a"
+            ],
+            [
+              [
+                3,
+                1
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                2
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                3
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                4
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                5
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                6
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                7
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                8
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                9
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                10
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                11
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                12
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                13
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                14
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                15
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                16
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                17
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                18
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                19
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                20
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                21
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                22
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                23
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                24
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                25
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                26
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                27
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                28
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                29
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                30
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                31
+              ],
+              "c"
+            ]
+          ],
+          "label": "hard/open",
+          "pressure": 881,
+          "routes": [
+            [
+              6,
+              4
+            ],
+            [
+              6,
+              5
+            ],
+            [
+              6,
+              17
+            ],
+            [
+              6,
+              25
+            ]
+          ],
+          "status": "OPTIMAL",
+          "work": {
+            "alu": 2905,
+            "flow": 881,
+            "lanes": 52801,
+            "load": 1666,
+            "store": 1151,
+            "valu": 6237
+          }
+        },
+        {
+          "budget": 1.0,
+          "cohort": [
+            -4
+          ],
+          "deterministic_time": 0.02039863220000239,
+          "forms": [
+            [
+              [
+                3,
+                0
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                1
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                2
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                3
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                4
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                5
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                6
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                7
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                8
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                9
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                10
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                11
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                12
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                13
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                14
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                15
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                16
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                17
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                18
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                19
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                20
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                21
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                22
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                23
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                24
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                25
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                26
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                27
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                28
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                29
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                30
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                31
+              ],
+              "b"
+            ]
+          ],
+          "label": "hard/fma",
+          "pressure": 883,
+          "routes": [
+            [
+              6,
+              4
+            ],
+            [
+              6,
+              5
+            ],
+            [
+              6,
+              17
+            ],
+            [
+              6,
+              25
+            ]
+          ],
+          "status": "OPTIMAL",
+          "work": {
+            "alu": 2901,
+            "flow": 847,
+            "lanes": 52925,
+            "load": 1664,
+            "store": 1151,
+            "valu": 6253
+          }
+        },
+        {
+          "budget": 1.0,
+          "cohort": [],
+          "deterministic_time": 1.0000350264209,
+          "forms": [
+            [
+              [
+                3,
+                0
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                1
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                2
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                3
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                4
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                5
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                6
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                7
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                8
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                9
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                10
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                11
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                12
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                13
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                14
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                15
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                16
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                17
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                18
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                19
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                20
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                21
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                22
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                23
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                24
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                25
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                26
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                27
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                28
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                29
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                30
+              ],
+              "c"
+            ],
+            [
+              [
+                3,
+                31
+              ],
+              "c"
+            ]
+          ],
+          "label": "soft/open",
+          "pressure": 877,
+          "routes": [
+            [
+              6,
+              3
+            ],
+            [
+              6,
+              4
+            ],
+            [
+              6,
+              5
+            ],
+            [
+              6,
+              6
+            ],
+            [
+              6,
+              7
+            ],
+            [
+              6,
+              8
+            ],
+            [
+              6,
+              9
+            ],
+            [
+              6,
+              10
+            ],
+            [
+              6,
+              11
+            ],
+            [
+              6,
+              12
+            ],
+            [
+              6,
+              13
+            ],
+            [
+              6,
+              14
+            ],
+            [
+              6,
+              15
+            ],
+            [
+              6,
+              16
+            ],
+            [
+              6,
+              17
+            ],
+            [
+              6,
+              18
+            ],
+            [
+              6,
+              19
+            ],
+            [
+              6,
+              20
+            ],
+            [
+              6,
+              21
+            ],
+            [
+              6,
+              22
+            ],
+            [
+              6,
+              23
+            ],
+            [
+              6,
+              24
+            ],
+            [
+              6,
+              25
+            ],
+            [
+              6,
+              26
+            ],
+            [
+              6,
+              27
+            ],
+            [
+              6,
+              28
+            ],
+            [
+              6,
+              29
+            ],
+            [
+              6,
+              30
+            ],
+            [
+              6,
+              31
+            ]
+          ],
+          "status": "FEASIBLE",
+          "work": {
+            "alu": 2505,
+            "flow": 877,
+            "lanes": 52617,
+            "load": 1690,
+            "store": 1551,
+            "valu": 6264
+          }
+        },
+        {
+          "budget": 1.0,
+          "cohort": [
+            -4
+          ],
+          "deterministic_time": 1.0000185084933764,
+          "forms": [
+            [
+              [
+                3,
+                0
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                1
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                2
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                3
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                4
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                5
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                6
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                7
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                8
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                9
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                10
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                11
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                12
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                13
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                14
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                15
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                16
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                17
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                18
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                19
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                20
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                21
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                22
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                23
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                24
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                25
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                26
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                27
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                28
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                29
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                30
+              ],
+              "b"
+            ],
+            [
+              [
+                3,
+                31
+              ],
+              "b"
+            ]
+          ],
+          "label": "soft/fma",
+          "pressure": 879,
+          "routes": [
+            [
+              6,
+              3
+            ],
+            [
+              6,
+              4
+            ],
+            [
+              6,
+              5
+            ],
+            [
+              6,
+              6
+            ],
+            [
+              6,
+              7
+            ],
+            [
+              6,
+              8
+            ],
+            [
+              6,
+              9
+            ],
+            [
+              6,
+              10
+            ],
+            [
+              6,
+              11
+            ],
+            [
+              6,
+              12
+            ],
+            [
+              6,
+              13
+            ],
+            [
+              6,
+              14
+            ],
+            [
+              6,
+              15
+            ],
+            [
+              6,
+              16
+            ],
+            [
+              6,
+              17
+            ],
+            [
+              6,
+              18
+            ],
+            [
+              6,
+              19
+            ],
+            [
+              6,
+              20
+            ],
+            [
+              6,
+              21
+            ],
+            [
+              6,
+              22
+            ],
+            [
+              6,
+              23
+            ],
+            [
+              6,
+              24
+            ],
+            [
+              6,
+              25
+            ],
+            [
+              6,
+              26
+            ],
+            [
+              6,
+              27
+            ],
+            [
+              6,
+              29
+            ],
+            [
+              6,
+              30
+            ],
+            [
+              6,
+              31
+            ]
+          ],
+          "status": "FEASIBLE",
+          "work": {
+            "alu": 2517,
+            "flow": 847,
+            "lanes": 52733,
+            "load": 1688,
+            "store": 1535,
+            "valu": 6277
+          }
+        }
+      ],
+      "refused": [
+        {
+          "address": "c",
+          "bank": true,
+          "cohort": [
+            -12,
+            -4
+          ],
+          "reason": "SSA build failed: no 14-word scratch window for VReg { id: 32080, width: Vector } over issue 371\u2013448"
+        },
+        {
+          "label": "soft/fma",
+          "reason": "SSA build failed: no 14-word scratch window for VReg { id: 32486, width: Vector } over issue 624\u2013642"
+        }
+      ],
+      "selected": "hard/fma/late",
+      "total_deterministic_time": 2.3779741338123883
+    },
+    "symbolic_native_proved": true
+  },
+  "public-greedy-control": {
+    "actual_cycles": 928,
+    "bound": null,
+    "bound_scope": null,
+    "final_solve_deterministic_time": null,
+    "final_solver_status": null,
+    "issue_counts": {
+      "alu": 10310,
+      "flow": 845,
+      "load": 1660,
+      "store": 1087,
+      "valu": 5330
+    },
+    "kernel_sha256": "b83a4d15eb38717fee3e0da6060b99514bb21dfb5bc6e87aae448f6149eb17e3",
+    "native_cycles": 932,
+    "ordered_instruction_sha256": "c4041392b90c37ab733d6f761440a95727f88a09bbc0b6d87306e14f425133f6",
+    "postpass": {
+      "after": 928,
+      "before": 932,
+      "calendars": 24,
+      "kind": "physical scratch retiming",
+      "parent_instruction_sha256": "8770b11934f84878981abc47919460ae155c0b6aed7941347bdb76b9a24da953",
+      "proof": {
+        "memory_order_edges": 8378,
+        "scratch_word_reads": 148120
+      },
+      "result_instruction_sha256": "c4041392b90c37ab733d6f761440a95727f88a09bbc0b6d87306e14f425133f6",
+      "schedule_role": "native pre-retiming scheduler mapping",
+      "vector_shifts": 82
+    },
+    "protected_frame_samples_verified": true,
+    "selection": null,
+    "symbolic_native_proved": true
+  }
+}
