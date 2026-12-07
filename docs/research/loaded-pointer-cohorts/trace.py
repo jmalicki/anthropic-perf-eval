@@ -328,7 +328,7 @@ def leases(trace, by_event, uses, holders):
     }
 
 
-def paid_scatter(trace, uses, by_event, table, d6_writes, roles, region):
+def paid_scatter(trace, uses, by_event, table, d6_writes, pointer_writers, roles, region):
     g = trace.g
     fields = defaultdict(set)
     q_fields = (5, 3, 6, 4)
@@ -342,6 +342,8 @@ def paid_scatter(trace, uses, by_event, table, d6_writes, roles, region):
             for node in writers:
                 fields[event(g, node)].add((row["item"], q))
     d6 = {event(g, n) for n in d6_writes}
+    if not pointer_writers <= fields.keys():
+        raise ValueError("a surviving pointer lacks a direct candidate packet writer")
     if any(
         region(a.base + lane) not in ("indices", "values")
         for slot in fields
@@ -360,6 +362,8 @@ def paid_scatter(trace, uses, by_event, table, d6_writes, roles, region):
     return {
         "r7_candidate_writers": issued(fields),
         "r6_reaching_and_r7_candidate": issued(d6 & fields.keys()),
+        "r6_and_r7_reaching": issued(d6 & pointer_writers),
+        "r7_candidate_reaching_neither_reload": issued(fields.keys() - d6 - pointer_writers),
         "union": issued(d6 | fields.keys()),
         "fields_per_candidate": dict(Counter(f"{trace.access[s].opcode}:{len(z)}" for s, z in fields.items())),
         "items_per_candidate": dict(
@@ -480,7 +484,7 @@ def reference_detail(trace, table, roles, uses, by_event, identities, entry, reg
         "d5_pointer_payload_cost": price(g, payloads, roles),
         "d5_pointer_field_lifetimes": leases(trace, by_event, uses, all_far),
         "bank_reaching_writers": dict(Counter(trace.access[s].opcode for s in write_slots)),
-        "paid_scatter": paid_scatter(trace, uses, by_event, table, d6_writes, roles, region),
+        "paid_scatter": paid_scatter(trace, uses, by_event, table, d6_writes, write_slots, roles, region),
         "bank_unread_store_lanes": len(dead),
         "bank_unread_store_lanes_remaining_in_indices": len(live_exit),
         "bank_reload_vloads": len(bank_slots),
