@@ -431,9 +431,13 @@ pub struct CpsatTuning {
     pub compact_child_staging: bool,
     /// Offer Boolean affine joins as optional whole-kernel SSA implementations.
     pub affine_bit_join: bool,
+    /// Offer arithmetic implementations for proven common-base select trees.
+    pub affine_select: bool,
+    /// Include proved field pairs of a staged row in the affine select matcher.
+    pub affine_select_loaded: bool,
     /// Let whole-kernel scheduling choose proven loaded address fields.
     pub loaded_address_field_choice: bool,
-    /// Let whole-kernel scheduling replace a multiplication by minus one with subtraction.
+    /// Let whole-kernel scheduling replace vector multiply-add by one or minus one with addition or subtraction.
     pub unit_fma_choice: bool,
     /// Offer one packed vector instruction for eight compatible scalar gather consumers.
     pub gather_pack_choice: bool,
@@ -492,8 +496,11 @@ pub struct ChoiceRestrictions {
     pub fix_not: std::collections::BTreeMap<String, Vec<String>>,
     /// `lo <= (number of sites taking enc) <= hi`.
     pub count_rows: Vec<ChoiceCountRow>,
-    /// Certificate scope and digest, recorded with the run; never read by the model.
+    /// Human-readable scope, including the digest for a certified run.
     pub scope: Option<String>,
+    /// The restrictions were proved for one original program and incumbent.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub certified: bool,
 }
 
 /// One count row of [`ChoiceRestrictions`].
@@ -518,6 +525,14 @@ impl ChoiceRestrictions {
     /// True when nothing is restricted (the model is unchanged).
     pub fn is_empty(&self) -> bool {
         self.fix_not.values().all(|v| v.is_empty()) && self.count_rows.is_empty()
+    }
+
+    /// Older count-bounds receipts carry the proof origin only in their scope.
+    pub(crate) fn is_certified(&self) -> bool {
+        self.certified
+            || self.scope.as_deref().is_some_and(|scope| {
+                scope.rsplit_once("; instance sha256 ").is_some_and(|(_, proof)| proof.contains("; U="))
+            })
     }
 
     /// Check names and ranges the types do not express.
@@ -607,6 +622,8 @@ impl Default for CpsatTuning {
             carrier_rebias: false,
             compact_child_staging: false,
             affine_bit_join: false,
+            affine_select: false,
+            affine_select_loaded: false,
             loaded_address_field_choice: false,
             unit_fma_choice: false,
             gather_pack_choice: false,

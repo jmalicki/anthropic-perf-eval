@@ -167,6 +167,8 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_carrier_rebias", "carrier_rebias"),
     ("cpsat_compact_child_staging", "compact_child_staging"),
     ("cpsat_affine_bit_join", "affine_bit_join"),
+    ("cpsat_affine_select", "affine_select"),
+    ("cpsat_affine_select_loaded", "affine_select_loaded"),
     ("cpsat_loaded_address_field_choice", "loaded_address_field_choice"),
     ("cpsat_unit_fma_choice", "unit_fma_choice"),
     ("cpsat_packed_xor_choice", "packed_xor_choice"),
@@ -204,7 +206,9 @@ def _choice_restrictions_file(path: str) -> dict:
         raise argparse.ArgumentTypeError(f"cannot read {path}: {e}")
     if not isinstance(data, dict):
         raise argparse.ArgumentTypeError(f"{path}: expected a JSON object")
-    if {"instance_sha256", "refused", "restrictions"} & data.keys():
+    scope = data.get("scope")
+    legacy_proof = isinstance(scope, str) and "; U=" in scope.partition("; instance sha256 ")[2]
+    if {"instance_sha256", "refused", "restrictions", "certified"} & data.keys() or legacy_proof:
         raise argparse.ArgumentTypeError(
             f"{path}: saved count-bounds certificates cannot be verified against this emission; "
             "use --count-bounds to derive a fresh certificate")
@@ -352,7 +356,10 @@ EMISSION_DEFAULTS = {
     "packet_grandchild_cpsat_seed_bounded": False,
     "packet_child_shared_bank_sites": None,
     "packet_child_dedicated_bank": False,
+    "packet_child_exchanged_bank_sites": None,
     "relax_dead_sink_waw": False,
+    "broadcast_reload_limit": 0,
+    "force_broadcast_reload": False,
     "allow_ordered_store_ties": False,
     "shared_route": None,
     "deep_pointer_mode": "off",
@@ -374,7 +381,7 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "early-select-bit", "tree-access",
                    "memory-forward", "loaded-address-field", "collected-field-select-delta", "parallel-mux-delta", "parallel-mux-fma", "collected-field-select-fma",
                    "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "snapshot-table", "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "affine-bit-join", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "address-cse", "observed-vload-lanes", "resident-vector-literal", "pack-xor", "pack-xor-strided", "cancel-xor-masks", "packet-address-mixed", "packet-grandchild-bank", "shared-route", "header-read", "header-load-forward", "pointer-increments", "dead-vstore-padding",
+                   "snapshot-table", "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "affine-bit-join", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "address-cse", "unit-scale-fma", "observed-vload-lanes", "resident-vector-literal", "pack-xor", "pack-xor-strided", "cancel-xor-masks", "packet-address-mixed", "packet-grandchild-bank", "shared-route", "header-read", "header-load-forward", "pointer-increments", "dead-vstore-padding",
                    "compact-child-staging", "vector-constants", "vector-constants-choice", "hash-tail-fold"]
 
 
@@ -564,7 +571,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "= rounds 0 to forest_height by the ops' round labels; no site with --cached-select "
                             "standard, where the flag is an error). These rules assume nothing about the inputs. early-branch-bit computes the upcoming load address bit alongside the hash tail and early-select-bit applies the same identity to cached select predicates (proof: R19). "
                             "pure-cse reuses earlier equal pure computations. address-cse shares equal scalar addresses after "
-                            "memory lowering. observed-vload-lanes omits memory edges affecting only proven dead VLOAD columns. late-pure-cse repeats discovery after deferred packet "
+                            "memory lowering. unit-scale-fma lowers proven unit multipliers after address placement. "
+                            "observed-vload-lanes omits memory edges affecting only proven dead VLOAD columns. late-pure-cse repeats discovery after deferred packet "
                             "addresses are installed. memory-forward: replace an in-bounds scalar or vector reload after a matching store "
                             "with the stored SSA value. coalesce-loads: group adjacent scalar reads into an "
                             "in-bounds vector load when the memory version is unchanged. header-read: read the header pointers with one "
@@ -619,8 +627,14 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Carry node or window pointers across consecutive gathers")
     group.add_argument("--deep-pointer-prefix", nargs="+", type=int, metavar="COUNT",
                        help="Number of eligible groups to begin a pointer chain per round")
+    group.add_argument("--broadcast-reload-limit", type=_non_negative_int, default=0, metavar="COUNT",
+                       help="Offer up to COUNT certified scalar broadcast reloads to whole-kernel CP-SAT.")
+    group.add_argument("--force-broadcast-reload", action="store_true",
+                       help="Require every offered broadcast reload (experimental control).")
     group.add_argument("--packet-grandchild-bank-limit", type=int, metavar="COUNT",
                        help="Maximum number of discovered packet-grandchild-bank sites")
+    group.add_argument("--packet-child-exchanged-bank-sites", type=json.loads, metavar="JSON", default=argparse.SUPPRESS,
+                       help="Exchange the leased windows between these child and grandchild routes.")
     group.add_argument("--packet-child-dedicated-bank", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
                        help="Give selected packet children a reload bank separate from the grandchild banks.")
     group.add_argument("--allow-ordered-store-ties", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
@@ -702,6 +716,13 @@ def emission_options(get) -> dict:
     """Every emission option with its value, read through `get(name, default)`. The emission
     plan comes back expanded (resolve_emission_plan)."""
     options = {name: get(name, default) for name, default in EMISSION_DEFAULTS.items()}
+    limit = options["broadcast_reload_limit"]
+    if type(limit) is not int or limit < 0:
+        raise ValueError("broadcast_reload_limit must be a nonnegative integer")
+    if options["force_broadcast_reload"] and not limit:
+        raise ValueError("force_broadcast_reload requires a positive broadcast_reload_limit")
+    if limit and get("use_greedy", False):
+        raise ValueError("broadcast_reload_limit requires whole-kernel CP-SAT")
     plan = options["emission_plan"]
     if isinstance(plan, (str, os.PathLike)):
         from solver.emission_plan import load_plan
@@ -712,7 +733,7 @@ def emission_options(get) -> dict:
     if "values-only" in (options["transform"] or []) and get("values_only", None) is None:
         options["values_only"] = False
     terminal_transform = next(
-        (name for name in reversed(options["transform"] or ()) if name not in ("late-pure-cse", "address-cse", "observed-vload-lanes", "resident-vector-literal")), None
+        (name for name in reversed(options["transform"] or ()) if name not in ("late-pure-cse", "address-cse", "unit-scale-fma", "observed-vload-lanes", "resident-vector-literal")), None
     )
     missing = object()
     route_site = get("route_lane_site", missing)
@@ -791,18 +812,24 @@ def emission_options(get) -> dict:
         raise ValueError("deep_pointer_mode must be off, window, window-flow, or scalar")
     if options["pack_xor_prefix"] is None and isinstance(plan, dict):
         options["pack_xor_prefix"] = plan.get("pack_xor_prefix")
-    child_sites = options["packet_child_shared_bank_sites"]
-    if child_sites is None and isinstance(plan, dict):
-        child_sites = plan.get("packet_child_shared_bank_sites", plan.get("build_options", {}).get("packet_child_shared_bank_sites"))
-    if child_sites is not None:
-        if not isinstance(child_sites, (list, tuple)) or any(
+    for key in ("packet_child_shared_bank_sites", "packet_child_exchanged_bank_sites"):
+        entries = options[key]
+        if entries is None and isinstance(plan, dict):
+            entries = plan.get(key, plan.get("build_options", {}).get(key))
+        if entries is None:
+            continue
+        if not isinstance(entries, (list, tuple)) or any(
             not isinstance(row, (list, tuple)) or len(row) != 2 or any(type(x) is not int or x < 0 for x in row)
-            for row in child_sites
-        ) or len(set(map(tuple, child_sites))) != len(child_sites):
-            raise ValueError("packet_child_shared_bank_sites requires distinct nonnegative [round, group] pairs")
-        if child_sites and "packet-grandchild-bank" not in (options["transform"] or []):
-            raise ValueError("packet_child_shared_bank_sites requires packet-grandchild-bank")
-        options["packet_child_shared_bank_sites"] = sorted(map(tuple, child_sites))
+            for row in entries
+        ) or len(set(map(tuple, entries))) != len(entries):
+            raise ValueError(f"{key} requires distinct nonnegative [round, group] pairs")
+        if entries and "packet-grandchild-bank" not in (options["transform"] or []):
+            raise ValueError(f"{key} requires packet-grandchild-bank")
+        options[key] = sorted(map(tuple, entries))
+    child_sites = options["packet_child_shared_bank_sites"] or []
+    exchanged = options["packet_child_exchanged_bank_sites"] or []
+    if not set(exchanged) <= set(child_sites):
+        raise ValueError("exchanged child banks require selected child sites")
     choose_banks = get("packet_grandchild_cpsat_choice", None)
     if choose_banks is None and isinstance(plan, dict):
         choose_banks = plan.get("packet_grandchild_cpsat_choice", plan.get("build_options", {}).get(
@@ -830,7 +857,7 @@ def emission_options(get) -> dict:
         options[name] = bool(value)
     if options["packet_child_dedicated_bank"] and not child_sites:
         raise ValueError("packet_child_dedicated_bank requires selected child sites")
-    if choose_banks and options["packet_child_dedicated_bank"]:
+    if choose_banks and (options["packet_child_dedicated_bank"] or exchanged):
         raise ValueError("packet_grandchild_cpsat_choice models shared child routing")
     share_sink = get("packet_grandchild_shared_sink", None)
     if share_sink is None and isinstance(plan, dict):
@@ -1155,6 +1182,10 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Offer compact child-only staging and keep the original memory arm in joint CP-SAT.")
     group.add_argument("--cpsat-affine-bit-join", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer Boolean affine address joins as whole-kernel CP-SAT alternatives.")
+    group.add_argument("--cpsat-affine-select", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer two-FMA alternatives for proved Boolean affine select trees.")
+    group.add_argument("--cpsat-affine-select-loaded", action=argparse.BooleanOptionalAction, default=None,
+                       help="Include staged record fields with proved affine differences in the select matcher.")
     group.add_argument("--cpsat-loaded-address-field-choice", action=argparse.BooleanOptionalAction, default=None,
                        help="Let whole-kernel CP-SAT choose proven loaded address fields while retaining arithmetic.")
     group.add_argument("--cpsat-resident-scalar-const", action=argparse.BooleanOptionalAction, default=None,
@@ -1166,7 +1197,7 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
     group.add_argument("--cpsat-gather-pack-choice", action=argparse.BooleanOptionalAction, default=None,
                        help="Let whole-kernel CP-SAT pack eight scalar gather users into a vector operation.")
     group.add_argument("--cpsat-unit-fma-choice", action=argparse.BooleanOptionalAction, default=None,
-                       help="Offer subtraction in place of vector multiply-add by minus one in whole-kernel CP-SAT.")
+                       help="Offer addition or subtraction in place of vector multiply-add by one or minus one in whole-kernel CP-SAT.")
     group.add_argument("--cpsat-constant-materialization", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer alternate SSA scalar constants and broadcasts from proven header lanes.")
     group.add_argument("--cpsat-shared-constant-dag", action=argparse.BooleanOptionalAction, default=None,
@@ -1646,6 +1677,9 @@ def args_to_build_kwargs(
                      else (2 if get("execution_contract") in (None, "per-yield-wrapped") else 1),
         "pause_bundles": 2 if get("execution_contract") in (None, "per-yield-wrapped") and get("emit_pauses", True) is not False else 0,
     }
+    if not emission["broadcast_reload_limit"]:
+        run_options.pop("broadcast_reload_limit")
+        run_options.pop("force_broadcast_reload")
     origin_path = get("origin_certificate")
     origin_bytes = Path(origin_path).read_bytes() if origin_path is not None else None
     if origin_bytes is not None:

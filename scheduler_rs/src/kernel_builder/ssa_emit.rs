@@ -1753,12 +1753,17 @@ impl SsaTickTockKernelBuilder {
         (stride, self.emit.emit_vbroadcast(base))
     }
 
-    fn emit_signed_packet_hop(&mut self, group: usize, depth: usize, base: VReg, steps: [i64; 2]) -> VReg {
+    fn emit_signed_packet_hop(&mut self, group: usize, depth: usize, base: VReg, steps: [i64; 2], digit_flow: bool) -> VReg {
         let first = self.ctx.path_bits[group][depth - 2];
         let step = self.select_constants(first, steps[1], steps[0]);
-        let not_one = self.v_constant(!1i64);
-        let lazy = self.ctx.all_val[group].unwrap();
-        let signed = self.emit.emit_valu(Opcode::Or, lazy, not_one);
+        let signed = if digit_flow {
+            let low = self.ctx.path_bits[group][depth - 1];
+            self.select_constants(low, -1, -2)
+        } else {
+            let not_one = self.v_constant(!1i64);
+            let lazy = self.ctx.all_val[group].unwrap();
+            self.emit.emit_valu(Opcode::Or, lazy, not_one)
+        };
         self.emit.emit_fma(step, signed, base)
     }
 
@@ -1864,11 +1869,12 @@ impl SsaTickTockKernelBuilder {
             vec![right, left]
         };
         let full = if full_bias {
-            debug_assert_eq!(k, 2);
             // Reuse the two baseline arm constants. Additional constants
-            // pay only for the low-bit-one offsets, once for the whole round.
-            vec![biases[0], adjusted_bias(bias.wrapping_sub(stride_word)),
-                 biases[1], adjusted_bias(bias.wrapping_sub(3u32.wrapping_mul(stride_word)))]
+            // fold the second bit into the rebase. The subsequent bits still
+            // use the tail terms on a carry across a bilinear packet.
+            let second_weight = stride_word.wrapping_mul(span / 4);
+            vec![biases[0], adjusted_bias(bias.wrapping_sub(second_weight)),
+                 biases[1], adjusted_bias(bias.wrapping_sub(3u32.wrapping_mul(second_weight)))]
         } else {
             Vec::new()
         };
@@ -1926,10 +1932,12 @@ impl SsaTickTockKernelBuilder {
         terms: &PacketAddressTerms,
         full_bias: bool,
     ) -> VReg {
-        let (old_round, old_address) = self.ctx.packet_address[group].unwrap_or_else(|| {
+        let (_, old_address) = [
+            self.ctx.packet_address[group],
+            self.ctx.packet_ancestor_address[group],
+        ].into_iter().flatten().find(|&(visited, _)| visited == prior).unwrap_or_else(|| {
             panic!("packet address reuse for group {group} at round {:?} needs a prior packet address (prior round {prior}, depth {depth})", self.emit.current_round)
         });
-        debug_assert_eq!(old_round, prior);
         let PacketAddressTerms { scale, biases: narrow, tail, full, uses_saved_digit } = terms;
         if *uses_saved_digit {
             let (digit_round, digit) = self.ctx.packet_digit[group]
@@ -1963,13 +1971,11 @@ impl SsaTickTockKernelBuilder {
             _ => unreachable!("packet address bias cardinality"),
         };
         let mut address = Self::emit_scaled_packet_address(&mut self.emit, old_address, *scale, bias);
-        if full_bias {
-            return address;
-        }
-        if biases.len() == 4 {
+        if !full_bias && biases.len() == 4 {
             address = self.emit.emit_valu(Opcode::Sub, address, path[depth + 2]);
         } else {
-            for (&bit, &weight) in path[depth + 1..].iter().zip(tail) {
+            let folded = usize::from(full_bias);
+            for (&bit, &weight) in path[depth + 1 + folded..].iter().zip(&tail[folded..]) {
                 address = self.emit.emit_fma(bit, weight, address);
             }
         }
@@ -2838,6 +2844,8 @@ impl SsaTickTockKernelBuilder {
                         let round = self.emit.current_round.unwrap();
                         self.ctx.last_gather_round[g] = Some(round);
                         let anchored = self.config.spec.packet_record_uses_anchor(tree_depth, g);
+                        let digit_flow = self.config.spec.packet_records.iter()
+                            .any(|r| r.depth == tree_depth && r.digit_flow);
                         let addr = if anchored {
                             let anchors = std::mem::take(&mut self.ctx.packet_anchors[g]);
                             let path = &self.ctx.path_bits[g];
@@ -2875,8 +2883,6 @@ impl SsaTickTockKernelBuilder {
                                     self.emit.emit_fma(right, step, half)
                                 }
                                 [anchor] => {
-                                    let digit_flow = self.config.spec.packet_records.iter()
-                                        .any(|r| r.depth == tree_depth && r.digit_flow);
                                     let digit = if digit_flow {
                                         // 2b + b' for bits b, b' in {0, 1}.
                                         // SelectChoices: flow VSELECT or the multiply_add form, the solver's pick.
@@ -2958,14 +2964,15 @@ impl SsaTickTockKernelBuilder {
                                 self.emit.emit_valu(Opcode::Shr, self.ctx.all_idx[g].unwrap(), two)
                             };
                             let tile = self.emit.emit_fma(prefix, stride, base);
-                            self.emit_signed_packet_hop(g, tree_depth, tile, placement.strides)
+                            self.emit_signed_packet_hop(g, tree_depth, tile, placement.strides, false)
                         } else if let Some(placement) = table.bilinear {
                             // Chain part C: p = FMA(select(b, s1, s0), lazy | !1, p_grandparent)
                             // (R31: lazy | !1 = b' - 2; R38: equals BilinearPlacement::start).
                             let (visited, grandparent) = self.ctx.packet_address[g]
                                 .expect("a bilinear record's users visit the record two levels up");
                             debug_assert_eq!(visited + 2, round);
-                            self.emit_signed_packet_hop(g, tree_depth, grandparent, placement.strides)
+                            self.ctx.packet_ancestor_address[g] = Some((visited, grandparent));
+                            self.emit_signed_packet_hop(g, tree_depth, grandparent, placement.strides, digit_flow)
                         } else if let Some((prior, depth, _, terms)) =
                             packet_reuse.as_ref().filter(|(_, _, prefix, _)| g < *prefix && self.config.spec.in_family(g))
                         {

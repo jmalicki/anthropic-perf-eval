@@ -50,6 +50,8 @@ pub mod critical_path;
 #[cfg(feature = "cpsat")]
 pub(crate) mod gather_pack;
 pub mod graph;
+#[cfg(feature = "cpsat")]
+pub(crate) mod broadcast_reload;
 pub mod fused_load_window;
 pub mod hash_merge;
 pub mod interp;
@@ -67,9 +69,10 @@ pub(crate) mod address_cse;
 pub(crate) mod boolean_select_fma;
 pub(crate) mod affine_bit_join;
 #[cfg(feature = "cpsat")]
+pub(crate) mod affine_select;
+#[cfg(feature = "cpsat")]
 pub(crate) mod carrier_rebias;
 pub(crate) mod supplied_affine_select;
-#[cfg(feature = "cpsat")]
 pub(crate) mod unit_fma;
 #[cfg(feature = "cpsat")]
 pub(crate) mod constant_materialization;
