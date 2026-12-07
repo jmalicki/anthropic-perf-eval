@@ -165,6 +165,18 @@ def discover(ssa):
                 edges[v].add(x)
                 edges[x].add(v)
 
+    def normalize_header(terms):
+        """Expand uniform affine aliases onto their actual scalar SSA leaves."""
+        result = {}
+        for atom, weight in terms.items():
+            if isinstance(atom, tuple):
+                tag, sources = atom
+                assert tag == "uniform"
+                result = sum_terms(result, dict(sources), weight)
+            else:
+                result = sum_terms(result, {atom: weight})
+        return result
+
     visited = set()
     families = []
     for v in affine:
@@ -185,7 +197,9 @@ def discover(ssa):
         # Each admitted operator combines at most two genuinely nonconstant
         # operands. To join N distinct free leaves needs at least N−1 such
         # operations, even when intermediate results are reused by other sinks.
-        least = max(0, max(len(form(x, group(affine[x]))[1]) - 1 for x in sinks))
+        forms = [form(x, group(affine[x])) for x in sinks]
+        normalized = [(offset, normalize_header(terms)) for offset, terms, _ in forms]
+        least = max(0, max(len(terms) - 1 for _, terms in normalized))
         phases = Counter()
         roles = Counter()
         for x in members:
@@ -200,7 +214,9 @@ def discover(ssa):
                 groups=sorted({group(affine[x]) for x in members}),
                 members=sorted(affine[x]["id"] for x in members),
                 outputs=[affine[x]["id"] for x in sinks],
-                outputs_support=[len(form(x, group(affine[x]))[1]) for x in sinks],
+                nominal_support=[len(terms) for _, terms, _ in forms],
+                outputs_support=[len(terms) for _, terms in normalized],
+                normalized_outputs=[(offset, sorted(terms.items())) for offset, terms in normalized],
                 bounded_issue_retirement=len(members) - least,
             )
         )

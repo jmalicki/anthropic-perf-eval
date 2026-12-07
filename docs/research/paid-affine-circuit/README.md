@@ -64,25 +64,32 @@ The full SSA census recognizes 2,144 vector operations in its scoped
 constant-scale affine grammar. It finds 32 connected multi-output
 cohorts with identical roles. Each has four R3 instructions, three R5
 instructions, four R8 gather instructions, and four later index
-instructions. The five demanded outputs have support sizes
-4, 7, 11, 13 and 14. The port relaxation treats these boundary values
-as independent. A lane-wise binary affine gate can combine two
-nonconstant operands. The last output needs at least 13 gates per lane
-even with perfect sharing. Each current cohort issues eight VALU and
-seven FLOW operations.
+instructions. Independent review expanded the common uniform biases
+onto their actual header-pointer definitions. The five demanded output
+supports are 4, 6, 9, 10 and 11. The last output depends on ten private
+bits and Tree. Its Index coefficient cancels modulo 32 bits. The
+previous count of 14 included four spellings of correlated header
+terms, which cannot serve as independent inputs for this bound.
 
-After the four-lane setup saving, the remainder of the program
-requires 50,882 arithmetic lanes and 622 FLOW issues outside these
-cohorts. At 860 cycles, the cohorts can use at most 238 FLOW issues.
-Even granting eight lane gates per FLOW issue, 1,424 of their minimum
-3,328 lane gates require arithmetic. Whole-program arithmetic is at
-least 52,306 lanes against 51,600 available. The scoped retirement
-ceiling is 624 arithmetic lanes at 860. Varying the horizon gives an
-871-cycle lower bound for this family. This argument allows arbitrary
-placement within the budget and assumes the noncohort instructions
-and supplied boundary values stay fixed. Alternative layouts,
-relationships between boundary values, and higher effective fan-in
-require their own model.
+The relaxation grants shared header-only work and treats Tree and the
+ten private bits as independent boundary values. Within each lane,
+an affine FMA with a uniform constant factor combines at most two
+nonconstant operands. A VSELECT admitted by the affine grammar
+combines one Boolean predicate with two branches of identical dynamic
+coefficients. Even with perfect sharing, the final eleven-term output
+needs ten binary gates per lane. Each current cohort issues eight VALU
+and seven FLOW operations.
+
+After the four-lane setup saving, the unchanged parts require 50,882
+arithmetic lanes and 622 FLOW issues. At 860 cycles, the 32 cohorts
+have room for at most 238 FLOW issues. Granting eight lane gates per
+FLOW issue leaves 656 arithmetic lanes out of their minimum 2,560
+lane gates. Whole-program arithmetic is at least 51,538 lanes against
+51,600 available. The scoped retirement ceiling is 1,392 arithmetic
+lanes at 860. The resource relaxation gives 860 as its minimum possible
+horizon. It leaves 62 lanes of slack at that horizon and supplies no
+feasible schedule. The proven setup rewrite still retires four
+arithmetic lanes and two LOADs on the 889-cycle tape.
 
 ## Reproduce
 
