@@ -416,6 +416,8 @@ pub struct CpsatTuning {
     pub issue_hint_target: Option<IssueHintTarget>,
     /// Offer exact affine FMA alternatives for Boolean selects of broadcasts.
     pub boolean_select_fma: bool,
+    /// Offer a factored inner-bit FMA on the repeated shallow packet visits.
+    pub factored_shallow_addresses: bool,
     /// Offer a FLOW select when both Boolean FMA arms are already supplied.
     pub supplied_affine_select: bool,
     /// Offer per-lane proven conditional masks for paged cursor arithmetic.
@@ -594,6 +596,7 @@ impl Default for CpsatTuning {
             fork_join_lags: false,
             issue_hint_target: None,
             boolean_select_fma: false,
+            factored_shallow_addresses: false,
             supplied_affine_select: false,
             cursor_mask_choice: false,
             carrier_rebias: false,

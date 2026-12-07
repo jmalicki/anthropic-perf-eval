@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::kernel_builder::SsaProgram;
-use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VLEN};
+use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VecConstEncoding, VLEN};
 
 use super::address_bounds::{valid_operand_kinds, AddressBounds};
 use super::boolean_select_fma::boolean_definition;
@@ -161,7 +161,13 @@ pub(crate) fn apply_parallel_mux(
     apply_select_delta(program, layout, force_fma, true)
 }
 
-fn plain_parallel_word(op: &SsaOp) -> bool {
+pub(super) fn plain_vector_constant(op: &SsaOp) -> bool {
+    op.vector_const_alternatives.as_deref().is_none_or(|menu| {
+        op.opcode == Opcode::Vbroadcast && !menu.is_empty() && menu.iter().all(|e| *e == VecConstEncoding::Broadcast)
+    })
+}
+
+pub(super) fn plain_parallel_word(op: &SsaOp) -> bool {
     op.trace_id.is_none()
         && op.keep_live.is_none()
         && op.mem_loc.is_none()
@@ -173,6 +179,7 @@ fn plain_parallel_word(op: &SsaOp) -> bool {
         && !op.packet_address_alternative
         && op.vselect_only_deps.is_empty()
         && op.fma_only_deps.is_empty()
+        && plain_vector_constant(op)
 }
 
 /// Peel one total scalar address operation with an authenticated constant.
@@ -196,7 +203,13 @@ fn scalar_offset(graph: &SsaGraph, literals: &HashMap<VReg, u32>, reg: VReg) -> 
 
 // Prove a uniform lane displacement for two branches. Shared arbitrary
 // words cancel by register identity. Recurse through only total operations.
-fn displacement(graph: &SsaGraph, literals: &HashMap<VReg, u32>, a: VReg, b: VReg, depth: u8) -> Option<u32> {
+pub(super) fn displacement(
+    graph: &SsaGraph,
+    literals: &HashMap<VReg, u32>,
+    a: VReg,
+    b: VReg,
+    depth: u8,
+) -> Option<u32> {
     if a == b {
         return Some(0);
     }

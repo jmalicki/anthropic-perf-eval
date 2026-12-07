@@ -392,7 +392,7 @@ impl Pass for TransformPass {
                 ctx.route_lane_report = report;
                 (program, outcome)
             } else if t == TransformKind::PacketGrandchildBank {
-                packet_grandchild_bank::apply(
+                let (program, outcome, choice) = packet_grandchild_bank::apply_with_choice(
                     program,
                     n_nodes.ok_or("packet-grandchild-bank needs the tree size")?,
                     batch_size.ok_or("packet-grandchild-bank needs the batch size")?,
@@ -404,7 +404,11 @@ impl Pass for TransformPass {
                     ctx.config.compiler.packet_child_dedicated_bank,
                     &ctx.config.compiler.packet_bank_payload_select_groups,
                     &ctx.config.compiler.packet_bank_register_select_groups,
-                )?
+                    ctx.config.compiler.packet_grandchild_cpsat_choice,
+                    ctx.config.compiler.packet_grandchild_cpsat_seed_bounded,
+                )?;
+                ctx.packet_bank_selection = choice;
+                (program, outcome)
             } else if t == TransformKind::PackXor {
                 let b = batch_size.ok_or("pack-xor needs the batch size")?;
                 let layout = n_nodes.map_or_else(|| MemoryLayout::problem(b), |n| MemoryLayout::problem_with_tree(n, b));

@@ -2098,7 +2098,9 @@ impl SsaTickTockKernelBuilder {
         let views = std::mem::take(&mut self.ctx.packet_anchor_views[group]);
         let child_route = self.ctx.packet_child_bank_route[group].take();
         let (first, second) = if child_route.is_some() { (second, first) } else { (first, second) };
-        self.emit_paired_packet_anchor_bank(bank, first, second, &rows, &views, child_route)
+        let round = self.emit.current_round.unwrap();
+        let demanded_views = self.config.spec.packet_demanded_views(self.config.spec.round_depth(round) - 2, group);
+        self.emit_paired_packet_anchor_bank(bank, first, second, &rows, &views, child_route, demanded_views)
     }
 
     fn emit_raw_packet_anchor(
@@ -2236,7 +2238,7 @@ impl SsaTickTockKernelBuilder {
             }
             if bank_anchors {
                 bank_rows.push(packet);
-                if paired_anchors && lane % 2 == 0 {
+                if paired_anchors && lane % 2 == 0 && !self.config.spec.packet_demanded_views(table.depth, g) {
                     // Keep two physical VLOADs explicit until the allocator can
                     // represent both VSTORE source windows of one packet.
                     let shifts: &[i64] = if coupled_child { &[2, 4] } else { &[2] };

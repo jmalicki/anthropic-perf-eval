@@ -731,6 +731,12 @@ impl ProblemSpec {
         Some(bank.child_offset.unwrap_or(bank.offset))
     }
 
+    pub(super) fn packet_demanded_views(&self, depth: usize, group: usize) -> bool {
+        self.packet_records.iter().find(|record| record.depth == depth)
+            .and_then(|record| record.anchor_banks.iter().find(|bank| bank.users.contains(&group)))
+            .is_some_and(|bank| bank.demanded_views)
+    }
+
     pub(super) fn packet_paired_anchor_bank(&self, depth: usize, group: usize) -> Option<usize> {
         let record = self.packet_records.iter().find(|record| record.depth == depth)?;
         record.anchor.filter(|anchor| anchor.per_descendant)?;
@@ -2045,8 +2051,11 @@ impl ProblemSpec {
             };
             if anchor.per_descendant {
                 let table = self.packet_table(record);
+                let shift = if record.anchor_banks.iter().all(|bank| bank.demanded_views) {
+                    0
+                } else if anchor.coupled_child { 4 } else { 2 };
                 if table.region != MemRegion::Indices || record.shared.is_some() || record.bilinear.is_some()
-                    || record.terminal_two_hop || table.read_end().checked_add(if anchor.coupled_child { 4 } else { 2 }).is_none_or(|end| end > self.batch_size)
+                    || record.terminal_two_hop || table.read_end().checked_add(shift).is_none_or(|end| end > self.batch_size)
                 {
                     return Err(format!("paired anchor bank at depth {} needs both packet read windows in Indices", record.depth));
                 }
@@ -2055,7 +2064,7 @@ impl ProblemSpec {
             for bank in &record.anchor_banks {
                 let width = VLEN * 3;
                 let child = bank.child_offset.filter(|&offset| offset != bank.offset);
-                if (bank.child_offset.is_some() && !anchor.coupled_child)
+                if ((bank.child_offset.is_some() || bank.demanded_views) && !anchor.coupled_child)
                     || std::iter::once(bank.offset).chain(child).any(|offset| {
                         offset % VLEN != 0 || offset.checked_add(width).is_none_or(|end| end > self.batch_size)
                     })
@@ -2433,6 +2442,9 @@ pub struct CompilerConfig {
     pub packet_bank_register_select_groups: Vec<usize>,
     /// Maximum distinct leased reload banks. None uses the transform's usual four.
     pub packet_grandchild_reload_banks: Option<usize>,
+    /// Select a checked reload palette and its child routes using CP-SAT.
+    pub packet_grandchild_cpsat_choice: bool,
+    pub packet_grandchild_cpsat_seed_bounded: bool,
     /// Route selected children through a distinct reload bank.
     pub packet_child_dedicated_bank: bool,
     /// Omit sink-only WAW edges with an unobserved interval and guaranteed restore.
@@ -2774,6 +2786,8 @@ impl Default for CompilerConfig {
             packet_bank_payload_select_groups: Vec::new(),
             packet_bank_register_select_groups: Vec::new(),
             packet_grandchild_reload_banks: None,
+            packet_grandchild_cpsat_choice: false,
+            packet_grandchild_cpsat_seed_bounded: false,
             packet_child_dedicated_bank: false,
             relax_dead_sink_waw: false,
             allow_ordered_store_ties: false,
@@ -3067,6 +3081,14 @@ impl KernelConfig {
             if count == 0 || !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank) {
                 return Err("packet_grandchild_reload_banks requires a positive count and packet-grandchild-bank".into());
             }
+        }
+        if self.compiler.packet_grandchild_cpsat_seed_bounded && !self.compiler.packet_grandchild_cpsat_choice {
+            return Err("packet_grandchild_cpsat_seed_bounded requires packet_grandchild_cpsat_choice".into());
+        }
+        if self.compiler.packet_grandchild_cpsat_choice
+            && !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank)
+        {
+            return Err("packet_grandchild_cpsat_choice requires packet-grandchild-bank".into());
         }
         if self.compiler.packet_grandchild_bank_limit.is_some()
             && !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank)

@@ -157,6 +157,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_probing_level", "probing_level"),
     ("cpsat_makespan_rows", "makespan_rows"),
     ("cpsat_boolean_select_fma", "boolean_select_fma"),
+    ("cpsat_factored_shallow_addresses", "factored_shallow_addresses"),
     ("cpsat_cursor_mask_choice", "cursor_mask_choice"),
     ("cpsat_supplied_affine_select", "supplied_affine_select"),
     ("cpsat_carrier_rebias", "carrier_rebias"),
@@ -340,6 +341,8 @@ EMISSION_DEFAULTS = {
     "packet_bank_payload_select_groups": None,
     "packet_bank_register_select_groups": None,
     "packet_grandchild_reload_banks": None,
+    "packet_grandchild_cpsat_choice": False,
+    "packet_grandchild_cpsat_seed_bounded": False,
     "packet_child_shared_bank_sites": None,
     "packet_child_dedicated_bank": False,
     "relax_dead_sink_waw": False,
@@ -614,6 +617,10 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Share a leased discard window across grandchild banks.")
     group.add_argument("--packet-grandchild-reload-banks", type=_positive_int, metavar="COUNT",
                        help="Maximum distinct reload banks for packet-grandchild-bank (four by default)")
+    group.add_argument("--packet-grandchild-cpsat-choice", action=argparse.BooleanOptionalAction, default=None,
+                       help="Choose the reload-bank allocation and child sites jointly with CP-SAT.")
+    group.add_argument("--packet-grandchild-cpsat-seed-bounded", action=argparse.BooleanOptionalAction, default=None,
+                       help="Use the seed's child count and source-order route overlap as policy limits.")
     group.add_argument("--packet-grandchild-bank-sites", type=json.loads, metavar="JSON",
                        help="Explicit grandchild bank sites as an array of [round, group] pairs")
     group.add_argument("--pack-xor-prefix", nargs="+", type=int, metavar="COUNT",
@@ -780,6 +787,24 @@ def emission_options(get) -> dict:
         if child_sites and "packet-grandchild-bank" not in (options["transform"] or []):
             raise ValueError("packet_child_shared_bank_sites requires packet-grandchild-bank")
         options["packet_child_shared_bank_sites"] = sorted(map(tuple, child_sites))
+    choose_banks = get("packet_grandchild_cpsat_choice", None)
+    if choose_banks is None and isinstance(plan, dict):
+        choose_banks = plan.get("packet_grandchild_cpsat_choice", plan.get("build_options", {}).get(
+            "packet_grandchild_cpsat_choice"))
+    if choose_banks is not None and type(choose_banks) is not bool:
+        raise ValueError("packet_grandchild_cpsat_choice must be a boolean")
+    if choose_banks and "packet-grandchild-bank" not in (options["transform"] or []):
+        raise ValueError("packet_grandchild_cpsat_choice requires packet-grandchild-bank")
+    options["packet_grandchild_cpsat_choice"] = bool(choose_banks)
+    seed_bounded_key = "packet_grandchild_cpsat_seed_bounded"
+    seed_bounded = get(seed_bounded_key, None)
+    if seed_bounded is None and isinstance(plan, dict):
+        seed_bounded = plan.get(seed_bounded_key, plan.get("build_options", {}).get(seed_bounded_key))
+    if seed_bounded is not None and type(seed_bounded) is not bool:
+        raise ValueError(f"{seed_bounded_key} must be a boolean")
+    if seed_bounded and not choose_banks:
+        raise ValueError(f"{seed_bounded_key} requires packet_grandchild_cpsat_choice")
+    options[seed_bounded_key] = bool(seed_bounded)
     for name in ("packet_child_dedicated_bank", "relax_dead_sink_waw", "allow_ordered_store_ties"):
         value = get(name, None)
         if value is None and isinstance(plan, dict):
@@ -789,6 +814,8 @@ def emission_options(get) -> dict:
         options[name] = bool(value)
     if options["packet_child_dedicated_bank"] and not child_sites:
         raise ValueError("packet_child_dedicated_bank requires selected child sites")
+    if choose_banks and options["packet_child_dedicated_bank"]:
+        raise ValueError("packet_grandchild_cpsat_choice models shared child routing")
     share_sink = get("packet_grandchild_shared_sink", None)
     if share_sink is None and isinstance(plan, dict):
         share_sink = plan.get("packet_grandchild_shared_sink", plan.get("build_options", {}).get("packet_grandchild_shared_sink"))
@@ -1078,6 +1105,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Bound each native implementation by the FLOW work compulsory in that arm.")
     group.add_argument("--cpsat-flow-pair-bound", action=argparse.BooleanOptionalAction, default=None,
                        help="Discover a makespan lower bound from optional unit FLOW pairs (default: off).")
+    group.add_argument("--cpsat-factored-shallow-addresses", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer one FLOW select plus one VALU FMA for three-select address prefixes at R3 and R14.")
     group.add_argument("--cpsat-boolean-select-fma", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer exact affine FMA alternatives for Boolean selects of scalar broadcasts "
                             "in the full CP-SAT solver. Keep the original VSELECT and account for setup issues.")
@@ -1693,4 +1722,12 @@ def build_kernel_with_args(
         kwargs, receipt = choose_xor_masks(kwargs)
         if verbose:
             print(f"XOR mask choice: {receipt['selected']}", flush=True)
+    if kwargs["packet_grandchild_cpsat_choice"] and not kwargs["packet_grandchild_cpsat_seed_bounded"]:
+        from solver.packet_bank_portfolio import build_packet_bank_portfolio
+
+        return build_packet_bank_portfolio(
+            scheduler_rs.build_tick_tock_kernel_ssa,
+            (scheduler_rs.ScratchBudgetExceeded, scheduler_rs.ScratchAllocationFailed),
+            kwargs,
+        )
     return scheduler_rs.build_tick_tock_kernel_ssa(**kwargs)

@@ -76,8 +76,12 @@ def workload(name, route, separate):
     )
 
 
-def measure(name, route, dt, directory, separate):
+def measure(name, route, dt, directory, separate, views):
     options, packets, path_depth = workload(name, route, separate)
+    if views:
+        for packet in packets:
+            for bank in packet.get("anchor_banks", []):
+                bank["demanded_views"] = True
     if dt:
         options |= {
             "use_greedy": False,
@@ -101,6 +105,7 @@ def measure(name, route, dt, directory, separate):
         "workload": name,
         "routed": route,
         "separate": separate,
+        "demanded_views": views,
         "cycles": len(tape),
         "tape_sha256": sha256(json.dumps(tape, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
         "engines": dict(counts),
@@ -123,6 +128,7 @@ def main():
     parser.add_argument("--routed", type=int, default=2)
     parser.add_argument("--deterministic", type=float, default=0)
     parser.add_argument("--separate", action="store_true")
+    parser.add_argument("--views", action="store_true")
     args = parser.parse_args()
     if args.arm == "open":
         if args.deterministic <= 0:
@@ -133,7 +139,14 @@ def main():
         for routes in (0, args.routed):
             try:
                 members.append(
-                    measure(args.workload, routes, args.deterministic / 2, args.directory / str(routes), args.separate)
+                    measure(
+                        args.workload,
+                        routes,
+                        args.deterministic / 2,
+                        args.directory / str(routes),
+                        args.separate,
+                        args.views,
+                    )
                 )
             except RuntimeError as error:
                 exhausted = re.search(
@@ -164,6 +177,7 @@ def main():
             args.deterministic,
             args.directory,
             args.separate,
+            args.views,
         )
 
 
