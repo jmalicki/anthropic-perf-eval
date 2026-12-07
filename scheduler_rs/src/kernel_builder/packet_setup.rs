@@ -826,6 +826,12 @@ impl PacketTable {
     }
 }
 
+/// An absolute Header access has a different Tree-relative range on each supported ABI.
+fn header_tree_ranges(loc: MemLocation) -> [(i64, i64); 2] {
+    let (lo, hi) = loc.word_range();
+    [7, 8].map(|base| (lo.saturating_sub(base), hi.saturating_sub(base)))
+}
+
 /// Rows retain their three live fields under a uniform displacement. A full
 /// VLOAD at the last row can see five different words beyond the staged bank.
 /// Verify that none of those words can escape through a scalar or whole-vector
@@ -837,9 +843,8 @@ fn check_relocated_packet_readers(program: &SsaProgram, table: PacketTable) -> R
     // straddle Tree+0; the general region classifier only bounds Header
     // against the input slabs, so check the leased Tree interval explicitly.
     for loc in program.ops.iter().filter_map(|op| op.mem_loc).filter(|loc| loc.region == MemRegion::Header) {
-        let (lo, hi) = loc.word_range();
-        if [7_i64, 8].iter().any(|&header| {
-            lo < header + (table.offset + table.stored_words()) as i64 && header + (table.offset as i64) < hi
+        if header_tree_ranges(loc).into_iter().any(|(lo, hi)| {
+            lo < (table.offset + table.stored_words()) as i64 && (table.offset as i64) < hi
         }) {
             return Err("an absolute header access overlaps the relocated tree packet".into());
         }
@@ -886,7 +891,118 @@ fn check_relocated_packet_readers(program: &SsaProgram, table: PacketTable) -> R
     Ok(())
 }
 
+#[derive(serde::Serialize)]
+pub(crate) struct RestoredPlacementWindows {
+    depth: usize,
+    source: usize,
+    staged_words: usize,
+    read_words: usize,
+    first_stage_id: usize,
+    /// Half-open intervals of possible Tree-relative starting addresses.
+    starts: Vec<[usize; 2]>,
+}
+
+fn placement_observer(index: usize, first_save: usize, first_stage: usize, last_restore: usize, writes: bool) -> bool {
+    (first_stage..=last_restore).contains(&index) || (writes && first_save < index && index < first_stage)
+}
+
+fn available_starts(
+    capacity: usize, staged_words: usize, read_words: usize, source: usize,
+    observers: impl Iterator<Item = (i64, i64)>,
+) -> Vec<[usize; 2]> {
+    let Some(last) = capacity.checked_sub(read_words) else { return Vec::new() };
+    let end = last as i64 + 1;
+    // A staged interval [start, start + width) touches a foreign [lo, hi)
+    // exactly when start is in [lo - width + 1, hi).
+    let mut blocked: Vec<_> = observers.map(|(lo, hi)| (lo - staged_words as i64 + 1, hi)).collect();
+    blocked.push((source as i64 - read_words as i64 + 1, (source + read_words) as i64));
+    blocked.sort_unstable();
+    let mut cursor = 0;
+    let mut free = Vec::new();
+    for (lo, hi) in blocked {
+        let (lo, hi) = (lo.clamp(0, end), hi.clamp(0, end));
+        if lo > cursor {
+            free.push([cursor as usize, lo as usize]);
+        }
+        cursor = cursor.max(hi);
+    }
+    if cursor < end {
+        free.push([cursor as usize, end as usize]);
+    }
+    free
+}
+
 impl SsaTickTockKernelBuilder {
+    /// Scan the actual checked source SSA for conservative destination families.
+    /// Each proposed start still goes through ordinary config and emitter checks
+    /// when its arm is built. Separate reports do not certify simultaneous moves.
+    pub(crate) fn restored_packet_placement_windows(&self, program: &SsaProgram) -> Vec<RestoredPlacementWindows> {
+        use std::collections::HashSet;
+
+        let spec = &self.config.spec;
+        let mut windows = Vec::new();
+        for record in &spec.packet_records {
+            let table = spec.packet_table(record);
+            if !table.tree_resident_restore || table.relocated_restore() || record.lookup != RecordLookup::Mirrored
+                || check_relocated_packet_readers(program, table).is_err()
+            {
+                continue;
+            }
+            let blocks: HashSet<_> = (0..table.stored_words()).step_by(VLEN)
+                .map(|delta| MemLocation::block(MemRegion::Tree, (table.offset + delta) as i64, VLEN as u32))
+                .collect();
+            let table_store = |op: &SsaOp| op.opcode == Opcode::Vstore
+                && op.mem_loc.is_some_and(|loc| blocks.contains(&loc));
+            let (Some(first), Some(last)) = (
+                program.ops.iter().position(table_store),
+                program.ops.iter().rposition(table_store),
+            ) else { continue };
+            // Identify the original saved blocks by the actual covering restore's payload.
+            // Their earliest snapshot is a conservative lower endpoint for all blocks.
+            let saves: Option<Vec<_>> = blocks.iter().map(|&block| {
+                let restore = program.ops.iter().rfind(|op| op.opcode == Opcode::Vstore && op.mem_loc == Some(block))?;
+                let [Operand::VReg(address), Operand::VReg(saved)] = restore.srcs.as_slice() else { return None };
+                program.ops[..first].iter().position(|op| op.opcode == Opcode::Vload
+                    && op.dest == Some(*saved) && op.mem_loc == Some(block)
+                    && op.srcs.as_slice() == [Operand::VReg(*address)])
+            }).collect();
+            let Some(first_save) = saves.and_then(|values| values.into_iter().min()) else { continue };
+            let mut observers: Vec<_> = program.ops.iter().filter_map(|op| op.mem_loc)
+                .filter(|loc| loc.region == MemRegion::Header).flat_map(header_tree_ranges).collect();
+            for (index, op) in program.ops.iter().enumerate() {
+                if !op.is_memory_op() {
+                    continue;
+                }
+                let Some(loc) = op.mem_loc.filter(|&loc| {
+                    region_contains_access(op.opcode, loc, spec.n_nodes, spec.batch_size)
+                }) else {
+                    observers.push((0, spec.n_nodes as i64));
+                    break;
+                };
+                if !placement_observer(index, first_save, first, last, op.writes_memory())
+                    || table_store(op) || (op.opcode == Opcode::Vload && loc == table.read_location())
+                {
+                    continue;
+                }
+                match loc.region {
+                    MemRegion::Tree => observers.push(loc.word_range()),
+                    MemRegion::SplitPacket { tree_start: lo, tree_end: hi, .. } => {
+                        observers.push(MemLocation { offset: MemOffset::Range { lo, hi }, ..loc }.word_range());
+                    }
+                    MemRegion::TreeAndIndexTail => observers.push((0, spec.n_nodes as i64)),
+                    _ => {}
+                }
+            }
+            let read_words = table.read_end() - table.offset;
+            let starts = available_starts(spec.n_nodes, table.stored_words(), read_words, table.offset, observers.into_iter());
+            windows.push(RestoredPlacementWindows {
+                depth: table.depth, source: table.offset, staged_words: table.stored_words(), read_words,
+                first_stage_id: program.ops[first].id, starts,
+            });
+        }
+        windows
+    }
+
     /// Audit the actual original observers, including setup loads and full windows.
     pub(super) fn check_tree_packet_observers(&self, program: &SsaProgram) -> Result<(), String> {
         let ops = &program.ops;
@@ -1457,6 +1573,83 @@ impl SsaTickTockKernelBuilder {
 #[cfg(test)]
 mod tree_span_tests {
     use super::*;
+
+    #[test]
+    fn packet_start_windows_respect_staged_lifetimes_and_full_read_extent() {
+        let source = 7;
+        let windows = available_starts(2047, 24, 29, source, [(511, 1023), (1023, 2047)].into_iter());
+        assert_eq!(windows, vec![[36, 488]]);
+        let observers = [(31, 127), (127, 511), (511, 2047)];
+        assert!(available_starts(2047, 24, 29, source, observers.into_iter()).is_empty());
+        assert_eq!(available_starts(127, 24, 29, source, std::iter::empty()), vec![[36, 99]]);
+    }
+
+    #[test]
+    fn placement_windows_respect_both_headers_and_snapshot_writes() {
+        // Absolute word 49 is Tree+42 or Tree+41. A one-word lease at either start conflicts.
+        let absolute = MemLocation::block(MemRegion::Header, 49, 1);
+        let starts = available_starts(80, 1, 1, 0, header_tree_ranges(absolute).into_iter());
+        assert_eq!(starts, vec![[1, 41], [43, 80]]);
+        assert!(placement_observer(5, 3, 7, 12, true));
+        assert!(!placement_observer(5, 3, 7, 12, false));
+        assert!(!placement_observer(2, 3, 7, 12, true));
+        assert!(placement_observer(8, 3, 7, 12, false));
+    }
+
+    #[test]
+    fn discovery_excludes_global_header_and_early_write_on_emitted_memory_ops() {
+        use crate::kernel_builder::{KernelConfig, SsaEmitContext};
+
+        let mut config = KernelConfig::new(9, 1023, 256, 5);
+        config.spec.index_form = crate::kernel_builder::config::IndexForm::Mirrored;
+        config.spec.cached_select = crate::kernel_builder::config::CachedSelect::Bits;
+        config.spec.tree_reduce_max_depth = 2;
+        let record: PacketRecord = serde_json::from_value(serde_json::json!({
+            "depth": 3, "offset": 0, "fields": [2, 0, 1], "tree_resident": 7, "tree_resident_restore": true,
+        })).unwrap();
+        let table = config.spec.packet_table(&record);
+        config.spec.packet_records.push(record);
+        let builder = SsaTickTockKernelBuilder::new(config);
+        let mut emit = SsaEmitContext::new();
+        let zero = emit.reserve_zero_vreg();
+        let saved: Vec<_> = (0..table.stored_words()).step_by(VLEN).map(|delta| {
+            let offset = (table.offset + delta) as i64;
+            let address = emit.emit_add_imm(zero, offset);
+            let loc = MemLocation::block(MemRegion::Tree, offset, VLEN as u32);
+            emit.set_next_mem_loc(loc);
+            let value = emit.emit_vload(address);
+            (loc, address, value)
+        }).collect();
+        let early = MemLocation::word(MemRegion::Tree, 200);
+        emit.set_next_mem_loc(early);
+        emit.emit_store(zero, zero);
+        for &(loc, addr, value) in &saved {
+            emit.set_next_mem_loc(loc);
+            emit.emit_vstore(addr, value);
+        }
+        emit.set_next_mem_loc(table.read_location());
+        let packet = emit.emit_vload(zero);
+        emit.decompose_vector(packet);
+        for &(loc, addr, value) in &saved {
+            emit.set_next_mem_loc(loc);
+            emit.emit_vstore(addr, value);
+        }
+        emit.set_next_mem_loc(MemLocation::word(MemRegion::Header, 108));
+        emit.emit_load(zero);
+        let program = SsaProgram {
+            ops: emit.ops, vreg_def: emit.vreg_def, vreg_count: emit.next_vreg_id,
+            const_alternatives: emit.const_alternatives, zero_vreg: Some(zero), vector_group_lanes: emit.vector_group_lanes,
+        };
+        let windows = builder.restored_packet_placement_windows(&program);
+        assert_eq!(windows.len(), 1);
+        let admits = |start| windows[0].starts.iter().any(|&[lo, hi]| lo <= start && start < hi);
+        // Header word 108 is Tree+100 or Tree+101. At either extreme only one ABI collides.
+        assert!(admits(76) && admits(102));
+        assert!(!admits(77) && !admits(101));
+        // A foreign write between the source saves and first stage blocks a 24-word lease.
+        assert!(admits(176) && admits(201));
+        assert!(!admits(177) && !admits(200));
+    }
 
     #[test]
     fn relocated_packet_checks_scalar_and_full_vector_tail_reads() {

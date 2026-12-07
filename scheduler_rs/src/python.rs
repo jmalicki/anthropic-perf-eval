@@ -10,9 +10,9 @@ use std::str::FromStr;
 use crate::schedule_output::{write_ssa_schedule_json, LivenessDetail};
 use crate::types::{Engine, Op, SlotVal, VLEN};
 
-// =============================================================================
+// ======================================================================        }
 // Emission: Rust -> Python
-// =============================================================================
+// ======================================================================        }
 
 /// Emit scheduled ops back to Python instruction list
 pub fn emit_scheduled<'py>(
@@ -108,9 +108,9 @@ fn empty_cycles(
         .collect()
 }
 
-// =============================================================================
+// ======================================================================        }
 // Kernel Building Functions
-// =============================================================================
+// ======================================================================        }
 
 /// Check if CP-SAT scheduler is available (compiled with --features cpsat)
 #[pyfunction]
@@ -118,9 +118,9 @@ pub fn cpsat_available() -> bool {
     crate::cpsat_scheduler::cpsat_available()
 }
 
-// =============================================================================
+// ======================================================================        }
 // Optional constraint group (Python wrapper for Rust enum)
-// =============================================================================
+// ======================================================================        }
 
 use crate::cpsat_scheduler::OptionalConstraintGroup;
 
@@ -178,9 +178,9 @@ pub fn optional_constraint_group_names() -> Vec<String> {
     .collect()
 }
 
-// =============================================================================
+// ======================================================================        }
 // SSA Kernel Building Functions
-// =============================================================================
+// ======================================================================        }
 
 use crate::kernel_builder::{KernelConfig, SsaTickTockKernelBuilder};
 use crate::kernel_builder::tick_tock_ssa::KernelBuilderError;
@@ -987,6 +987,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
         let compiler = builder.config.compiler.clone();
         let program = builder.build_checked()
             .map_err(|err| pyo3::exceptions::PyValueError::new_err(err.to_string()))?;
+        let restored_placements = builder.restored_packet_placement_windows(&program);
         let mut ctx = PipelineContext::new(program, PipelineConfig {
             compiler: crate::kernel_builder::config::CompilerConfig {
                 transform_batch_size: Some(batch_size),
@@ -1015,6 +1016,9 @@ pub fn build_tick_tock_kernel_ssa<'py>(
         }
         if let Some(choice) = &ctx.packet_bank_selection {
             graph["packet_bank_selection"] = serde_json::json!(choice);
+        }
+        if !restored_placements.is_empty() {
+            graph["restored_packet_placement_windows"] = serde_json::json!(restored_placements);
         }
         let spec = &builder.config.spec;
         let mut consumers = Vec::new();
@@ -1467,9 +1471,9 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     Ok((instrs, stats))
 }
 
-// =============================================================================
+// ======================================================================        }
 // Bulk-move simulator (load from JSON, run Rust simulator, return result)
-// =============================================================================
+// ======================================================================        }
 
 #[derive(serde::Deserialize)]
 struct BulkMoveJsonInput {

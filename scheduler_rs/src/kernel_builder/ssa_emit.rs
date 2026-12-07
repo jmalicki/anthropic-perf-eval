@@ -3150,7 +3150,9 @@ impl SsaTickTockKernelBuilder {
                 // Mirrored traversal has a proved level-local index range. An ordinary
                 // index may start away from the root, so keep its whole-tree annotation.
                 let n_nodes = self.config.spec.n_nodes as i64;
-                let (first, end) = if mirrored && self.config.spec.packet_records.iter().any(|r| r.tree_lease.is_some()) {
+                let (first, end) = if mirrored && self.config.spec.packet_records.iter().any(|record| {
+                    record.tree_lease.is_some() || record.tree_resident_restore
+                }) {
                     let last = level_last_index(tree_depth);
                     (last / 2, last + 1)
                 } else {
