@@ -5891,7 +5891,7 @@ pub fn schedule_ssa_cpsat(
                     cycle_assignments.iter().zip(&alt_present).map(|(&c, &p)| if p { c } else { -1 }).collect();
                 (&resolved_ops, &resolved_cycles)
             } else if !vector_const_resolution.is_empty() {
-                resolved_ops = super::vector_const_choice::resolve_in_place(ops, &vector_const_resolution, None)?;
+                resolved_ops = super::vector_const_choice::resolve_in_place(ops, &vector_const_resolution, None, hints.vector_group_lanes)?;
                 (&resolved_ops, &cycle_assignments)
             } else {
                 (ops, &cycle_assignments)

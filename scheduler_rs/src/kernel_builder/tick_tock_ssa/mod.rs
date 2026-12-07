@@ -2162,6 +2162,7 @@ impl SsaTickTockKernelBuilder {
             &mut ctx.vreg_def,
             &cpsat_result.vector_const_resolution,
             ctx.zero_vreg,
+            Some(&ctx.vector_group_lanes),
             &mut cse_groups,
             &mut cpsat_result.schedule_constraints,
         ) {

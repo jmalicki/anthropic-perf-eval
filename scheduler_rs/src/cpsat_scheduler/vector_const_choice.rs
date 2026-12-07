@@ -389,18 +389,18 @@ impl Resolution {
 /// The ops of the resolved program, or an error when the resolution names an op that does
 /// not offer what it took or an absent root that is still read.
 pub fn resolve(ops: Vec<SsaOp>, resolution: &Resolution, zero: Option<VReg>) -> Result<Vec<SsaOp>, String> {
-    resolve_program(&ops, resolution, zero)
+    resolve_program(&ops, resolution, zero, None)
 }
 
-fn resolve_program(ops: &[SsaOp], resolution: &Resolution, zero: Option<VReg>) -> Result<Vec<SsaOp>, String> {
-    let taken_ones = Plan::find(ops, None, true, false)?
+fn resolve_program(ops: &[SsaOp], resolution: &Resolution, zero: Option<VReg>, lanes: Option<&HashMap<VReg, Vec<VReg>>>) -> Result<Vec<SsaOp>, String> {
+    let taken_ones = Plan::find(ops, lanes, true, false)?
         .sites
         .iter()
         .any(|s| s.alt == AltOperands::Ones && resolution.alternative_taken.contains(&ops[s.idx].id));
     if taken_ones && zero.is_none() {
         return Err("a Ones alternative was taken but the program has no zero VReg".into());
     }
-    let mut out = resolve_in_place(ops, resolution, zero)?;
+    let mut out = resolve_in_place(ops, resolution, zero, lanes)?;
     out.retain(|op| !resolution.absent_roots.contains(&op.id));
     Ok(out)
 }
@@ -413,6 +413,7 @@ pub fn apply_resolution(
     vreg_def: &mut HashMap<VReg, usize>,
     resolution: &Resolution,
     zero: Option<VReg>,
+    lanes: Option<&HashMap<VReg, Vec<VReg>>>,
     cse_groups: &mut [super::cse_groups::CseGroup],
     constraints: &mut Vec<crate::schedule_constraints::ScheduleConstraint>,
 ) -> Result<(), String> {
@@ -421,7 +422,7 @@ pub fn apply_resolution(
     if resolution.is_empty() {
         return Ok(());
     }
-    let resolved = resolve_program(ops, resolution, zero)?;
+    let resolved = resolve_program(ops, resolution, zero, lanes)?;
     if !resolution.absent_roots.is_empty() {
         let mut next = 0;
         let indices: Vec<_> = ops
@@ -476,8 +477,9 @@ pub(crate) fn resolve_in_place(
     ops: &[SsaOp],
     resolution: &Resolution,
     zero: Option<VReg>,
+    lanes: Option<&HashMap<VReg, Vec<VReg>>>,
 ) -> Result<Vec<SsaOp>, String> {
-    let plan = Plan::find(ops, None, true, true)?;
+    let plan = Plan::find(ops, lanes, true, true)?;
     let by_id: HashMap<usize, usize> = ops.iter().enumerate().map(|(i, op)| (op.id, i)).collect();
     for id in &resolution.alternative_taken {
         if !plan.sites.iter().any(|s| ops[s.idx].id == *id) {
@@ -587,6 +589,22 @@ mod tests {
         assert!(Plan::find(&ops, None, true, true).unwrap().sites.is_empty());
         let choice = Resolution { alternative_taken: [2].into(), absent_roots: Default::default() };
         assert!(resolve(ops, &choice, Some(zero)).is_err());
+    }
+
+    #[test]
+    fn resolution_uses_the_same_unaliased_supplier_as_the_model() {
+        let (mut ops, zero) = program();
+        let original = ops[1].dest.unwrap();
+        let replacement = VReg::vector(22);
+        let mut duplicate = vb(22, replacement, ops[0].dest.unwrap());
+        duplicate.dep_ids = [ops[0].id].into();
+        ops.insert(2, duplicate);
+        let lanes = [(original, (30..38).map(VReg::scalar).collect())].into();
+        let choice = Resolution { alternative_taken: [4].into(), absent_roots: [3].into() };
+        let out = resolve_program(&ops, &choice, Some(zero), Some(&lanes)).unwrap();
+        let derive = out.iter().find(|op| op.id == 4).unwrap();
+        assert_eq!(derive.srcs, vec![Operand::VReg(replacement); 2]);
+        assert!(derive.dep_ids.contains(&22));
     }
 
     #[test]
@@ -736,7 +754,7 @@ mod cpsat_tests {
             op.cycle = c;
         }
         let mut constraints = b.schedule_constraints;
-        apply_resolution(&mut solved, &mut HashMap::new(), &b.vector_const_resolution, zero, &mut [], &mut constraints)
+        apply_resolution(&mut solved, &mut HashMap::new(), &b.vector_const_resolution, zero, None, &mut [], &mut constraints)
             .unwrap();
         assert!(solved.iter().all(|op| op.opcode != Opcode::ConstChoice));
         assert!(solved.iter().any(|op| op.opcode == Opcode::Eq));
