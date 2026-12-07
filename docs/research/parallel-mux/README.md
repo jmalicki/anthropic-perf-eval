@@ -45,3 +45,22 @@ cargo test --manifest-path scheduler_rs/Cargo.toml --lib --features cpsat parall
 ```
 
 To export the combined native CP model, set CPSAT_EXPORT_ONLY=1 and CPSAT_EXPORT_MODEL to a new absolute protobuf path and run the same driver with `--shallow --mux fma --export`. The native export-only diagnostic ends the build immediately after writing the model. The recorded model SHA-256 is `b6accf8bea64ccb0b3b380baa2bd37e135806796a6a9c5ccbe44ad2a935dcae2`.
+
+### Matched source model and fixed-assignment replay
+
+Add `--matched` to `--export` for the comparison that uses the makespan objective, floor rows, expanded precedence, no greedy ALAP clamp and policy-only greedy bounds. Both export modes use one worker, seed zero, a deterministic limit of one and zero relative gap.
+
+```sh
+mkdir -p "$OUT/matched"
+CPSAT_EXPORT_ONLY=1 CPSAT_EXPORT_MODEL="$OUT/matched/model.pb" \
+  python "$study" "$OUT/matched" --shallow --mux fma --export --matched
+```
+
+Here `OUT` is an absolute path. The expected export-only diagnostic follows model creation. The matched file has SHA-256 `d98c71a995d71b7b3a5e2e698b322b2644a1a0494eaf54ff8973074f41ae084c`. For fixed replay, place the completed assignment in `$OUT/matched/solution.json` next to that exact model and run:
+
+```sh
+CPSAT_REPLAY_DIR="$OUT/matched" \
+  python "$study" "$OUT/replayed" --shallow --mux fma --export --matched
+```
+
+The native compiler checks the source bytes and every assignment value, runs the scratch allocator and lowers the schedule. The driver's replay checks the emitted tape against SSA and both reference machines.

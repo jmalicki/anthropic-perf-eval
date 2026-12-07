@@ -12,7 +12,7 @@ from solver.count_bounds.replay import replay
 from solver.emission_plan import expand_plan
 
 
-def run(directory, shallow, mux, export):
+def run(directory, shallow, mux, export, matched=False):
     plan = json.loads(Path("docs/studies/stage1-graded-888-plan.json").read_bytes())
     height, groups, rounds = (plan[k] for k in ("forest_height", "groups", "rounds"))
     batch = groups * 8
@@ -32,6 +32,14 @@ def run(directory, shallow, mux, export):
     if export:
         options.update(
             use_greedy=False, cpsat_workers=1, cpsat_random_seed=0, cpsat_deterministic_time=1.0, force_zero_gap=True
+        )
+    if matched:
+        options.update(
+            cpsat_objective="makespan",
+            cpsat_makespan_rows="floor",
+            cpsat_compact_precedence=False,
+            cpsat_greedy_alap_slack="none",
+            cpsat_greedy_bounds="policy-only",
         )
     directory.mkdir(parents=True, exist_ok=True)
     ssa = directory / "ssa.json"
@@ -61,6 +69,11 @@ if __name__ == "__main__":
     parser.add_argument(
         "--export", action="store_true", help="Use CP scheduling for native CPSAT_EXPORT_ONLY/CPSAT_EXPORT_MODEL."
     )
+    parser.add_argument(
+        "--matched", action="store_true", help="Use the matched makespan export and native replay settings."
+    )
     args = parser.parse_args()
-    result = run(args.output, args.shallow, args.mux, args.export)
+    if args.matched and not args.export:
+        parser.error("--matched requires --export")
+    result = run(args.output, args.shallow, args.mux, args.export, args.matched)
     (args.output / "receipt.json").write_text(json.dumps(result, indent=2) + "\n")
