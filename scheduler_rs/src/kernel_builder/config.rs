@@ -1866,8 +1866,8 @@ impl ProblemSpec {
                     {
                         return Err(format!("packet anchor at depth {} must target the record two levels below", record.depth));
                     }
-                    if anchor.direct_words && (!anchor.raw_tree || anchor.width() != 1 || record.anchor_bank_count.is_some()) {
-                        return Err("direct anchor words require one unbanked raw tree pointer".into());
+                    if anchor.direct_words && (anchor.width() != 1 || record.anchor_bank_count.is_some() || !record.anchor_banks.is_empty()) {
+                        return Err("direct anchor words require one unbanked pointer".into());
                     }
                     if anchor.raw_tree && (anchor.target_depth > self.forest_height
                         || self.packet_records.iter().any(|r| r.depth == anchor.target_depth)

@@ -5,11 +5,11 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "compact-child-record"))
-from build import compact_inputs, emit
+from build import compact_options, emit
 
 
 def compile_arm(out, arm, complete_groups, fold_mux, assemble_r6):
-    plan, options = compact_inputs(True)
+    plan, options = compact_options(True)
     if arm == "split":
         parent, starts, window, fields = [8, 6, 7], [3, 0, 9, 12], 6, [2, 0, 1]
         affine = dict(signed_steps=[-3, 3])
@@ -42,7 +42,7 @@ def compile_arm(out, arm, complete_groups, fold_mux, assemble_r6):
         options["packet_strided_selects"] = [site for site in options["packet_strided_selects"] if site[0] != 6]
         options["transform"].remove("route-lanes-scratch-one")
         options.pop("route_lane_sites")
-    emit(out, plan, options, not assemble_r6)
+    emit(out, not assemble_r6, plan, options)
 
 
 if __name__ == "__main__":

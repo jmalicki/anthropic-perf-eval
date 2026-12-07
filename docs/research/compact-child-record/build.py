@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "r5-rank-carry"))
 from measure import options_for
 
 
-def compact_inputs(direct, r9_full_bias=0, preserve_bias_selects=False):
+def compact_options(direct):
     plans = Path("docs/studies")
     plan = json.loads((plans / "stage1-graded-888-plan.json").read_bytes())
     compact = json.loads((plans / "stage1-graded-883-plan.json").read_bytes())["build_options"]
@@ -47,19 +47,10 @@ def compact_inputs(direct, r9_full_bias=0, preserve_bias_selects=False):
         ]
         options["transform"].append("route-lanes-scratch-one")
         options["route_lane_sites"] = [0]
-    if preserve_bias_selects:
-        options["transform"].remove("parallel-mux-fma")
-    if r9_full_bias:
-        if not direct or not 0 < r9_full_bias <= 32:
-            raise ValueError("R9 full bias requires direct mode and a group count from 1 to 32")
-        options["packet_address_full_bias_sites"] = [
-            *options["packet_address_full_bias_sites"],
-            *((9, group) for group in range(r9_full_bias)),
-        ]
     return plan, options
 
 
-def emit(out, plan, options, direct):
+def emit(out, direct, plan, options):
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     ssa, kernel = out / "ssa.json", out / "kernel.json"
@@ -96,11 +87,20 @@ def emit(out, plan, options, direct):
 
 
 def build(out, direct, r9_full_bias=0, preserve_bias_selects=False, *, post_transform=(), verbose=False):
-    plan, options = compact_inputs(direct, r9_full_bias, preserve_bias_selects)
+    plan, options = compact_options(direct)
+    if preserve_bias_selects:
+        options["transform"].remove("parallel-mux-fma")
+    if r9_full_bias:
+        if not direct or not 0 < r9_full_bias <= 32:
+            raise ValueError("R9 full bias requires direct mode and a group count from 1 to 32")
+        options["packet_address_full_bias_sites"] = [
+            *options["packet_address_full_bias_sites"],
+            *((9, group) for group in range(r9_full_bias)),
+        ]
     options["transform"].extend(post_transform)
     if verbose:
         options["verbose"] = True
-    emit(out, plan, options, direct)
+    return emit(out, direct, plan, options)
 
 
 if __name__ == "__main__":
