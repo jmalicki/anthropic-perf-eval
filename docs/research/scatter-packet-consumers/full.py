@@ -73,6 +73,7 @@ def build(
     d9_groups=(),
     r5_groups=(),
 ):
+    r5_groups = tuple(r5_groups)
     tape, ssa, staged, prefix, report = (
         slim.build(archive) if slim else producer.build(archive, aligned=True) if aligned else producer.build(archive)
     )
