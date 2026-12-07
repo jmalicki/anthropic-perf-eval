@@ -43,7 +43,7 @@ The production flag forces eligible reuse. The open test uses plain scalar LOADs
 
 ## Reproduction
 
-Use the native extension built at this source revision and the existing compact-record driver.
+Build the native extension and run the compact-record driver from the same revision. The original 885-cycle comparison uses commit `7b03011c`. After integration with main, the same commands at `bc4cc0ed` produced the comparison below.
 
 ```sh
 d=docs/research/compact-child-record
@@ -51,6 +51,13 @@ PYTHONPATH="$NATIVE:." python "$d/build.py" "$OUT/original" --direct --verbose -
 PYTHONPATH="$NATIVE:." python "$d/build.py" "$OUT/resident" --direct --verbose \
   --post-transform late-pure-cse --post-transform resident-vector-literal
 ```
+
+| Integrated compiler arm | Cycles | Arithmetic lanes | LOAD | FLOW | STORE | Allocated live scratch |
+|---|---:|---:|---:|---:|---:|---:|
+| Existing late CSE | 894 | 53,204 | 1,655 | 726 | 95 | 1,179 |
+| With resident vector literals | 892 | 53,204 | 1,651 | 726 | 95 | 1,203 |
+
+Both headers and both seeds passed frame and physical replay checks. The integrated compiler also removes four LOAD issues. These cycle counts describe the schedules emitted by the greedy allocator. [Integrated source and physical receipts](full-native-main.json)
 
 Run the reduced native controls with the repository's CP-SAT build environment.
 
