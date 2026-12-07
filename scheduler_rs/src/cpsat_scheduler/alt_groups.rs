@@ -493,8 +493,8 @@ impl Expansion {
         self.optional.iter().any(Option::is_some)
     }
 
-    /// The expanded ops with every RAW edge that touches an optional op removed: bounds computed
-    /// on them hold for every choice.
+    /// The expanded ops with every data or memory edge touching an optional op removed.
+    /// These bounds hold before choosing an implementation; the model guards the full edges.
     pub fn relaxed_ops(&self) -> Vec<SsaOp> {
         let opt_ids: BTreeSet<usize> =
             self.ops.iter().zip(&self.optional).filter(|(_, o)| o.is_some()).map(|(op, _)| op.id).collect();
@@ -937,6 +937,38 @@ mod tests {
         assert_eq!(exp.min_optional_demand(Engine::Flow), 0);
         assert_eq!(exp.min_optional_demand(Engine::Valu), 0);
         assert_eq!(exp.optional_count(Engine::Valu), 2);
+    }
+
+    #[test]
+    fn conditional_memory_edges_use_the_chosen_effects() {
+        use crate::types::{MemEdgeKind, MemLocation, MemRegion};
+        let (mut ops, mut group) = program();
+        let block = MemLocation::block(MemRegion::Tree, 0, crate::types::VLEN as u32);
+        let address = VReg::scalar(50);
+        let mut stage = op(103, Engine::Store, Opcode::Vstore, None, &[address, VReg::vector(1)], &[1]);
+        stage.mem_loc = Some(block);
+        stage.mem_deps = vec![(2, MemEdgeKind::War)];
+        group.implementations[1].ops.push(stage);
+        ops[1].mem_loc = Some(block);
+        ops[1].srcs = vec![Operand::VReg(address)];
+        ops[4].mem_loc = Some(block);
+        ops[4].srcs = vec![Operand::VReg(address), Operand::VReg(VReg::vector(4))];
+        ops[4].mem_deps = vec![(2, MemEdgeKind::War), (103, MemEdgeKind::Waw)];
+
+        let exp = Expansion::build(&ops, &[group], &is_store, None).unwrap();
+        let bounds = exp.relaxed_ops();
+        assert_eq!(bounds[4].mem_deps, [(2, MemEdgeKind::War)]);
+        assert!(bounds[7].mem_deps.is_empty());
+        assert_eq!(exp.ops[7].mem_deps, [(2, MemEdgeKind::War)]);
+
+        for selected in [0, 1] {
+            let res = AltResolution { chosen: vec![selected], absent_producers: Default::default() };
+            let resolved = resolve(&exp, &[0; 8], &res).unwrap();
+            let observer = resolved.iter().find(|op| op.id == 5).unwrap();
+            assert!(observer.mem_deps.contains(&(2, MemEdgeKind::War)));
+            assert_eq!(observer.mem_deps.contains(&(103, MemEdgeKind::Waw)), selected == 1);
+            assert_eq!(resolved.iter().any(|op| op.id == 103), selected == 1);
+        }
     }
 
     #[test]
