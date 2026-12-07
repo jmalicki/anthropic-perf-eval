@@ -344,7 +344,6 @@ pub enum IssueHintTarget {
 #[serde(default, deny_unknown_fields)]
 pub struct CpsatTuning {
     /// Let proven scalar literals materialize directly into their vector lanes.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub vector_literal_splats: bool,
     /// `num_workers` (default 8). Ignored (forced to 1) when the solve stops at the first solution.
     pub workers: i32,
