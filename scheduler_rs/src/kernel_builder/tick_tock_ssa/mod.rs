@@ -883,6 +883,14 @@ impl SsaTickTockKernelBuilder {
     }
 
     pub(crate) fn build_checked(&mut self) -> Result<SsaProgram, KernelBuilderError> {
+        #[cfg(feature = "cpsat")]
+        if !self.config.compiler.packet_child_exchanged_bank_sites.is_empty()
+            && self.cpsat_tuning.packet_payload_choice.is_some()
+        {
+            return Err(KernelBuilderError::Other(
+                "exchanged child banks cannot compose with cpsat packet payload choices".into(),
+            ));
+        }
         let program = self.build();
         self.check_tree_packet_observers(&program.ops).map_err(KernelBuilderError::Other)?;
         Ok(program)
