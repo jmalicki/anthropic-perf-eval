@@ -2301,6 +2301,10 @@ pub struct CompilerConfig {
     pub packet_grandchild_bank_limit: Option<usize>,
     /// Reuse the same leased discard window across disjoint packet reload banks.
     pub packet_grandchild_shared_sink: bool,
+    /// Discovered site ordinals that select scalar payloads before writing.
+    pub packet_bank_payload_select_groups: Vec<usize>,
+    /// Discovered site ordinals whose selected lanes define two register vectors directly.
+    pub packet_bank_register_select_groups: Vec<usize>,
     /// Maximum distinct leased reload banks. None uses the transform's usual four.
     pub packet_grandchild_reload_banks: Option<usize>,
     /// Route selected children through a distinct reload bank.
@@ -2618,6 +2622,8 @@ impl Default for CompilerConfig {
             route_lane_site: None,
             packet_grandchild_bank_limit: None,
             packet_grandchild_shared_sink: false,
+            packet_bank_payload_select_groups: Vec::new(),
+            packet_bank_register_select_groups: Vec::new(),
             packet_grandchild_reload_banks: None,
             packet_child_dedicated_bank: false,
             relax_dead_sink_waw: false,
@@ -2899,6 +2905,9 @@ impl KernelConfig {
                 }) {
                 return Err("packet_child_shared_bank_sites requires packet-grandchild-bank and distinct in-range round/group pairs".into());
             }
+        }
+        if (!self.compiler.packet_bank_payload_select_groups.is_empty() || !self.compiler.packet_bank_register_select_groups.is_empty()) && !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank) {
+            return Err("packet bank payload and register select groups require packet-grandchild-bank".into());
         }
         if self.compiler.packet_grandchild_shared_sink && !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank) {
             return Err("packet_grandchild_shared_sink requires packet-grandchild-bank".into());
