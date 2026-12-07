@@ -222,15 +222,13 @@ impl Expansion {
                 || !group.implementations[1].ops.is_empty()
                 || group.inline_ops.len() != 1
             {
-                return Err(format!("group {g}: address bindings require one inline pack and an empty alternate"));
+                return Err(format!(
+                    "group {g}: address bindings require one inline address producer and an empty alternate"
+                ));
             }
             let pack = id_to_idx[&group.inline_ops[0]];
-            if (out[pack].engine, out[pack].opcode) != (Engine::Valu, Opcode::MultiplyAdd)
-                || out[pack].live_out
-                || out[pack].trace_id.is_some()
-                || out[pack].keep_live.is_some()
-            {
-                return Err(format!("group {g}: address binding inline op must be an address pack"));
+            if !crate::kernel_builder::transform::loaded_address_field::replaceable_address_producer(&out[pack]) {
+                return Err(format!("group {g}: address binding inline op must be a pure address producer"));
             }
             for binding in &group.address_bindings {
                 let reader = id_to_idx
@@ -293,6 +291,12 @@ impl Expansion {
                 .chain(op.keep_live.iter().flatten().map(|&v| (v, Some("keep_live"))));
             for (v, kind) in references {
                 let owners = aliases.resolve(&v);
+                // The binding validator above checked this exact reader, its sole
+                // address operand, the inline producer and its RAW edge. The
+                // alternate reads an existing field instead of a template output.
+                if kind.is_none() && address_bindings.contains_key(&i) {
+                    continue;
+                }
                 if kind.is_none() && owners == [v] {
                     let direct_readers = value_readers.entry(v).or_default();
                     if direct_readers.last() != Some(&i) {
@@ -302,15 +306,6 @@ impl Expansion {
                 }
                 for owner in owners {
                     let Some(&d) = def.get(owner) else { continue };
-                    // The inline pack's ordinary RAW edge already covers this
-                    // operand when the pack is present. No template defines it.
-                    if kind.is_none()
-                        && address_bindings.get(&i).is_some_and(
-                            |binding| matches!(optional[d], Some(Optional::Impl { g, k: 0 }) if g == binding.group),
-                        )
-                    {
-                        continue;
-                    }
                     // A private scalar lane of an ordinary vector definition stays
                     // within its implementation. Its base and scratch lifetime are
                     // still those of the vector owner, never a group output rename.
