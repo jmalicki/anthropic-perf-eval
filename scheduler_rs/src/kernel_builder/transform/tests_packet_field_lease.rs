@@ -244,7 +244,13 @@ fn inputs(staged: bool) -> (SsaProgram, AltGroup, Option<(usize, Vec<[usize; 2]>
         boundaries.push([placed, retirement]);
         implementations.push(AltImpl { name: name.into(), ops, outputs: vec![out] });
     }
-    let group = AltGroup { inline_ops, outputs: vec![address], address_bindings: vec![], implementations };
+    let group = AltGroup {
+        inline_ops,
+        outputs: vec![address],
+        address_bindings: vec![],
+        conditional_scratch_input: None,
+        implementations,
+    };
     let program = SsaProgram {
         ops: e.ops,
         vreg_def: e.vreg_def,

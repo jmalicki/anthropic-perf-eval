@@ -29,9 +29,7 @@ PORTS = {7: (3, 0), 8: (4, 1)}
 
 def prove_coordinates():
     """Prove the port translations in wrapping machine-word arithmetic."""
-    parent, state, mask, lane, left, right = z3.BitVecs(
-        "parent state mask lane left right", 32
-    )
+    parent, state, mask, lane, left, right = z3.BitVecs("parent state mask lane left right", 32)
 
     def prove(statement):
         solver = z3.Solver()
@@ -45,15 +43,15 @@ def prove_coordinates():
         prove(2 * carry + bit + leaf_lane == header + 2 * parent + 1 + bit)
         assert 0 <= parent_lane < 8 and 0 <= leaf_lane < 8
         heap_parent = z3.And(z3.UGE(parent, 511), z3.ULE(parent, 1022))
-        prove(z3.Implies(heap_parent, z3.And(
-            z3.UGE(carry, header), z3.ULT(carry + 7, header + 2047)
-        )))
+        prove(z3.Implies(heap_parent, z3.And(z3.UGE(carry, header), z3.ULT(carry + 7, header + 2047))))
         address = 2 * carry + bit
         terminal_width = 1 if leaf_lane == 0 else 8
         last_readable = header + 2046 + (6 if terminal_width == 8 else 0)
-        prove(z3.Implies(heap_parent, z3.And(
-            z3.UGE(address, header), z3.ULE(address + terminal_width - 1, last_readable)
-        )))
+        prove(
+            z3.Implies(
+                heap_parent, z3.And(z3.UGE(address, header), z3.ULE(address + terminal_width - 1, last_readable))
+            )
+        )
     prove(z3.Not(z3.And(lane == 1 - 7 + 2 * left, lane == 1 - 8 + 2 * right)))
 
 
@@ -99,9 +97,7 @@ def rewrite(program, header):
     def bind_scalar(consumer, old, replacement):
         record = site(key(consumer))
         fields = [
-            field
-            for field, (_, versions) in zip(record.fields[1:], record.operands[1:])
-            if versions == (version(old),)
+            field for field, (_, versions) in zip(record.fields[1:], record.operands[1:]) if versions == (version(old),)
         ]
         assert len(fields) == 1
         bind_operand(key(consumer), fields[0], [version(replacement)])
@@ -136,23 +132,18 @@ def rewrite(program, header):
         address_uses = [node for node, edge in users[carry] if edge == attribution.ADDR]
         assert {node for node, edge in users[carry] if edge != attribution.ADDR} <= set(roots)
         demanded = [
-            node for node in address_uses
-            if any(roles.get(user, ())[:2] == ("node xor", 9) for user, _ in users[node])
+            node for node in address_uses if any(roles.get(user, ())[:2] == ("node xor", 9) for user, _ in users[node])
         ]
-        old, = demanded
+        (old,) = demanded
         assert graph.info[old][3] == 7
         assert all(not users[user] for node in address_uses if node != old for user, _ in users[node])
-        new, = [node for node in address_uses if graph.info[node][3] == parent_lane]
-        (consumer, _), = users[old]
+        (new,) = [node for node in address_uses if graph.info[node][3] == parent_lane]
+        ((consumer, _),) = users[old]
         bind_scalar(consumer, old, new)
 
     # Check whole-slot reaching uses of all retuned definitions. The affine
     # intercepts may change only through the identified carry chain.
-    written_by = {
-        value: producer
-        for producer in carry_consumers
-        for value in site(producer).operands[0][1]
-    }
+    written_by = {value: producer for producer in carry_consumers for value in site(producer).operands[0][1]}
     for tick, bundle in enumerate(sites):
         for (engine, index), record in bundle.items():
             first_input = 0 if engine == "store" else 1
@@ -174,10 +165,10 @@ def rewrite(program, header):
         assert slot(key(selector))[0] == "vselect"
         assert {user for user, _ in users[selector]} == {leaf_address}
         assert all(not users[user] for user, _ in users[parity] if user != selector)
-        live_leaf, = [node for node, _ in users[leaf_address] if users[node]]
+        (live_leaf,) = [node for node, _ in users[leaf_address] if users[node]]
         assert graph.info[live_leaf][3] == 7
-        (mix, _), = users[live_leaf]
-        restored, = [parent for parent, _ in graph.preds[mix] if parent != live_leaf]
+        ((mix, _),) = users[live_leaf]
+        (restored,) = [parent for parent, _ in graph.preds[mix] if parent != live_leaf]
         assert graph.preds[parity][0][0] in {parent for parent, _ in graph.preds[restored]}
         assert slot(key(restored))[0] == "^"
         restore_groups[key(parity)][graph.info[parity][3]] = version(restored)
@@ -192,9 +183,7 @@ def rewrite(program, header):
             instruction[1] = intervals[payload][0]
             site(key(live_leaf)).operands[0] = instruction[1], (payload,)
         else:
-            new, = [
-                node for node, _ in users[leaf_address] if graph.info[node][3] == leaf_lane
-            ]
+            (new,) = [node for node, _ in users[leaf_address] if graph.info[node][3] == leaf_lane]
             assert not users[new]
             bind_scalar(mix, live_leaf, new)
 
@@ -210,8 +199,10 @@ def rewrite(program, header):
     # Retire two vector bias arms and their two scalar producers.
     setup = {(13, "flow", 0), (14, "alu", 11), (67, "valu", 5), (72, "valu", 5)}
     assert {tuple(slot(c)) for c in setup} == {
-        ("add_imm", 298, 0, 9), ("-", 822, 298, 5),
-        ("vbroadcast", 385, 822), ("-", 721, 385, 9),
+        ("add_imm", 298, 0, 9),
+        ("-", 822, 298, 5),
+        ("vbroadcast", 385, 822),
+        ("-", 721, 385, 9),
     }
     dead.update(setup)
     deleted = {value for c in dead for value in site(c).operands[0][1]}
@@ -229,10 +220,7 @@ def place(program, sites, original_intervals, memory_edges):
     """Reschedule around the original clocks and recolor scratch by exact versions."""
     records = {(t, e, i): op for t, bundle in enumerate(sites) for (e, i), op in bundle.items()}
     instructions = {key: program[key[0]][key[1]][key[2]] for key in records}
-    origins = {
-        value: key for key, op in records.items() if key[1] != "store"
-        for value in op.operands[0][1]
-    }
+    origins = {value: key for key, op in records.items() if key[1] != "store" for value in op.operands[0][1]}
     readers = defaultdict(list)
     predecessors = {}
     parents = {}
@@ -342,10 +330,9 @@ def place(program, sites, original_intervals, memory_edges):
     decoded = {
         physical: symbolic
         for expected, physical_bundle in zip(allocated_sites, actual, strict=True)
-        for key, record in expected.items() if key[0] != "store"
-        for symbolic, physical in zip(
-            record.operands[0][1], physical_bundle[key].operands[0][1], strict=True
-        )
+        for key, record in expected.items()
+        if key[0] != "store"
+        for symbolic, physical in zip(record.operands[0][1], physical_bundle[key].operands[0][1], strict=True)
     }
     checked = 0
     for expected, physical_bundle in zip(allocated_sites, actual, strict=True):
@@ -354,9 +341,7 @@ def place(program, sites, original_intervals, memory_edges):
             for (_, symbolic), (_, physical) in zip(
                 record.operands[first:], physical_bundle[key].operands[first:], strict=True
             ):
-                assert tuple(max(0, v) for v in symbolic) == tuple(
-                    decoded[v] if v > 0 else 0 for v in physical
-                )
+                assert tuple(max(0, v) for v in symbolic) == tuple(decoded[v] if v > 0 else 0 for v in physical)
                 checked += len(symbolic)
     return bundles, {"scratch_words": max(assigned.values()) + 1, "checked_reads": checked}
 
@@ -365,8 +350,8 @@ def compose(seven, eight):
     """Version one native startup prefix and branch on the runtime tree base."""
     assert seven[:4] == eight[:4]
     prefix = deepcopy(eight[:4])
-    header_read, = [slot for slot in prefix[0]["load"] if slot[0] == "vload"]
-    one, = [slot[1] for slot in prefix[1]["valu"] if slot[0] == "+" and slot[2] == slot[3]]
+    (header_read,) = [slot for slot in prefix[0]["load"] if slot[0] == "vload"]
+    (one,) = [slot[1] for slot in prefix[1]["valu"] if slot[0] == "+" and slot[2] == slot[3]]
     predicate = problem.SCRATCH_SIZE - 1
     prefix[2].setdefault("alu", []).append(["&", predicate, header_read[1] + 4, one])
     start_seven = len(eight) + 1
@@ -451,10 +436,7 @@ def main():
             "issues": baseline_issues,
             "replays": {h: replay(baseline, h, baseline_issues) for h in LAYOUTS},
         },
-        "specialized": {
-            h: {"issues": arm_issues[h], "replays": replay(arms[h], h, arm_issues[h])}
-            for h in LAYOUTS
-        },
+        "specialized": {h: {"issues": arm_issues[h], "replays": replay(arms[h], h, arm_issues[h])} for h in LAYOUTS},
         "guarded": {
             h: {
                 "arm_cycles": len(arms[h]),

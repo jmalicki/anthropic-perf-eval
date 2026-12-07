@@ -1,46 +1,27 @@
 """Find checkable capacity-window conflicts among mandatory one-cycle issues."""
 
 import argparse
-from heapq import heappop, heappush
+from collections import Counter, defaultdict
 import json
 from pathlib import Path
 
-from ortools.sat import cp_model_pb2
+from packages.cpsat_lab.cpsat_lab.issue_bounds import _overload as _overload
 
 
-def _overload(jobs, capacity):
-    """Each (earliest, latest, reference) job needs one slot at an integer tick."""
-    if not jobs:
-        return None
-    if capacity < 0:
-        raise ValueError("capacity must be nonnegative")
-    if capacity == 0:
-        first, last, ref = jobs[0]
-        return first, last, [ref]
-    jobs = sorted(jobs)
-    available = []
-    i = 0
-    tick = jobs[0][0]
-    while i < len(jobs) or available:
-        if not available:
-            tick = max(tick, jobs[i][0])
-        while i < len(jobs) and jobs[i][0] <= tick:
-            heappush(available, jobs[i][1])
-            i += 1
-        deadline = available[0]
-        if deadline < tick:
-            # Earliest-deadline scheduling has missed this deadline. Recover
-            # the actual demand certificate from the input domains.
-            due = sorted((job for job in jobs if job[1] <= deadline), reverse=True)
-            for count, (release, _, _) in enumerate(due, start=1):
-                if count > capacity * (deadline - release + 1):
-                    members = sorted(j[2] for j in due if j[0] >= release)
-                    return release, deadline, members
-            raise AssertionError("missed deadline without a capacity-window witness")
-        for _ in range(min(capacity, len(available))):
-            heappop(available)
-        tick += 1
-    return None
+def saturated_windows(jobs, capacity):
+    """Yield tight windows of positive capacity with endpoints from job domains."""
+    releases = defaultdict(list)
+    for head, latest, _ in jobs:
+        releases[head].append(latest)
+    due = Counter()
+    deadlines = sorted({latest for _, latest, _ in jobs})
+    for first in sorted(releases, reverse=True):
+        due.update(releases[first])
+        required = 0
+        for last in deadlines:
+            required += due[last]
+            if first <= last and required == capacity * (last - first + 1):
+                yield first, last
 
 
 def _bounds(expression, variables):
@@ -110,6 +91,8 @@ def issue_capacity_windows(model):
 
 
 def main():
+    from ortools.sat import cp_model_pb2
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", type=Path)
     args = parser.parse_args()

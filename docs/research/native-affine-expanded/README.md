@@ -93,6 +93,38 @@ plus exactly this one row, with decoded SHA-256
 This proof is derived directly from the expanded source and does not rely on
 the separate old-graph 882 certificate.
 
+## Automatic activation accounting
+
+`weighted_work_study.py` uses CP-SAT Lab to count unit ALU and VALU issues
+directly from the source cumulative rows. The 40,396 issue rows give 22,109
+unconditional lanes and 30,528 complementary lanes. A complementary pair pays
+the smaller of its two signed activation costs. The remaining costs fund
+binary clauses derived from original exactly-one and OR rows. Six checked
+charges account for 18 additional compulsory lanes. Each charge subtracts
+from both endpoint literal budgets, so several clauses can credit a setup up
+to its source weight. The archived 883 hint activates exactly 52,655 lanes.
+
+Source difference paths place 40,329 of those issue rows inside the full
+calendar. The 67 omitted optional shared SUB rows leave the proved work
+unchanged at 52,655 lanes. Dividing by the full 60-lane calendar gives 878.
+
+The endpoint check uses producer activation covers to put the charged shared
+setups before the final three cycles. It recomputes the prices over just the
+balanced core and eligible extra work, leaving at most three extra scalar
+lanes in the first three cycles. With the existing pinned core head and
+tail bounds of 74 and 73, this certifies at least 52865 lanes of calendar
+capacity, enough to recover the known 882 floor with every choice open.
+The endpoint calculation uses the earlier head solver result through
+`proof.json`. The work extraction, activation pricing and temporal checks
+run without a solver.
+
+Run the weighted check from the repository root.
+
+```sh
+PYTHONPATH=packages/cpsat_lab:docs/research/native-proof-strength \
+  python docs/research/native-affine-expanded/weighted_work_study.py
+```
+
 ## A structural 860 screen
 
 Relative to this exact graph and weighted compulsory core, even a perfect

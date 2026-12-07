@@ -17,7 +17,7 @@ use super::graph::SsaGraph;
 use super::report::{counts_of, dce_counts, sub, RuleReport};
 use super::select_bits::{BitForm, BitPaths};
 use super::surgery::{Finished, Stamp, Surgery};
-use super::values::{MemoryLayout, ValueFacts};
+use super::values::{reserved_zero_vector_equality, MemoryLayout, ValueFacts};
 
 const RULE: &str = "affine-packet-address";
 const SITE_KIND: &str = "exclusive three-bit packet address";
@@ -281,7 +281,7 @@ fn offsets(surgery: &mut Surgery, site: &Site) -> [VReg; 4] {
 }
 
 /// Check the straight-line and typed-operand assumptions of ValueFacts and BitPaths.
-pub(super) fn check_path_facts(program: &SsaProgram) -> Result<(), String> {
+pub(super) fn check_path_facts(program: &SsaProgram, allow_zero_equality: bool) -> Result<(), String> {
     Surgery::check(program)?;
     // In a graph with control flow, emission order does not prove dominance.
     if let Some(op) = program
@@ -294,7 +294,13 @@ pub(super) fn check_path_facts(program: &SsaProgram) -> Result<(), String> {
             op.id
         ));
     }
-    if let Some(op) = program.ops.iter().find(|op| !logical_operands(op)) {
+    if let Some(op) = program
+        .ops
+        .iter()
+        .find(|op| {
+            !logical_operands(op) && !(allow_zero_equality && reserved_zero_vector_equality(op, program.zero_vreg))
+        })
+    {
         return Err(format!(
             "op {} has unsupported logical operand roles",
             op.id
@@ -327,7 +333,7 @@ pub(crate) fn apply_affine_packet_address(
     if limit == Some(0) {
         return Ok((program, report));
     }
-    if let Err(why) = check_path_facts(&program) {
+    if let Err(why) = check_path_facts(&program, false) {
         report.refused = Some(why);
         return Ok((program, report));
     }
