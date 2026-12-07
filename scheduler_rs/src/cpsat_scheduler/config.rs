@@ -437,6 +437,8 @@ pub struct CpsatTuning {
     pub packet_payload_choice: Option<usize>,
     /// Offer SSA constant materialization through absolute FLOW, LOAD, or a live header lane.
     pub constant_materialization: bool,
+    /// Also offer region-wide shared scalar and vector constant recipes.
+    pub shared_constant_dag: bool,
     /// Offer existing typed scalar words as explicit additive constant operands.
     #[serde(default)]
     pub resident_scalar_const: bool,
@@ -602,6 +604,7 @@ impl Default for CpsatTuning {
             packet_payload_choice: None,
             packed_xor_choice: None,
             constant_materialization: false,
+            shared_constant_dag: false,
             resident_scalar_const: false,
             symmetry_rows: SymmetryRows::None,
             random_seed: None,
