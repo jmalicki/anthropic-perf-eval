@@ -183,10 +183,8 @@ scheduler_rs/src/kernel_builder/emit_ssa.rs
 scheduler_rs/src/kernel_builder/memory_contract/benchmark.rs
 scheduler_rs/src/kernel_builder/memory_contract/mod.rs
 scheduler_rs/src/kernel_builder/mod.rs
-scheduler_rs/src/kernel_builder/packet_select.rs
 scheduler_rs/src/kernel_builder/packet_setup.rs
 scheduler_rs/src/kernel_builder/pipeline/mod.rs
-scheduler_rs/src/kernel_builder/pipeline/passes/compute_deps.rs
 scheduler_rs/src/kernel_builder/pipeline/passes/transform.rs
 scheduler_rs/src/kernel_builder/round_budget.rs
 scheduler_rs/src/kernel_builder/ssa_emit.rs

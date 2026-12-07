@@ -1,0 +1,146 @@
+{
+  "native_sha256": "58b9a2ea7bcb84a1494705d7418a38011a2439939d05f4512f69d7dd60fc2a32",
+  "reference_sha256": "e25422b9281428cbde21b50e12606a9d672e9c34ecf706ed186b18c98572b4d4",
+  "samples": [
+    {
+      "seed": 123,
+      "cycles": 885,
+      "reference_cycles": 861,
+      "arithmetic_lanes": 52773,
+      "reference_lanes": 51499,
+      "delta": 1274,
+      "difference_by_role": {
+        "broadcast": 192,
+        "constant/setup": 43,
+        "dead": -15,
+        "dispatch key": -16,
+        "hash": 0,
+        "hash C5 repair": 0,
+        "index/address": 944,
+        "node xor": 0,
+        "parity": 4,
+        "select/route": -12,
+        "tree preprocessing": 134
+      },
+      "address_by_round": {
+        "10": 256,
+        "14": 256,
+        "3": 272,
+        "5": 256,
+        "7": 768,
+        "9": 384
+      },
+      "reference_address_by_round": {
+        "10": 256,
+        "14": 224,
+        "3": 256,
+        "5": 256,
+        "9": 256
+      },
+      "round_seven": [
+        {
+          "round": "7",
+          "engine": "alu",
+          "opcode": "+",
+          "inputs": [
+            "vload from vstore",
+            "init"
+          ],
+          "lanes": 256
+        },
+        {
+          "round": "7",
+          "engine": "valu",
+          "opcode": "multiply_add",
+          "inputs": [
+            "&",
+            "+",
+            "&"
+          ],
+          "lanes": 256
+        },
+        {
+          "round": "7",
+          "engine": "valu",
+          "opcode": "multiply_add",
+          "inputs": [
+            "multiply_add",
+            "vbroadcast",
+            "+"
+          ],
+          "lanes": 256
+        }
+      ]
+    },
+    {
+      "seed": 9241,
+      "cycles": 885,
+      "reference_cycles": 861,
+      "arithmetic_lanes": 52773,
+      "reference_lanes": 51499,
+      "delta": 1274,
+      "difference_by_role": {
+        "broadcast": 192,
+        "constant/setup": 46,
+        "dead": -19,
+        "dispatch key": -16,
+        "hash": 0,
+        "hash C5 repair": 0,
+        "index/address": 944,
+        "node xor": 0,
+        "parity": 4,
+        "select/route": -12,
+        "tree preprocessing": 135
+      },
+      "address_by_round": {
+        "10": 256,
+        "14": 256,
+        "3": 272,
+        "5": 256,
+        "7": 768,
+        "9": 384
+      },
+      "reference_address_by_round": {
+        "10": 256,
+        "14": 224,
+        "3": 256,
+        "5": 256,
+        "9": 256
+      },
+      "round_seven": [
+        {
+          "round": "7",
+          "engine": "alu",
+          "opcode": "+",
+          "inputs": [
+            "vload from vstore",
+            "init"
+          ],
+          "lanes": 256
+        },
+        {
+          "round": "7",
+          "engine": "valu",
+          "opcode": "multiply_add",
+          "inputs": [
+            "&",
+            "+",
+            "&"
+          ],
+          "lanes": 256
+        },
+        {
+          "round": "7",
+          "engine": "valu",
+          "opcode": "multiply_add",
+          "inputs": [
+            "multiply_add",
+            "vbroadcast",
+            "+"
+          ],
+          "lanes": 256
+        }
+      ]
+    }
+  ]
+}
