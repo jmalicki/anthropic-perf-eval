@@ -114,12 +114,6 @@ pub(crate) fn offer(ctx: &mut PipelineContext, ordinal: usize, reserved: u32) ->
     let load = &ctx.ops[index];
     let (p, q) = load.packet_bank_predicates.ok_or("missing bank predicates")?;
     let output = load.dest.ok_or("missing packet bank output")?;
-    let predicates = ctx
-        .vector_group_lanes
-        .get(&p)
-        .filter(|lanes| lanes.len() == VLEN)
-        .ok_or("missing bank predicate lanes")?
-        .clone();
     let stores = &ctx.ops[index.checked_sub(4 * VLEN).ok_or("short bank writes")?..index];
     if load.opcode != Opcode::Vload
         || stores.iter().any(|op| {
@@ -147,6 +141,19 @@ pub(crate) fn offer(ctx: &mut PipelineContext, ordinal: usize, reserved: u32) ->
         } else {
             VReg::scalar(id)
         }
+    };
+    let predicates = if let Some(lanes) = ctx.vector_group_lanes.get(&p) {
+        if lanes.len() != VLEN {
+            return Err("invalid bank predicate lane count".into());
+        }
+        lanes.clone()
+    } else {
+        if !p.is_vector() || !ctx.ops.iter().any(|op| op.dest == Some(p)) {
+            return Err("missing bank vector predicate".into());
+        }
+        let lanes: Vec<_> = (0..VLEN).map(|_| fresh(false)).collect();
+        ctx.vector_group_lanes.insert(p, lanes.clone());
+        lanes
     };
     let mut operation = ctx.ops.iter().map(|op| op.id).max().unwrap() + 1;
     let mut implementations = vec![AltImpl { name: "scalar bank".into(), ops: vec![], outputs: vec![output] }];
