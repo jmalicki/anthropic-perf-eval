@@ -495,11 +495,7 @@ mod tests {
     #[cfg(feature = "cpsat")]
     #[test]
     fn original_forced_and_open_are_scheduled_on_the_same_expansion() {
-        use crate::address_assign::{
-            assign_addresses, lower_ssa_ops, verify_no_address_conflicts, AddressAssignConfig,
-        };
-        use crate::cpsat_scheduler::alt_groups::resolve;
-        use crate::cpsat_scheduler::alt_groups::Optional;
+        use crate::cpsat_scheduler::alt_groups::{resolve, AltResolution, Optional};
         use crate::cpsat_scheduler::{
             schedule_ssa_cpsat, ConstChoiceMode, CpsatObjective, CpsatStatus, CpsatTuning, SelectChoiceMode,
             SsaCpsatConfig, SsaCpsatHints,
@@ -512,11 +508,19 @@ mod tests {
             assert!(ctx.ops.iter().any(|op| op.const_alternatives.as_ref().is_some_and(|menu| menu.len() > 2)));
             assert_eq!(offer(&mut ctx, 0).unwrap(), 1);
             let roots = |op: &SsaOp| op.engine == Engine::Store || op.trace_id.is_some();
-            let expansion = Expansion::build(&ctx.ops, &ctx.alt_groups, &roots, Some(&ctx.vector_group_lanes)).unwrap();
             let mut outcomes = Vec::new();
             let mut all_optimal = true;
-            for fixed in [Some(0usize), Some(1), None] {
+            for (mode, expanded, fixed) in [
+                ("original", false, None),
+                ("original-fixed", true, Some(0)),
+                ("forced", true, Some(1)),
+                ("open", true, None),
+            ] {
                 let choice = fixed.map(|v| vec![v]);
+                let groups = expanded.then_some(ctx.alt_groups.as_slice());
+                let expansion =
+                    Expansion::build(&ctx.ops, groups.unwrap_or_default(), &roots, Some(&ctx.vector_group_lanes))
+                        .unwrap();
                 let result = schedule_ssa_cpsat(
                     &ctx.ops,
                     SsaCpsatConfig {
@@ -534,7 +538,7 @@ mod tests {
                         ..Default::default()
                     },
                     SsaCpsatHints {
-                        alt_groups: Some(&ctx.alt_groups),
+                        alt_groups: groups,
                         fixed_alt_choices: choice.as_deref(),
                         vector_group_lanes: Some(&ctx.vector_group_lanes),
                         zero_reserved: true,
@@ -543,20 +547,13 @@ mod tests {
                     None,
                 )
                 .unwrap();
-                let Some(result) = result else {
-                    writeln!(
-                        std::io::stderr().lock(),
-                        "affine-select pressure={pressure} fixed={fixed:?} no incumbent (status unavailable)"
-                    )
-                    .unwrap();
-                    all_optimal = false;
-                    continue;
-                };
+                let result = result.unwrap_or_else(|| panic!("{mode} produced no incumbent with pressure={pressure}"));
                 all_optimal &= result.status == CpsatStatus::Optimal;
                 if result.status == CpsatStatus::Optimal {
                     assert_eq!(result.lb_cycles, Some(result.makespan));
                 }
-                let resolution = result.alt_resolution.as_ref().unwrap();
+                let unexpanded = AltResolution::default();
+                let resolution = if expanded { result.alt_resolution.as_ref().unwrap() } else { &unexpanded };
                 let mut slots = HashMap::new();
                 let mut peak = HashMap::new();
                 for (i, op) in expansion.ops.iter().enumerate() {
@@ -609,11 +606,11 @@ mod tests {
                 }
                 writeln!(
                     std::io::stderr().lock(),
-                    "affine-select pressure={pressure} fixed={fixed:?} status={:?} objective={} bound={:?} chosen={} peak={peak:?} scratch={} stats={:?}",
+                    "affine-select pressure={pressure} mode={mode} status={:?} objective={} bound={:?} chosen={:?} peak={peak:?} scratch={} stats={:?}",
                     result.status,
                     result.makespan,
                     result.lb_cycles,
-                    resolution.chosen[0],
+                    resolution.chosen.first(),
                     placed.final_metrics.peak_live,
                     result.solve_stats
                 )
@@ -621,10 +618,12 @@ mod tests {
                 outcomes.push(result.makespan);
             }
             if !pressure {
-                assert!(all_optimal && outcomes.len() == 3);
+                assert!(all_optimal);
+                assert_eq!(outcomes, [8, 8, 6, 6]);
             }
-            if all_optimal && outcomes.len() == 3 {
-                assert_eq!(outcomes[2], outcomes[0].min(outcomes[1]));
+            if all_optimal {
+                assert_eq!(outcomes[1], outcomes[0]);
+                assert_eq!(outcomes[3], outcomes[1].min(outcomes[2]));
             }
         }
     }
