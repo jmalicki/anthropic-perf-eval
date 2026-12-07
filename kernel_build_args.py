@@ -1640,6 +1640,8 @@ def args_to_build_kwargs(
     auto_emission = get("auto_packet_band") or get("auto_xor_masks") or auto_pair_high
     if auto_pair_high and (get("enable_trace_ids") or per_section_optimize):
         raise ValueError("automatic cached-pair choice requires an untraced whole-program build")
+    if auto_pair_high and any(isinstance(key, int) for key in (emission["address_forms"] or ())):
+        raise ValueError("automatic cached-pair choice requires round/group address-form keys")
     if cpsat_tuning.get("choice_restrictions") and auto_emission:
         raise ValueError("automatic emission cannot use choice restrictions from another emission")
     if cpsat_tuning.get("makespan_lower_bound") and auto_emission:

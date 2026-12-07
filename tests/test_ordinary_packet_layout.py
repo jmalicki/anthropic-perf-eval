@@ -205,3 +205,28 @@ def test_cached_high_can_select_broadcast_on_an_independent_shape(options, tmp_p
     assert saved["cached_pair_high"] == receipt["selected"] == "broadcast"
     assert alternate["cycles"] == stats["cycles"] == 289
     assert alternate["peak_live_words"] < original["peak_live_words"]
+
+
+def test_cached_high_auto_requires_stable_address_form_keys(options):
+    with pytest.raises(ValueError, match="round/group address-form keys"):
+        args_to_build_kwargs(**options, auto_cached_pair_high=True, address_forms={"v9": "b"})
+    named = {"r3.g0": "b"}
+    kwargs = args_to_build_kwargs(**options, auto_cached_pair_high=True, address_forms=named)
+    assert kwargs["address_forms"] == named
+
+
+def test_cached_high_physical_score_uses_occupied_bundles(monkeypatch):
+    import generate_ssa_kernel as compiler
+
+    issue = {"alu": [["+", 4, 0, 0]]}
+    original = [issue] * 10
+    alternate = [*([issue] * 6), {}, {}, {}]
+
+    def retime(tape, _):
+        if tape is original:
+            return [issue] * 8, {"before": 10, "after": 8}
+        return tape, None
+
+    monkeypatch.setattr(compiler, "retime_physical_scratch", retime)
+    assert compiler.cached_pair_high_physical_score(original, None) == 8
+    assert compiler.cached_pair_high_physical_score(alternate, None) == 6

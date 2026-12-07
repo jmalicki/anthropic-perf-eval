@@ -188,7 +188,7 @@ def _screen(options, candidates, metadata, receipt_key, fields, *, score=None):
         }
         if score is not None and not stats["budget_exceeded"]:
             try:
-                result["selection_cycles"] = score(tape, stats["cycles"])
+                result["selection_cycles"] = score(tape)
             except (OSError, ValueError) as error:
                 result["selection_refused"] = str(error)
         trials.append(result)

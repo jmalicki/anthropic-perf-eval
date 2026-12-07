@@ -341,11 +341,7 @@ def main():
             or args.physical_partial_splats
         )
     ):
-        def score_cached_pair_high(tape, cycles):
-            _, stage = retime_physical_scratch(tape, args)
-            return cycles + stage["after"] - stage["before"] if stage else cycles
-
-        scoring["cached_pair_high_score"] = score_cached_pair_high
+        scoring["cached_pair_high_score"] = lambda tape: cached_pair_high_physical_score(tape, args)
     instrs, stats = build_kernel_with_args(
         args,
         verbose=verbose,
@@ -648,6 +644,13 @@ def retire_dead_store_producers(instrs, args):
         instrs, args, module="dead_packet_store_lanes", kind="physical dead store producers",
         schedule_role="native pre-retirement scheduler mapping", options=("--transitive",), counts=("retired",),
     )
+
+
+def cached_pair_high_physical_score(instrs, args):
+    if not linear_pause_wrapped(instrs) and not linear_unpaused(instrs):
+        raise ValueError("cached-pair physical scoring requires a straight-line schedule")
+    rewritten, _ = retime_physical_scratch(instrs, args)
+    return static_bundle_footprint(rewritten)[0]
 
 
 def retime_physical_scratch(instrs, args):
