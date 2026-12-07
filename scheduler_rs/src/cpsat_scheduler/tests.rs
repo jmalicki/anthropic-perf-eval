@@ -7786,6 +7786,106 @@ mod tuning_alap_tests {
 
     #[cfg(feature = "cpsat")]
     #[test]
+    fn scratch_infeasible_greedy_dates_do_not_cap_repair() {
+        use crate::address_assign::{assign_addresses, AddressAssignConfig};
+        use crate::kernel_builder::emit_ssa::{compute_ssa_dependencies, SsaEmitContext};
+        use crate::kernel_builder::ssa_lower::{lower_ssa_ops_with_shift, LoweringContext};
+        use crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture;
+
+        let mut emit = SsaEmitContext::new();
+        let source = emit.emit_const_force(0);
+        let first_output = emit.emit_const_force(8);
+        let second_output = emit.emit_add_imm(source, 16);
+        let first = emit.emit_vload(source);
+        let second = emit.emit_vload(source);
+        emit.emit_vstore(first_output, first);
+        emit.emit_vstore(second_output, second);
+        compute_ssa_dependencies(&mut emit.ops, &emit.vreg_def, emit.zero_vreg, None);
+
+        let overloaded = [0, 0, 1, 1, 1, 2, 2];
+        // The cycle-1 writes create two eight-word ranges. In the repair,
+        // the first store reads its range before the second load writes it.
+        let serial = [0, 0, 1, 1, 2, 2, 3];
+        for slack in [None, Some(0)] {
+            let solve = |dates: Option<&[i32]>, feasible, scratch_budget| {
+                schedule_ssa_cpsat(
+                    &emit.ops,
+                    SsaCpsatConfig {
+                        deterministic_time_limit: Some(0.1),
+                        enable_valu_shift: false,
+                        verbose: false,
+                        force_zero_gap: true,
+                        scratch_budget,
+                        tuning: CpsatTuning {
+                            workers: 1,
+                            random_seed: Some(0),
+                            objective: CpsatObjective::Makespan,
+                            greedy_alap_slack: slack,
+                            symmetry_rows: SymmetryRows::None,
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    },
+                    SsaCpsatHints {
+                        greedy_hints: dates,
+                        initial_live: Some(&[]),
+                        ..Default::default()
+                    },
+                    feasible,
+                )
+                .expect("scratch repair model")
+            };
+
+            let generous = solve(Some(&overloaded), Some(true), 24).expect("legal three-cycle calendar");
+            assert_eq!(generous.makespan, 3);
+            for (name, dates, feasible) in [
+                ("cold", None, None),
+                ("scratch-overloaded", Some(overloaded.as_slice()), Some(false)),
+                ("scratch-feasible", Some(serial.as_slice()), Some(true)),
+            ] {
+                let result = solve(dates, feasible, 11)
+                    .unwrap_or_else(|| panic!("{name} must admit four cycles at slack={slack:?}"));
+                assert_eq!((result.makespan, result.lb_cycles), (4, Some(4)));
+                if slack.is_some() && feasible == Some(true) {
+                    assert_eq!(result.lb_scope, "greedy_alap_restricted");
+                    assert!(result.cycle_assignments.iter().zip(serial).all(|(&actual, limit)| actual <= limit));
+                } else {
+                    assert_eq!(result.lb_scope, "emission");
+                }
+
+                if slack.is_some() && feasible == Some(false) {
+                    let mut scheduled = emit.ops.clone();
+                    for (op, cycle) in scheduled.iter_mut().zip(result.cycle_assignments) {
+                        op.cycle = cycle;
+                    }
+                    let allocated = assign_addresses(
+                        &scheduled,
+                        &AddressAssignConfig { budget: 11, start_addr: 0, ..Default::default() },
+                    )
+                    .expect("the repaired calendar fits the physical scratch budget");
+                    let lowered = lower_ssa_ops_with_shift(&LoweringContext {
+                        ssa_ops: &scheduled,
+                        vreg_to_addr: &allocated.vreg_to_addr,
+                        shifted_ops: &result.shifted_ops,
+                        const_choice_encoding: &result.const_choice_encoding,
+                        select_choice_encoding: &result.select_choice_encoding,
+                        shifted_alu_cycles: &result.shifted_alu_cycles,
+                        eliminated_vbroadcast_ops: &result.eliminated_vbroadcast_ops,
+                        eliminated_vb_to_scalar_producer: &result.eliminated_vb_to_scalar_producer,
+                        cse_groups: None,
+                        cse_group_results: None,
+                    })
+                    .expect("lower the repaired calendar");
+                    let mut memory: Vec<u32> = (0..24).collect();
+                    replay_lowered_fixture(&lowered, &mut memory);
+                    assert_eq!(memory, (0..8).cycle().take(24).collect::<Vec<_>>());
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
     fn test_local_search_can_exclude_the_emission_optimum() {
         use crate::kernel_builder::emit_ssa::{compute_ssa_dependencies, SsaEmitContext};
         use crate::types::{Opcode, SymmetryHint};
