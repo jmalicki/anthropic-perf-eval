@@ -1753,12 +1753,17 @@ impl SsaTickTockKernelBuilder {
         (stride, self.emit.emit_vbroadcast(base))
     }
 
-    fn emit_signed_packet_hop(&mut self, group: usize, depth: usize, base: VReg, steps: [i64; 2]) -> VReg {
+    fn emit_signed_packet_hop(&mut self, group: usize, depth: usize, base: VReg, steps: [i64; 2], digit_flow: bool) -> VReg {
         let first = self.ctx.path_bits[group][depth - 2];
         let step = self.select_constants(first, steps[1], steps[0]);
-        let not_one = self.v_constant(!1i64);
-        let lazy = self.ctx.all_val[group].unwrap();
-        let signed = self.emit.emit_valu(Opcode::Or, lazy, not_one);
+        let signed = if digit_flow {
+            let low = self.ctx.path_bits[group][depth - 1];
+            self.select_constants(low, -1, -2)
+        } else {
+            let not_one = self.v_constant(!1i64);
+            let lazy = self.ctx.all_val[group].unwrap();
+            self.emit.emit_valu(Opcode::Or, lazy, not_one)
+        };
         self.emit.emit_fma(step, signed, base)
     }
 
@@ -2838,6 +2843,8 @@ impl SsaTickTockKernelBuilder {
                         let round = self.emit.current_round.unwrap();
                         self.ctx.last_gather_round[g] = Some(round);
                         let anchored = self.config.spec.packet_record_uses_anchor(tree_depth, g);
+                        let digit_flow = self.config.spec.packet_records.iter()
+                            .any(|r| r.depth == tree_depth && r.digit_flow);
                         let addr = if anchored {
                             let anchors = std::mem::take(&mut self.ctx.packet_anchors[g]);
                             let path = &self.ctx.path_bits[g];
@@ -2875,8 +2882,6 @@ impl SsaTickTockKernelBuilder {
                                     self.emit.emit_fma(right, step, half)
                                 }
                                 [anchor] => {
-                                    let digit_flow = self.config.spec.packet_records.iter()
-                                        .any(|r| r.depth == tree_depth && r.digit_flow);
                                     let digit = if digit_flow {
                                         // 2b + b' for bits b, b' in {0, 1}.
                                         // SelectChoices: flow VSELECT or the multiply_add form, the solver's pick.
@@ -2958,14 +2963,14 @@ impl SsaTickTockKernelBuilder {
                                 self.emit.emit_valu(Opcode::Shr, self.ctx.all_idx[g].unwrap(), two)
                             };
                             let tile = self.emit.emit_fma(prefix, stride, base);
-                            self.emit_signed_packet_hop(g, tree_depth, tile, placement.strides)
+                            self.emit_signed_packet_hop(g, tree_depth, tile, placement.strides, false)
                         } else if let Some(placement) = table.bilinear {
                             // Chain part C: p = FMA(select(b, s1, s0), lazy | !1, p_grandparent)
                             // (R31: lazy | !1 = b' - 2; R38: equals BilinearPlacement::start).
                             let (visited, grandparent) = self.ctx.packet_address[g]
                                 .expect("a bilinear record's users visit the record two levels up");
                             debug_assert_eq!(visited + 2, round);
-                            self.emit_signed_packet_hop(g, tree_depth, grandparent, placement.strides)
+                            self.emit_signed_packet_hop(g, tree_depth, grandparent, placement.strides, digit_flow)
                         } else if let Some((prior, depth, _, terms)) =
                             packet_reuse.as_ref().filter(|(_, _, prefix, _)| g < *prefix && self.config.spec.in_family(g))
                         {

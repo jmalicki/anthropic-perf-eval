@@ -433,6 +433,8 @@ pub struct CpsatTuning {
     pub affine_bit_join: bool,
     /// Offer late-first Boolean bias trees with separately priced shared setup.
     pub packet_full_bias_choices: bool,
+    /// Offer arithmetic implementations for proven common-base select trees.
+    pub affine_select: bool,
     /// Let whole-kernel scheduling choose proven loaded address fields.
     pub loaded_address_field_choice: bool,
     /// Let whole-kernel scheduling replace a multiplication by minus one with subtraction.
@@ -610,6 +612,7 @@ impl Default for CpsatTuning {
             compact_child_staging: false,
             affine_bit_join: false,
             packet_full_bias_choices: false,
+            affine_select: false,
             loaded_address_field_choice: false,
             unit_fma_choice: false,
             gather_pack_choice: false,
