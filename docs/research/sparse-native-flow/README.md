@@ -18,13 +18,21 @@ unconditional path floor.
 | Best FLOW service floor using only common intervals | 492 |
 | Greatest upper bound on an arm's FLOW service floor | 494 |
 | Existing unconditional makespan path floor | 880 |
+| Greatest absolute makespan path floor under one arm | 880 |
 | New guarded or unconditional rows | 0 |
 | Construction work units under the 4,000,000 limit | 3,842,543 |
 
-The original and screened full protobufs are byte-identical. The
+All 248 guarded absolute path floors also stay at 880. The original and
+screened full protobufs are byte-identical. The
 unchanged native 883 tape also passed typed dataflow verification and
 physical replay on both ABI images. The tape is the existing pinned
 physical reference. [Per-group coverage](coverage.jsonl) · [Construction and physical receipts](receipt.json)
+
+Both full arms return a feasible 883-cycle incumbent and a bound of 880
+under the same requested budget of 2.0 deterministic units. Each consumed
+2.112791 reported deterministic units and returned the same assignment,
+with all hinted values preserved. The proof adds no rows and excludes no
+schedules on this full source.
 
 ## Proof and construction cost
 
@@ -55,7 +63,9 @@ proved difference paths and presence facts.
 The diagnostic retains independently completed partitions if a later
 case exhausts the construction budget. At a 3,800,000-unit limit it
 screens all groups and retains 25 complete partitions from the same
-full model. The two reduced child-staging controls complete at 21,729
+full model. A positive prefix control appends the three proved private
+child-staging rows after an independent later choice exhausts its budget.
+The two reduced child-staging controls complete at 21,729
 and 21,852 units. They recover the original native guarded bounds
 38 and 36, and 45 and 50, with common floors of 36 and 45 respectively.
 Their three added inequalities match the native #872 exports.

@@ -409,6 +409,7 @@ def analyze(model, work):
                 arm_results.append(
                     {
                         "guard": case.chosen,
+                        "path_floor": dhead.get(p.end, path_floor),
                         "floor": floor,
                         "window_upper": upper,
                         "clock_changes": clock_changes,

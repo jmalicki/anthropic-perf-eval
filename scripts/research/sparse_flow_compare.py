@@ -15,6 +15,16 @@ from cpsat_lab._model import load_model
 def solve(path, output, budget):
     raw = path.read_bytes()
     proto = cp_model_pb2.CpModelProto.FromString(raw)
+    finishes = [i for i, variable in enumerate(proto.variables) if variable.name == "makespan"]
+    objective = proto.objective
+    if (
+        len(finishes) != 1
+        or list(objective.vars) != finishes
+        or list(objective.coeffs) != [1]
+        or objective.scaling_factor != 1
+        or objective.offset != 0
+    ):
+        raise ValueError("expected direct minimization of the native makespan")
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
     solver.parameters.random_seed = 0

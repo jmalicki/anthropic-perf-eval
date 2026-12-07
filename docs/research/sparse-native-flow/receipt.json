@@ -31,7 +31,9 @@
     "groups_with_possible_flow_clock_changes": 124,
     "max_flow_intervals_in_arm": 470,
     "output_model_sha256": "ef502c987c432457e1b2f676d18f2b86905951070e0beb2ecee50f79cc794835",
-    "model_byte_identical": true
+    "model_byte_identical": true,
+    "greatest_guarded_absolute_path_floor": 880,
+    "groups_with_stronger_absolute_path_floor": 0
   },
   "short_budget": {
     "groups_screened": 124,
@@ -193,5 +195,38 @@
     ],
     "score_kind": "sampled_frozen_max_not_proven_worst",
     "native_dataflow_proof": true
+  },
+  "positive_prefix_control": {
+    "follows_reduced_private_with_a_second_independent_choice": true,
+    "allowance": 21777,
+    "retained_partitions": 1,
+    "added_rows": 3,
+    "exhausted": true
+  },
+  "matched_full_solver": {
+    "ortools": "9.15.6755",
+    "requested_deterministic_time": 2.0,
+    "arms": {
+      "original": {
+        "sha256": "ef502c987c432457e1b2f676d18f2b86905951070e0beb2ecee50f79cc794835",
+        "status": "FEASIBLE",
+        "cycles": 883.0,
+        "bound": 880.0,
+        "consumed_deterministic_time": 2.1127909495341792,
+        "branches": 9994,
+        "solution_sha256": "c6fb96f40c377a3ff19b482d219f7650236a3ffab187bc1af65363862868be97",
+        "changed_hint_values": 0
+      },
+      "candidate": {
+        "sha256": "ef502c987c432457e1b2f676d18f2b86905951070e0beb2ecee50f79cc794835",
+        "status": "FEASIBLE",
+        "cycles": 883.0,
+        "bound": 880.0,
+        "consumed_deterministic_time": 2.1127909495341792,
+        "branches": 9994,
+        "solution_sha256": "c6fb96f40c377a3ff19b482d219f7650236a3ffab187bc1af65363862868be97",
+        "changed_hint_values": 0
+      }
+    }
   }
 }
