@@ -212,7 +212,12 @@ pub(crate) fn offer(ctx: &mut PipelineContext, ordinal: usize, reserved: u32) ->
     // No mandatory observer may depend on a path through a now-absent bank.
     let compiler = &ctx.config.compiler;
     let shape = compiler.transform_n_nodes.zip(compiler.transform_batch_size).filter(|_| compiler.relax_dead_sink_waw);
-    surviving_bank_edges(&mut ctx.ops, &inline_ops.iter().copied().collect(), shape, compiler.allow_ordered_store_ties)?;
+    surviving_bank_edges(
+        &mut ctx.ops,
+        &inline_ops.iter().copied().collect(),
+        shape,
+        compiler.allow_ordered_store_ties,
+    )?;
     ctx.alt_groups.push(AltGroup { inline_ops, outputs: vec![output], implementations, address_bindings: vec![] });
     Ok(())
 }
