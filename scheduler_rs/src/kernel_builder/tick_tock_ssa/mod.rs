@@ -1899,7 +1899,7 @@ impl SsaTickTockKernelBuilder {
         } else {
             vec![]
         };
-        let cse_groups_ref = if cse_groups.is_empty() { None } else { Some(cse_groups.as_slice()) };
+
 
         // Window optimality probe (analysis only; CPSAT_WINDOW_PROBE=spec.json): instead of the
         // whole-program solve, re-optimise windows of the warm start with everything outside
@@ -1947,6 +1947,12 @@ impl SsaTickTockKernelBuilder {
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("loaded-address-field-choice".into(), count));
         }
+        if let Some(ordinal) = cpsat_config.tuning.packed_xor_choice {
+            if window_probe_spec.is_none() {
+                crate::kernel_builder::transform::packed_xor_choice::offer(&mut ctx, ordinal, &mut cse_groups, cpsat_config.select_choice_mode).map_err(KernelBuilderError::Other)?;
+                ctx.transform_sites.push(("packed-xor-choice".into(), 1));
+            }
+        }
         if let Some(ordinal) = cpsat_config.tuning.packet_payload_choice {
             if window_probe_spec.is_none() {
                 let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
@@ -1955,6 +1961,7 @@ impl SsaTickTockKernelBuilder {
                 ctx.transform_sites.push(("packet-payload-choice".into(), 1));
             }
         }
+        let cse_groups_ref = if cse_groups.is_empty() { None } else { Some(cse_groups.as_slice()) };
         if cpsat_config.tuning.unit_fma_choice && window_probe_spec.is_none() {
             let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
             let count = crate::kernel_builder::transform::unit_fma::offer_unit_fma(&mut ctx, first_vreg)

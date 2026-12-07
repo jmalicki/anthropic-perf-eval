@@ -105,6 +105,17 @@ impl Pass for CpSatSchedulePass {
             let count = crate::kernel_builder::transform::loaded_address_field::offer_loaded_address_field(ctx)?;
             ctx.transform_sites.push(("loaded-address-field-choice".into(), count));
         }
+        if let Some(ordinal) = cpsat_config.tuning.packed_xor_choice {
+            if ctx.subprogram.is_none() {
+                crate::kernel_builder::transform::packed_xor_choice::offer(
+                    ctx,
+                    ordinal,
+                    &mut cse_groups,
+                    cpsat_config.select_choice_mode,
+                )?;
+                ctx.transform_sites.push(("packed-xor-choice".into(), 1));
+            }
+        }
         if let Some(ordinal) = cpsat_config.tuning.packet_payload_choice {
             if ctx.subprogram.is_none() {
                 let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
