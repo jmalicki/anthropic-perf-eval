@@ -500,6 +500,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "forest_height, up to and including the first wrap round (the chain to the first gather). Proof: R18-select-xor-pushdown")
     group.add_argument("--shallow-packet-groups", type=int, nargs="*", default=None, metavar="N",
                        help="depth-3/4 packet group prefixes, one count per complete visit")
+    group.add_argument("--auto-packet-band", action="store_true",
+                       help="Place legal native sibling and descendant packet layouts, keeping the fastest ordinary or packet arm")
     group.add_argument("--packet-groups", type=int, default=None, metavar="N",
                        help="fetch a consecutive band starting at tree depth 5 with subtree packets for the first N vector groups "
                             "(overrides packet_groups in the emission plan; default 0)")
@@ -1595,6 +1597,10 @@ def args_to_build_kwargs(
     }
     git_sha = _get_git_sha() if use_git_sha else None
     enable_cse = False if get("no_cse_groups", False) else None
+    if cpsat_tuning.get("choice_restrictions") and get("auto_packet_band"):
+        raise ValueError("automatic packet bands cannot use choice restrictions from another emission")
+    if cpsat_tuning.get("makespan_lower_bound") and get("auto_packet_band"):
+        raise ValueError("automatic packet bands cannot use a makespan certificate from another emission")
     if cert_model_options is not None:
         from solver.count_bounds.pipeline import ADDRESS_REWRITE_DEFAULTS
 
@@ -1694,4 +1700,10 @@ def build_kernel_with_args(
 
     kwargs = args_to_build_kwargs(args, output_json=output_json, use_git_sha=use_git_sha, **overrides)
     kwargs["verbose"] = verbose
+    if overrides.get("auto_packet_band", getattr(args, "auto_packet_band", False)):
+        from solver.ordinary_packet_layout import choose
+
+        kwargs, receipt = choose(kwargs)
+        if verbose:
+            print(f"Packet layout choice: {receipt['selected']} ({receipt['legal_layouts']} legal layouts)", flush=True)
     return scheduler_rs.build_tick_tock_kernel_ssa(**kwargs)

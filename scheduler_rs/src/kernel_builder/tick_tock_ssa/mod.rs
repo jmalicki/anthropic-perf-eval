@@ -659,6 +659,19 @@ impl std::fmt::Display for KernelBuilderError {
 
 impl std::error::Error for KernelBuilderError {}
 
+impl KernelBuilderError {
+    pub(crate) fn is_scratch_window_failure(&self) -> bool {
+        matches!(
+            self,
+            Self::Other(reason)
+                if reason
+                    .strip_prefix("no ")
+                    .and_then(|detail| detail.split_once("-word scratch window for VReg "))
+                    .is_some_and(|(width, _)| width.parse::<usize>().is_ok())
+        )
+    }
+}
+
 /// Export partial schedule result to JSON on error for debugging/reproduction.
 ///
 /// This function attempts to write a partial `SsaScheduleResult` to JSON even when
@@ -671,8 +684,9 @@ pub fn export_partial_result_on_error(
     ctx: &super::pipeline::PipelineContext,
     error: &KernelBuilderError,
 ) -> Option<String> {
-    let export_disabled = std::env::var("SCHEDULER_NO_EXPORT_ON_ERROR").is_ok();
-    if export_disabled {
+    let export_disabled = crate::speculative_build::SpeculativeBuild::active()
+        || std::env::var("SCHEDULER_NO_EXPORT_ON_ERROR").is_ok();
+    if export_disabled || !ctx.config.compiler.export_error_json {
         return None;
     }
 
