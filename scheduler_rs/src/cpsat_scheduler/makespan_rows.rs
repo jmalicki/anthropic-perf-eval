@@ -724,25 +724,83 @@ impl EngineLoad {
     }
 
     pub(crate) fn add_row(self, model: &mut CpModelBuilder, makespan: IntVar) -> bool {
+        Self::add_count_row(
+            model, makespan, format!("engine_load_{}", self.engine.as_str()),
+            self.capacity, self.required, self.coefficients,
+        )
+    }
+
+    /// Take a nonnegative weighted sum of exact issue loads. The sum cancels
+    /// complementary routes to different engines before adding the CP row.
+    pub(crate) fn add_pooled_row(
+        loads: &[Self],
+        weights: &[(Engine, i64)],
+        model: &mut CpModelBuilder,
+        makespan: IntVar,
+        name: &str,
+    ) -> Result<bool, String> {
+        let overflow = || format!("{name}: pooled issue row exceeds integer range");
+        let mut capacity = 0i64;
+        let mut required = 0i64;
+        let mut coefficients = BTreeMap::<i32, i64>::new();
+        for &(engine, weight) in weights {
+            let load = loads.iter().find(|load| load.engine == engine)
+                .ok_or_else(|| format!("{name}: pooled issue work requires the {} capacity constraint", engine.as_str()))?;
+            if weight < 0 || load.capacity < 0 {
+                return Err(format!("{name}: negative issue price or capacity"));
+            }
+            let scaled = |value: i64| value.checked_mul(weight).ok_or_else(overflow);
+            capacity = capacity.checked_add(scaled(load.capacity)?).ok_or_else(overflow)?;
+            required = required.checked_add(scaled(load.required)?).ok_or_else(overflow)?;
+            for (&guard, &count) in &load.coefficients {
+                let coefficient = coefficients.entry(guard).or_default();
+                *coefficient = coefficient.checked_add(scaled(count)?).ok_or_else(overflow)?;
+            }
+        }
+
+        // Check the total activity range, including the makespan term.
+        // Signed guards are unit Booleans and makespan is nonnegative.
+        let domain = &model.proto().variables[makespan.index() as usize].domain;
+        let (Some(&start), Some(&horizon)) = (domain.first(), domain.last()) else {
+            return Err(format!("{name}: missing makespan domain"));
+        };
+        if start < 0 {
+            return Err(format!("{name}: negative makespan domain"));
+        }
+        let mut range = capacity.checked_mul(horizon)
+            .and_then(|count| count.checked_add(required)).ok_or_else(overflow)?;
+        for coefficient in coefficients.values() {
+            range = range.checked_add(coefficient.checked_abs().ok_or_else(overflow)?).ok_or_else(overflow)?;
+        }
+        Ok(Self::add_count_row(model, makespan, name.into(), capacity, required, coefficients))
+    }
+
+    fn add_count_row(
+        model: &mut CpModelBuilder,
+        makespan: IntVar,
+        name: String,
+        capacity: i64,
+        required: i64,
+        coefficients: BTreeMap<i32, i64>,
+    ) -> bool {
         use cp_sat::proto::{constraint_proto::Constraint, ConstraintProto, LinearConstraintProto};
 
-        let (mut vars, mut coeffs): (Vec<_>, Vec<_>) = self
-            .coefficients
+        let (mut vars, mut coeffs): (Vec<_>, Vec<_>) = coefficients
             .into_iter()
             .filter(|&(_, coeff)| coeff != 0)
             .map(|(var, coeff)| (var, -coeff))
             .unzip();
-        if self.required == 0 && vars.is_empty() {
+        if required == 0 && vars.is_empty() {
             return false;
         }
         vars.push(makespan.index());
-        coeffs.push(self.capacity);
+        coeffs.push(capacity);
         model.proto_mut().constraints.push(ConstraintProto {
-            name: format!("engine_load_{}", self.engine.as_str()),
+            name,
             constraint: Some(Constraint::Linear(LinearConstraintProto {
                 vars,
                 coeffs,
-                domain: vec![self.required, i64::MAX],
+                domain: vec![required, i64::MAX],
             })),
             ..Default::default()
         });
@@ -1096,6 +1154,89 @@ mod tests {
                         fixed.add_eq(makespan, span);
                         assert_eq!(fixed.solve_with_parameters(&parameters).status(), expected);
                     }
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn pooled_engine_rows_preserve_complete_assignments() {
+        use cp_sat::proto::{constraint_proto::Constraint, CpSolverStatus, SatParameters};
+        use std::ops::Not;
+
+        let mut baseline = CpModelBuilder::default();
+        let shifted = baseline.new_bool_var();
+        let alternate = baseline.new_bool_var();
+        let makespan = baseline.new_int_var([(1, 4)]);
+        let mut issue = |presence| {
+            let cycle = baseline.new_int_var([(0, 3)]);
+            baseline.add_le(LinearExpr::from(cycle) + 1, makespan);
+            match presence {
+                Some(guard) => baseline.new_optional_fixed_size_interval_var(cycle, 1, guard),
+                None => baseline.new_fixed_size_interval_var(cycle, 1),
+            }
+        };
+        let alu: Vec<_> = std::iter::once(None).chain(std::iter::repeat_n(Some(shifted), VLEN)).map(&mut issue).collect();
+        let valu = [issue(Some(shifted.not())), issue(Some(alternate.not()))];
+        let flow = [issue(Some(alternate)), issue(Some(alternate))];
+        // The ALU reservation is in the cumulative but outside the elapsed program.
+        let exterior = baseline.new_fixed_size_interval_var(5, 1);
+        baseline.add_cumulative(alu.iter().copied().chain([exterior]), vec![1; alu.len() + 1], 3);
+        baseline.add_cumulative(valu, [1, 1], 2);
+        baseline.add_cumulative(flow, [1, 1], 2);
+        let loads = [
+            EngineLoad::collect(&baseline, Engine::Alu, 3, alu),
+            EngineLoad::collect(&baseline, Engine::Valu, 2, valu),
+            EngineLoad::collect(&baseline, Engine::Flow, 2, flow),
+        ];
+        let mut candidate = CpModelBuilder::default();
+        *candidate.proto_mut() = baseline.proto().clone();
+        for (name, price) in [("arithmetic", 0), ("weighted", 3)] {
+            let mut weights = vec![(Engine::Alu, 1), (Engine::Valu, VLEN as i64)];
+            if price > 0 {
+                weights.push((Engine::Flow, price));
+            }
+            assert!(EngineLoad::add_pooled_row(&loads, &weights, &mut candidate, makespan, name).unwrap());
+            let row = candidate.proto().constraints.last().unwrap();
+            let Some(Constraint::Linear(row)) = &row.constraint else {
+                panic!("expected a linear load row");
+            };
+            assert_eq!(row.vars, [alternate.index(), makespan.index()], "shift flag must cancel");
+            assert_eq!(row.coeffs, [VLEN as i64 - 2 * price, 3 + 2 * VLEN as i64 + 2 * price]);
+            assert_eq!(row.domain, [1 + 2 * VLEN as i64, i64::MAX]);
+        }
+
+        for (part, price) in [(Engine::Store, 1), (Engine::Flow, -1), (Engine::Flow, i64::MAX)] {
+            assert!(EngineLoad::add_pooled_row(&loads, &[(part, price)], &mut candidate, makespan, "invalid").is_err());
+        }
+        let parameters = SatParameters {
+            num_workers: Some(1),
+            max_deterministic_time: Some(1.0),
+            ..Default::default()
+        };
+        for shifted_value in 0..=1 {
+            for alternate_value in 0..=1 {
+                for span in 1..=4 {
+                    let mut fixed = CpModelBuilder::default();
+                    *fixed.proto_mut() = baseline.proto().clone();
+                    fixed.add_eq(shifted, shifted_value);
+                    fixed.add_eq(alternate, alternate_value);
+                    fixed.add_eq(makespan, span);
+                    let original = fixed.solve_with_parameters(&parameters);
+                    let mut checked = CpModelBuilder::default();
+                    *checked.proto_mut() = candidate.proto().clone();
+                    checked.add_eq(shifted, shifted_value);
+                    checked.add_eq(alternate, alternate_value);
+                    checked.add_eq(makespan, span);
+                    if original.status() == CpSolverStatus::Optimal {
+                        let assignment = &original.solution;
+                        assert_eq!(assignment.len(), baseline.proto().variables.len());
+                        for (var, &word) in checked.proto_mut().variables.iter_mut().zip(assignment) {
+                            var.domain = vec![word, word];
+                        }
+                    }
+                    assert_eq!(checked.solve_with_parameters(&parameters).status(), original.status());
                 }
             }
         }
