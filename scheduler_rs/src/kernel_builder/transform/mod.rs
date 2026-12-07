@@ -72,6 +72,7 @@ pub(crate) mod unit_fma;
 #[cfg(feature = "cpsat")]
 pub(crate) mod constant_materialization;
 pub(crate) mod pure_cse;
+pub(crate) mod resident_vector_literal;
 #[cfg(feature = "cpsat")]
 pub(crate) mod resident_scalar_const;
 pub(crate) mod rematerialize;
