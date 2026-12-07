@@ -422,7 +422,7 @@ mod tests {
         assert_eq!(open.lb_cycles, Some(open.makespan));
         assert_eq!(open.alt_resolution.as_ref().unwrap().chosen, vec![1]);
         assert_eq!(open.makespan, forced.makespan);
-        assert!(open.makespan < original.makespan);
+        assert_eq!((original.makespan, forced.makespan, open.makespan), (11, 8, 8));
         apply_resolution(
             &mut program.ops,
             &mut program.vreg_def,
@@ -621,7 +621,12 @@ mod tests {
         .unwrap();
         let forced = solve(&packed, &aliases, None);
         assert_eq!(forced.lb_cycles, Some(forced.makespan));
-        assert!(forced.makespan > open.makespan);
+        assert_eq!((original.makespan, forced.makespan, open.makespan), (13, 14, 13));
+        let mut original_ops = program.ops.clone();
+        for (op, cycle) in original_ops.iter_mut().zip(original.cycle_assignments) {
+            op.cycle = cycle;
+        }
+        replay(&original_ops, &program.vreg_def, &program.vector_group_lanes, true);
         for (op, cycle) in packed.iter_mut().zip(forced.cycle_assignments) {
             op.cycle = cycle;
         }

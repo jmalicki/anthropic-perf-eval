@@ -2,6 +2,8 @@
 
 The native CP-SAT scheduler can retain eight scalar ALU rows fed by a gather or schedule one equivalent vector operation. The compiler discovers candidates from canonical SSA definitions and assembled vector lanes, then uses the existing alternative scheduler to select an implementation. Gather loads still perform the original memory accesses. The packed input occupies a contiguous scratch block from its first lane write through its last read. Discovery rejects unsupported operations and shapes whose reaching definitions or lane order cannot be established. This pass is opt-in through `--cpsat-gather-pack-choice` and is independent of the benchmark-specific inputs below.
 
+Discovery requires a direct reaching definition for every scalar load, an unambiguous lane mapping for the other operand, and a reader for every issued scalar result. A select that uses the assembled result as its conditional delta or as an input to a potentially shared subtraction retains its original scalar producers. The scratch model reserves an independently assembled operand in both implementations. Pool-based scratch, section solves and programs with unsupported control flow retain their existing forms.
+
 ## Reduced physical controls
 
 Each arm uses a budget of 1 deterministic unit, one worker, seed 0 and a zero gap target. The table reports optimal makespan and consumed deterministic time. Every arm reached a lower bound equal to its objective, allocated within its scratch budget, lowered to physical instructions and replayed against expected memory. The fixtures cover a vector consumer and an individual lane consumer.
@@ -13,7 +15,10 @@ Each arm uses a budget of 1 deterministic unit, one worker, seed 0 and a zero ga
 
 The reduced tests also replay three input patterns, including unsigned wraparound. Run the `original_and_packed_choices_both_lower_and_replay` and `competing_vector_chain_keeps_the_original_choice` tests in [`gather_pack.rs`](../../../scheduler_rs/src/kernel_builder/transform/gather_pack.rs). The first fixture forces the packed selector in the alternative model. The second compiles the packed implementation as fixed SSA before scheduling it.
 
-## Whole-kernel native CP-SAT
+## Historical whole-kernel native CP-SAT
+
+The full results below depend on the separately developed origin-certificate importer. The public 889-cycle source instead has 256 vector loads at R8 and no scalar gather loads at that stage. This transformation requires scalar load producers and therefore offers no R8 gather packing on that source.
+
 
 The [graded plan](../../studies/stage1-graded-883-plan.json) uses 16 rounds, batch 256 and height 10. Both ordinary builds use the narrowed SSA from the same [native origin certificate](https://github.com/jmalicki/anthropic-perf-eval/pull/756), which selects 512 narrow loads. With the flag enabled, CP-SAT sees 64 gather choices and 124 Boolean select choices. These runs use the scalar incumbent from the production warm start, one worker, seed 0, interleaving, makespan with a zero gap target and native OR-Tools 9.15.9999. The integrated compiler revision was `d07ccde6`, corresponding to gather-branch revision `951a13a6` plus the certificate bridge.
 
