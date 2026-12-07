@@ -892,7 +892,7 @@ impl SsaTickTockKernelBuilder {
             ));
         }
         let program = self.build();
-        self.check_tree_packet_observers(&program.ops).map_err(KernelBuilderError::Other)?;
+        self.check_tree_packet_observers(&program).map_err(KernelBuilderError::Other)?;
         Ok(program)
     }
 
