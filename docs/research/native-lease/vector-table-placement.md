@@ -71,3 +71,59 @@ Run the full-compiler checks with
 `pytest -q tests/test_tree_resident_records.py -k 'restored_tree_record_retains_frame or relocated_tree_record_refuses_conflicting'`.
 The Rust test `relocated_packet_checks_scalar_and_full_vector_tail_reads`
 also covers scalar and whole-vector violations of the padding rule.
+
+## Discovering full 16-round placements
+
+An emit-only export of the height-10, 256-lane, 16-round fixture includes
+`restored_packet_placement_windows`. The compiler derives it from the
+checked ordinary SSA, from the first stage store through the final restore.
+An observer of `[a, b)` excludes integer starts in
+`[a - staged_words + 1, b)`. Subtracting the union of these forbidden
+intervals leaves the possible starts. The compiler also excludes the
+original read window and bounds the entire relocated VLOAD window.
+Each representative goes through the normal admission and allocation
+checks in its own compilation.
+
+Mirrored scalar tree gathers use their existing proved level interval once
+a restored table is requested. A whole-tree label for the R9 and R10
+gathers had previously caused the observer check to refuse even the
+original table. The actual R9 and R10 levels remain unavailable to the
+borrow. With D3 setup first, the later D5 and D7 setup VLOADs occupy the
+remaining space. Emitting D5 and D7 setup ahead of D3 leaves 452
+possible starts, Tree+[36,488). The 24 staged words can end immediately
+before Tree+511, and the full read window extends five words past the
+staged payload. The fixture retains the same D5/D7 lookup and carry forms
+under either setup order.
+
+The comparison uses the two endpoints and the interior start that reuses the
+most already emitted block-offset literals, with proximity to the interval
+midpoint breaking a tie. This gives Tree+36, Tree+264 and Tree+487. The
+endpoints bracket the eligible bank. The middle representative reuses all
+three block-offset literals. This is a screening rule over the emitted
+source, and the experiment schedules each representative independently.
+
+| Native arm | Greedy cycles | CP-SAT incumbent / bound | Deterministic units consumed |
+| --- | ---: | ---: | ---: |
+| D3 setup first, Tree+7 | 1,097 | 1,099 / 1,020 | 1.056075 |
+| D3 setup last, Tree+7 | 1,099 | 1,102 / 1,020 | 1.047937 |
+| D3 setup last, Tree+36 | 1,099 | 1,102 / 1,020 | 1.048023 |
+| D3 setup last, Tree+264 | 1,099 | 1,102 / 1,020 | 1.047993 |
+| D3 setup last, Tree+487 | 1,099 | 1,102 / 1,020 | 1.048074 |
+
+Each arm above passed physical dataflow and both-layout replay. The
+temporal verifier proved equality of all 304 output and protected words
+on each layout for all three relocated starts against the original arm.
+All six proofs completed by structural normalization before any SMT query.
+The compiler rejects Tree+35 because of overlap with the original window
+and Tree+488 because its last staged block touches the R9 raw gathers.
+
+All five CP-SAT models retained their native hints and stopped at the
+deterministic limit. The open caller ran the five independent models,
+consumed 5.248102 deterministic units, and selected the original setup
+order and destination. The 1,020 bounds apply to these configured models.
+
+Run
+`PYTHONPATH=. python docs/research/native-lease/compare_vector_tables.py <new-output-dir> --full`
+in the solver slot to schedule the same five arms at 1 nominal deterministic
+unit each. The open comparison spends 5 nominal units. Pass `--greedy`
+to reproduce the stock schedules without running CP-SAT.
