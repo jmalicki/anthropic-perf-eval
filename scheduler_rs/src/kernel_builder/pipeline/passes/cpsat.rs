@@ -133,6 +133,10 @@ impl Pass for CpSatSchedulePass {
             )?;
             ctx.transform_sites.push(("cursor-mask-choice".into(), count));
         }
+        if cpsat_config.tuning.compact_child_staging && ctx.subprogram.is_none() && cse_groups.is_empty() {
+            let count = crate::kernel_builder::transform::child_staging::offer(ctx);
+            ctx.transform_sites.push(("compact-child-staging-choice".into(), count));
+        }
         if cpsat_config.tuning.resident_scalar_const
             && ctx.subprogram.is_none()
             && cse_groups.is_empty()

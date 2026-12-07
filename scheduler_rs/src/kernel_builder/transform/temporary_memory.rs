@@ -376,6 +376,47 @@ impl TemporaryMemory {
             .is_some_and(|range| range.start <= first && range.end >= end && footprint.may_alias(&backing))
     }
 
+    /// Verify that a set of existing effects owns an entire disposable Indices span.
+    /// The caller checks the final-memory rule, proves the reaching versions within
+    /// the span, and may replace those effects without touching the surrounding graph.
+    pub(super) fn exclusive_index_staging(
+        &self,
+        offset: i64,
+        width: usize,
+        effects: &[usize],
+    ) -> Result<(), Rejection> {
+        let invalid = || Rejection("staging lease must be entirely backed by Indices".into());
+        let width = u32::try_from(width).map_err(|_| invalid())?;
+        let end = offset.checked_add(i64::from(width)).ok_or_else(invalid)?;
+        if !self.infer_bounds || width == 0 || offset < 0 || end > self.layout.batch_size {
+            return Err(invalid());
+        }
+        let lease = MemLocation::block(MemRegion::Indices, offset, width);
+        let bank = offset..end;
+        for access in &self.accesses {
+            let span = access.physical.as_ref().ok_or_else(|| {
+                Rejection(format!("memory op {} has no physical bound for the staging lease", access.index))
+            })?;
+            // Header-derived bounds assume the pointer words still hold their entry values.
+            if access.writes && span.start < -self.layout.n_nodes.unwrap() {
+                return Err(Rejection(format!("memory op {} may write the header", access.index)));
+            }
+            if effects.contains(&access.index) {
+                let exact = span.end - span.start == access.width
+                    && access.footprint
+                        == Some(MemLocation::block(MemRegion::Indices, span.start, access.width as u32));
+                if !exact || span.start < offset || span.end > end || !self.checked_footprint(access, lease, &bank) {
+                    return Err(Rejection(format!("staging op {} lacks its claimed fixed footprint", access.index)));
+                }
+            } else if (span.start < end && offset < span.end)
+                || access.footprint.is_none_or(|loc| loc.may_alias(&lease))
+            {
+                return Err(Rejection(format!("memory op {} may observe or change the staging lease", access.index)));
+            }
+        }
+        Ok(())
+    }
+
     /// Proposed first write occurs immediately before original op `active.start`, and the
     /// last temp access immediately before `active.end`. Equal boundaries put the entire
     /// temp use between two original ops. Reject if an original access could observe or

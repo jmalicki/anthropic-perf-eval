@@ -55,6 +55,7 @@ pub mod memory_bank_select;
 pub(crate) mod snapshot_table;
 pub(crate) mod loaded_address_field;
 pub(crate) mod collected_field_select;
+pub(crate) mod child_staging;
 pub(crate) mod dead_vstore_padding;
 pub mod memory_forward;
 pub(crate) mod observed_loads;
