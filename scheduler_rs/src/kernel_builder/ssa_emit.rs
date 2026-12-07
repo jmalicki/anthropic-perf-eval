@@ -93,6 +93,7 @@ impl SsaTickTockKernelBuilder {
             .map(|record| self.config.spec.packet_table(record)).collect();
         let mut tree_restores = std::collections::BTreeMap::<usize, Vec<_>>::new();
         let mut final_tree_restores = Vec::new();
+        let mut split_signed_data = Vec::new();
         if self.config.spec.two_hop_stored_prefix() {
             let saved = self.emit_stored_prefix_setup(&record_tables);
             tree_restores.insert(15, saved);
@@ -100,6 +101,11 @@ impl SsaTickTockKernelBuilder {
             self.emit_terminal_two_hop_setup(&record_tables);
         } else {
             for table in record_tables {
+                if table.signed_split().is_some() {
+                    let heap = self.packet_heap_words(table);
+                    split_signed_data.push((table, heap));
+                    continue;
+                }
                 let saved = self.emit_packet_setup(table);
                 if table.tree_resident_restore {
                     final_tree_restores.extend(saved);
@@ -120,6 +126,14 @@ impl SsaTickTockKernelBuilder {
         for rnd in 0..self.config.spec.rounds {
             let is_last_round = rnd == self.config.spec.rounds - 1;
             self.emit.set_round_context(rnd, tree_depth);
+            if tree_depth == 3 && !split_signed_data.is_empty() {
+                // Raw prefix reads and both heap captures precede every staging
+                // store in program order. The memory pass derives their WAR edges.
+                self.emit.set_phase(EmissionPhase::LoadData);
+                for (table, heap) in split_signed_data.drain(..) {
+                    self.emit_split_signed_setup(table, &heap);
+                }
+            }
             if let Some(saved) = tree_restores.remove(&rnd) {
                 self.emit.set_phase(EmissionPhase::LoadData);
                 self.emit_tree_packet_restore(saved);
@@ -1705,6 +1719,21 @@ impl SsaTickTockKernelBuilder {
     /// Mirroring reverses the lane stride because n = last_index - idx.
     fn packet_address_terms(&mut self, table: PacketTable) -> (crate::types::VReg, crate::types::VReg) {
         let mirrored = self.mirrored_index();
+        if table.signed_product.is_some() {
+            if let Some((_, tree_offset)) = table.signed_split() {
+                debug_assert!(mirrored);
+                // Rank one selects the Tree tile relative to the Index tile.
+                // Take the displacement from the actual header pointers.
+                let offset = self.emit.emit_const_choice(tree_offset as i64);
+                let tree = self.emit.emit_alu(Opcode::Add, self.ctx.forest_p.unwrap(), offset);
+                let indices = self.ctx.idx_p.unwrap();
+                let displacement = self.emit.emit_alu(Opcode::Sub, tree, indices);
+                let stride = self.emit.emit_vbroadcast(displacement);
+                let origin = self.emit.emit_const_choice(table.offset as i64);
+                let base = self.emit.emit_alu(Opcode::Add, indices, origin);
+                return (stride, self.emit.emit_vbroadcast(base));
+            }
+        }
         let (width, origin) = if table.terminal_two_hop && table.depth == 3 {
             (TerminalTwoHop::PITCH as i64, TerminalTwoHop::CENTER as i64)
         } else {
