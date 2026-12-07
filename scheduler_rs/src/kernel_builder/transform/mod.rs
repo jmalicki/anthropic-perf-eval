@@ -57,6 +57,7 @@ pub(crate) mod loaded_address_field;
 pub(crate) mod collected_field_select;
 pub(crate) mod dead_vstore_padding;
 pub mod memory_forward;
+pub(crate) mod observed_loads;
 pub mod mirror_index;
 pub mod prune_index;
 pub(crate) mod address_cse;
@@ -70,6 +71,7 @@ pub(crate) mod unit_fma;
 #[cfg(feature = "cpsat")]
 pub(crate) mod constant_materialization;
 pub(crate) mod pure_cse;
+pub(crate) mod resident_vector_literal;
 #[cfg(feature = "cpsat")]
 pub(crate) mod resident_scalar_const;
 pub(crate) mod rematerialize;
@@ -136,6 +138,7 @@ pub use values::{Address, Assumption, MemoryLayout, ValueFacts};
 pub use values_only::{apply_values_only, IndexStoreSite, ValuesOnlyRule};
 
 mod address_bounds;
+mod constant_proofs;
 mod cursor_mask;
 pub mod shared_route;
 

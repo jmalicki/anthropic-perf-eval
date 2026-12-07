@@ -425,6 +425,10 @@ pub struct ProblemSpec {
     pub shallow_scratch_groups: Vec<usize>,
     /// Number of the twelve leaf muxes per user lowered to shared-delta FMAs.
     pub shallow_scratch_fma_leaves: usize,
+    /// Low path bits evaluated with a shared multilinear packet polynomial.
+    pub shallow_scratch_polynomial_bits: usize,
+    /// Evaluate leaves from the oldest path bit and finish with the latest bit.
+    pub shallow_scratch_polynomial_early: bool,
     /// Research, off by default: emit affine-packet-address's two inner selects and the
     /// window-flow pointer addend as shared-delta SelectChoices (flow or one multiply_add)
     /// instead of VSELECTs. Changes emission; they return under the alternative-group design.
@@ -500,6 +504,8 @@ impl Default for ProblemSpec {
             packet_family_exclude: Vec::new(),
             shallow_scratch_groups: Vec::new(),
             shallow_scratch_fma_leaves: 0,
+            shallow_scratch_polynomial_bits: 0,
+            shallow_scratch_polynomial_early: true,
             select_choice_forms: false,
             packet_address_reuse_prefix: None,
             packet_address_flow_bias: false,
@@ -699,7 +705,8 @@ impl ProblemSpec {
             && table.region == crate::types::MemRegion::Indices
             && table.shared.is_none()
             && table.anchor.is_none()
-            && table.bilinear.is_none()
+            // The retained setup lanes use dense physical row indexing.
+            && !table.is_scattered()
             && table.tree_lease.is_none()
             && !table.terminal_two_hop
             && !(record && self.family_active()))
@@ -776,6 +783,8 @@ impl ProblemSpec {
                     && table.bilinear.is_none()
                     && self.packet_address_reuse_source(round).is_some_and(|(_, source)| {
                         table.depth == source.depth + 2
+                            || (table.depth == source.depth + 4
+                                && source.shared.is_some_and(|layout| layout.joint_digit_stride.is_some()))
                     })
             }) || (self.carry_visit(round).is_none()
                 && self.packet_address_reuse_source(round).is_some_and(|(_, source)| {
@@ -1209,6 +1218,12 @@ impl ProblemSpec {
         }
         if let Some(g) = self.shallow_scratch_groups.iter().find(|&&g| !self.in_family(g)) {
             return Err(format!("shallow_scratch_groups names group {g}, which packet_family_exclude removes from the family"));
+        }
+        if !matches!(self.shallow_scratch_polynomial_bits, 0 | 2 | 3)
+            || (self.shallow_scratch_polynomial_bits != 0
+                && (self.shallow_scratch_groups.is_empty() || self.shallow_scratch_fma_leaves != 0))
+        {
+            return Err("terminal scratch polynomial needs two or three path bits, selected groups, and no leaf override".into());
         }
         if !self.shallow_scratch_groups.is_empty() {
             let last_visit = self.rounds.saturating_sub(1) / self.tree_height();
@@ -1851,8 +1866,8 @@ impl ProblemSpec {
                     {
                         return Err(format!("packet anchor at depth {} must target the record two levels below", record.depth));
                     }
-                    if anchor.direct_words && (!anchor.raw_tree || anchor.width() != 1 || record.anchor_bank_count.is_some()) {
-                        return Err("direct anchor words require one unbanked raw tree pointer".into());
+                    if anchor.direct_words && (anchor.width() != 1 || record.anchor_bank_count.is_some() || !record.anchor_banks.is_empty()) {
+                        return Err("direct anchor words require one unbanked pointer".into());
                     }
                     if anchor.raw_tree && (anchor.target_depth > self.forest_height
                         || self.packet_records.iter().any(|r| r.depth == anchor.target_depth)
@@ -2264,7 +2279,7 @@ pub struct CompilerConfig {
     /// Maximum eligible two-bit path sites by producer round.
     pub two_bit_path_prefix: Option<Vec<usize>>,
     /// Address form per three-bit packet address site (transform/address_forms.rs): 'a' (emitted
-    /// cover), 'b' or 'c'. Keyed by the site's (round, group), or (legacy) by the address op's
+    /// cover), 'b', 'c', 'd', or 'e' (rank-fed carry). Keyed by (round, group), or by the address op's
     /// destination VReg id. Empty = untouched.
     pub address_forms:
         std::collections::BTreeMap<crate::kernel_builder::transform::address_forms::AddressFormKey, char>,
@@ -2375,6 +2390,10 @@ pub enum TransformKind {
     LoadedAddressField,
     /// Offer a Boolean select's existing direct FMA arm when both columns have a constant displacement.
     CollectedFieldSelectDelta,
+    /// Offer the direct FMA when the arms of two parallel muxes have a common displacement.
+    ParallelMuxDelta,
+    /// Force that FMA and retire its unused upper mux.
+    ParallelMuxFma,
     /// Force the proved direct FMA and remove dead column assembly producers.
     CollectedFieldSelectFma,
     /// Share one in-bounds vector read among adjacent scalar loads.
@@ -2412,6 +2431,10 @@ pub enum TransformKind {
     LatePureCse,
     /// Canonicalize equal scalar addresses after all memory lowering.
     AddressCse,
+    /// Order VLOADs only against stores that can affect demanded lanes.
+    ObservedVloadLanes,
+    /// Reuse an already-required uniform vector lane as a scalar literal.
+    ResidentVectorLiteral,
     PackXor,
     PacketGrandchildBank,
     SharedRoute,
@@ -2432,7 +2455,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 40] = [
+    pub const ALL: [TransformKind; 44] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2449,6 +2472,8 @@ impl TransformKind {
         TransformKind::MemoryForward,
         TransformKind::LoadedAddressField,
         TransformKind::CollectedFieldSelectDelta,
+        TransformKind::ParallelMuxDelta,
+        TransformKind::ParallelMuxFma,
         TransformKind::CollectedFieldSelectFma,
         TransformKind::CoalesceLoads,
         TransformKind::MemoryBankSelect,
@@ -2463,6 +2488,8 @@ impl TransformKind {
         TransformKind::PureCse,
         TransformKind::LatePureCse,
         TransformKind::AddressCse,
+        TransformKind::ObservedVloadLanes,
+        TransformKind::ResidentVectorLiteral,
         TransformKind::PackXor,
         TransformKind::PacketGrandchildBank,
         TransformKind::SharedRoute,
@@ -2508,6 +2535,8 @@ impl TransformKind {
             TransformKind::TreeAccess => "tree-access",
             TransformKind::MemoryForward => "memory-forward",
             TransformKind::LoadedAddressField => "loaded-address-field",
+            TransformKind::ParallelMuxDelta => "parallel-mux-delta",
+            TransformKind::ParallelMuxFma => "parallel-mux-fma",
             TransformKind::CollectedFieldSelectDelta => "collected-field-select-delta",
             TransformKind::CollectedFieldSelectFma => "collected-field-select-fma",
             TransformKind::CoalesceLoads => "coalesce-loads",
@@ -2523,6 +2552,8 @@ impl TransformKind {
             TransformKind::PureCse => "pure-cse",
             TransformKind::LatePureCse => "late-pure-cse",
             TransformKind::AddressCse => "address-cse",
+            TransformKind::ObservedVloadLanes => "observed-vload-lanes",
+            TransformKind::ResidentVectorLiteral => "resident-vector-literal",
             TransformKind::PacketGrandchildBank => "packet-grandchild-bank",
             TransformKind::PackXor => "pack-xor",
             TransformKind::SharedRoute => "shared-route",
@@ -2831,11 +2862,12 @@ impl KernelConfig {
     /// (the alternatives are built without them); or when the plan does not fit the problem.
     pub fn check_transforms(&self) -> Result<(), String> {
         // Coalescing checks the whole load footprint and intervening writes.
+        // RouteLanesScratchOne routes through scalar selects without allocating a memory bank.
         // PackXor is scratch-only when no child-arm bank is requested.
         let changes_memory = !self.compiler.child_arm_banks.is_empty()
             || self.compiler.transforms.iter().any(|kind| !matches!(kind,
-                TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
-                    | TransformKind::PackXor | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank
+                TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::ObservedVloadLanes | TransformKind::ResidentVectorLiteral | TransformKind::ParallelMuxDelta | TransformKind::ParallelMuxFma | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
+                    | TransformKind::PackXor | TransformKind::RouteLanesScratchOne | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank
                     | TransformKind::HeaderRead | TransformKind::HeaderLoadForward | TransformKind::PointerIncrements
                     | TransformKind::HashTailFold | TransformKind::VectorConstants | TransformKind::EarlySelectBit));
         if self.spec.packet_records.iter().any(|r| r.lease_values) && changes_memory {
@@ -2854,7 +2886,7 @@ impl KernelConfig {
         }
 
         if let Some(sites) = &self.compiler.route_lane_sites {
-            let terminal = self.compiler.transforms.iter().rfind(|&&kind| !matches!(kind, TransformKind::LatePureCse | TransformKind::AddressCse));
+            let terminal = self.compiler.transforms.iter().rfind(|&&kind| !matches!(kind, TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::ObservedVloadLanes | TransformKind::ResidentVectorLiteral | TransformKind::ParallelMuxDelta | TransformKind::ParallelMuxFma));
             if self.compiler.route_lane_site.is_some() || terminal != Some(&TransformKind::RouteLanesScratchOne) {
                 return Err("route_lane_sites requires terminal route-lanes-scratch-one without route_lane_site".into());
             }
@@ -2947,6 +2979,9 @@ impl KernelConfig {
         }
         if self.compiler.transforms.iter().filter(|&&t| t == TransformKind::AddressCse).count() > 1 {
             return Err("--transform address-cse may be given only once".into());
+        }
+        if self.compiler.transforms.iter().filter(|&&t| t == TransformKind::ResidentVectorLiteral).count() > 1 {
+            return Err("--transform resident-vector-literal may be given only once".into());
         }
         let pure_cse_count = self.compiler.transforms.iter().filter(|&&t| t == TransformKind::PureCse).count();
         if pure_cse_count > 1 {
