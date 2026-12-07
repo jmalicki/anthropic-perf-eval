@@ -49,6 +49,8 @@ With one four-word record per deeper rank and a three-word target record two tre
 
 ## Reproduction
 
+The original full tapes and their fixed-graph bounds use the compiler at `cf6731c0`. After integration with main, the same joint and signed commands at `34ab8367` replayed in 898 and 901 cycles. Arithmetic lanes were 53,486 and 53,724, FLOW issues were 726 and 694, and both arms issued 95 STOREs. Each passed the frame and physical checks on both headers with both seeds. [Integrated full receipts](integrated-full.json)
+
 Build the native Python extension with CP-SAT and expose it and the checkout on PYTHONPATH. Run from the repository root. The output arguments below name fresh task directories.
 
 ```sh
