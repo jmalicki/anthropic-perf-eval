@@ -556,9 +556,7 @@ fn matched_packed_xor_register_choice_late_predicate() {
 }
 
 #[cfg(feature = "cpsat")]
-fn check_packed_xor_register_choice(late_predicate: bool) {
-    use crate::cpsat_scheduler::{ConstChoiceMode, CpsatObjective, MakespanRows};
-    use crate::kernel_builder::pipeline::CpSatPipelineConfig;
+fn packed_xor_register_fixture(late_predicate: bool) -> PipelineContext {
     let mut e = SsaEmitContext::new();
     e.reserve_zero_vreg();
     let input = header(&mut e, 4);
@@ -586,7 +584,33 @@ fn check_packed_xor_register_choice(late_predicate: bool) {
     let result = e.emit_select_choice(predicate, arms[0], arms[1]);
     e.set_next_mem_loc(MemLocation::block(MemRegion::Values, 0, 8));
     e.emit_vstore(output, result);
-    let mut ctx = context(e);
+    context(e)
+}
+
+#[cfg(feature = "cpsat")]
+#[test]
+fn packed_xor_choice_rejects_unaligned_lanes_or_an_unproved_fma_predicate() {
+    use crate::cpsat_scheduler::SelectChoiceMode;
+    let offer =
+        |ctx: &mut PipelineContext| super::packed_xor_choice::offer(ctx, 0, &mut vec![], SelectChoiceMode::Optimize);
+    let mut control = packed_xor_register_fixture(false);
+    offer(&mut control).unwrap();
+    let mut malformed = packed_xor_register_fixture(false);
+    let predicate = malformed.ops.iter_mut().find(|op| op.opcode == Opcode::And).unwrap();
+    predicate.opcode = Opcode::Or;
+    assert!(offer(&mut malformed).unwrap_err().contains("proven bit"));
+    let mut misaligned = packed_xor_register_fixture(false);
+    let select = misaligned.ops.iter().find(|op| op.opcode == Opcode::SelectChoice).unwrap();
+    let upper = select.srcs[1].as_vreg().unwrap();
+    misaligned.vector_group_lanes.get_mut(&upper).unwrap().swap(0, 1);
+    assert!(offer(&mut misaligned).unwrap_err().contains("missing eligible"));
+}
+
+#[cfg(feature = "cpsat")]
+fn check_packed_xor_register_choice(late_predicate: bool) {
+    use crate::cpsat_scheduler::{ConstChoiceMode, CpsatObjective, MakespanRows};
+    use crate::kernel_builder::pipeline::CpSatPipelineConfig;
+    let mut ctx = packed_xor_register_fixture(late_predicate);
     let mut cfg = CpSatPipelineConfig {
         deterministic_time_limit: Some(2.0),
         force_zero_gap: true,

@@ -11,7 +11,7 @@ Two independent workloads delay either the shared XOR input or the predicate. Ea
 
 On the ordinary 887 banked plan, the matcher found twenty eligible sites. Ordinal 19 corresponds to group 31 at the depth-six child read. The full native model contains 73,135 coordinates. At equal consumed deterministic time of 2.000548, the cold search returned **908/883** on the packed arm. A warm unrestricted search returned **886/883** on the direct arm. This 883 is the reported emission bound for the new source. The 886 direct calendar came from a separately compiled implementation. Its 12,825 active operations supplied 48,720 issue and encoding coordinates, including the new arm. Native CP-SAT completed this pinned candidate at 0.035233 deterministic units. Both the full solution and unrestricted warm result agreed coordinate for coordinate.
 
-The native replay accepted the exact source bytes and all 73,135 solution values. Sixteen scalar XOR producers were absent. Physical output used 10,515 ALU, 5,292 VALU (52,851 arithmetic lanes), 851 FLOW, 1,671 LOAD, 1,279 STORE, and 1,457 peak live words. Both headers completed at 886 on both seeds. The dataflow verifier proved the final stores correspond to the compiled SSA for both admitted headers. The original cold physical replay was interrupted while writing its SSA output by a full temporary volume; its 908 is a solver incumbent. [Full source digest, physical checks, and deterministic results](receipt.json).
+The native replay accepted the exact source bytes and all 73,135 solution values. Sixteen scalar XOR producers were absent. Physical output used 10,515 ALU, 5,292 VALU (52,851 arithmetic lanes), 851 FLOW, 1,671 LOAD, 1,279 STORE, and 1,457 peak live words. Both headers completed at 886 on both seeds. The dataflow verifier proved the final stores correspond to the compiled SSA for both admitted headers. The cold schedule also replayed physically at 908 on both headers and both seeds. Against the ordinary 887 packed baseline with 52,859 arithmetic lanes and 844 FLOW issues, the one-site 886 schedule saves eight arithmetic lanes and spends seven additional FLOW issues. [Full source digest, physical checks, and deterministic results](receipt.json).
 
 Build the optional parallel-mux compiler rule from discovery commit `18674073` alongside this branch for the full study, as in the parent selected-packet-payloads study. It is unnecessary for the independent fixtures.
 
@@ -24,4 +24,10 @@ mkdir -p "$OUT/replay"
 cp "$OUT/full.pb" "$OUT/replay/model.pb"
 gzip -dc "$study/886-assignment.json.gz" > "$OUT/replay/solution.json"
 CPSAT_REPLAY_DIR="$OUT/replay" python docs/research/selected-packet-payloads/build.py "$OUT/warm" --parallel-mux --packed-xor-site 19
+```
+
+To rederive the transferred coordinates from independently emitted scheduler JSON, provide the original packed graph and the fixed direct graph used to produce the 886 tape. The mapping groups unchanged operations by semantic region and operation kind. Acceptance requires a complete native source assignment. The checked transfer used 48,720 coordinates, with no out-of-domain values.
+
+```sh
+PYTHONPATH=. python "$study/transfer.py" "$OUT/full.pb" "$PACKED_SSA" "$DIRECT_SSA" "$OUT/regenerated.json"
 ```
