@@ -5,6 +5,7 @@ from collections import Counter, defaultdict
 from heapq import heappop, heappush
 from hashlib import sha256
 import json
+import math
 from pathlib import Path
 
 from choice_lags import consumer_disjunctions
@@ -182,6 +183,8 @@ def solve(model, budget):
         "branches": solver.num_branches,
         "wall_backstop_uncertain": status != cp_model.OPTIMAL and solver.wall_time >= 479,
     }
+    if result["wall_backstop_uncertain"] and status not in (cp_model.OPTIMAL, cp_model.INFEASIBLE):
+        result["completion"] = "incomplete-wall-backstop-possible"
     assignment = None
     if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         result["cycles"] = solver.objective_value
@@ -202,6 +205,8 @@ def main():
     if not __debug__:
         raise SystemExit("conditional window verification requires Python assertions")
     a = p.parse_args()
+    if not math.isfinite(a.budget) or a.budget <= 0:
+        p.error("the deterministic budget must be positive and finite")
     raw = a.model.read_bytes()
     assert sha256(raw).hexdigest() == a.expected_sha
     source = cp_model_pb2.CpModelProto.FromString(raw)
@@ -210,6 +215,8 @@ def main():
     makespan, intervals, omitted = actual_intervals(source, witness, cover_consumers=a.cover_consumers)
     all_rows = whole_rows(source, makespan, intervals)
     menu = group_info(source)
+    if not 0 <= a.old_count <= len(menu):
+        p.error("old group count must be within the source group range")
     fixed = [group[0] for group in menu[a.old_count :]]
     report = {
         "source_sha": a.expected_sha,

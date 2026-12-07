@@ -1,6 +1,6 @@
 # Joint presence and whole-calendar service in #518
 
-The full graded 883 input has 62 pre-existing structural choices. The expanded model adds 88 packet-bias choices. A typical bias arm exchanges eight arithmetic lanes for two FLOW issues. Some R9 alternatives also share two optional setup operations. The prices depend on which issues actually enter the native cumulatives.
+The full graded 883 input has 62 pre-existing structural choices. The expanded model adds 88 packet-bias choices. Every added bias arm exchanges eight arithmetic lanes for two FLOW issues after its private original bias select retires. Any R9 replacement uses the same two optional VALU setup operations. The prices depend on which issues actually enter the native cumulatives.
 
 | Source | Whole-calendar rows added | Incumbent / CP-SAT lower bound | Deterministic time |
 | --- | --- | ---: | ---: |
@@ -41,4 +41,4 @@ python "$study/whole_service.py" "$OUT/shallow/model.pb" "$OUT/enhanced-compact"
   --expected-sha ad492b3032ef1fe35345615070aa4e64c7e7ba7b062ead72ea32b2bdbee62203
 ```
 
-For native replay, place the original export at `REPLAY/model.pb` and the chosen complete assignment at `REPLAY/solution.json`. Invoke `build.py expanded OUT --replay REPLAY` or the corresponding `shallow` arm with the native extension on the Python path. The native replayer rejects a source-digest mismatch before allocation.
+For native replay, place the original export at `REPLAY/model.pb` and the chosen complete assignment at `REPLAY/solution.json`. Invoke `build.py expanded OUT --replay REPLAY` or the corresponding `shallow` arm with the native extension on the Python path. The native replayer checks exact source protobuf bytes before allocation.

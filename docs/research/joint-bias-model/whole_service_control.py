@@ -10,6 +10,9 @@ from prefix import CAPACITY
 from service import boolean_projection
 
 if not __debug__:
+    raise SystemExit("whole-calendar controls require Python assertions")
+
+if not __debug__:
     raise SystemExit("the service control requires Python assertions")
 
 m = cp_model.CpModel()
