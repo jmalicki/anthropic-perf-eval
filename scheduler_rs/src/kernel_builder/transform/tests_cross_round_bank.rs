@@ -459,3 +459,83 @@ fn scalar_bank_rejects_a_counterfeit_tag_named_only_by_the_rewrite() {
     assert_eq!(ctx.transform_sites.iter().find(|(name, _)| name == "packet-grandchild-bank").unwrap().1, 0);
     replay(&ctx);
 }
+
+#[test]
+fn selected_payload_bank_releases_scalar_stores() {
+    use crate::kernel_builder::config::TransformKind;
+    for rows in [0, SPREAD_ROWS] {
+        let mut counts = Vec::new();
+        for (groups, register) in [(0, 0), (1, 0), (0, 1)] {
+            let mut ctx = fixture_with_spread(rows);
+            ctx.config.compiler.transforms.push(TransformKind::PacketGrandchildBank);
+            ctx.config.compiler.packet_bank_payload_select_groups = (0..groups).collect();
+            ctx.config.compiler.packet_bank_register_select_groups = (0..register).collect();
+            ctx.run_greedy_pipeline(true).unwrap();
+            if register == 0 {
+                verify_shared_reload(&ctx);
+            }
+            replay_spread(&ctx, rows);
+            let ops = ctx.lowered_ops.as_ref().unwrap();
+            let count = |engine| ops.iter().filter(|op| op.engine == engine).count();
+            counts.push((count(Engine::Store), count(Engine::Alu) + 8 * count(Engine::Valu), count(Engine::Flow)));
+            eprintln!("selected payload groups={groups} register={register} rows={rows} {}", metrics(&ctx));
+        }
+        assert_eq!(counts[0].0, counts[1].0 + 16);
+        assert_eq!(counts[0].1, counts[1].1);
+        assert_eq!(counts[0].2 + 14, counts[1].2);
+        assert_eq!(counts[0].0, counts[2].0 + 32);
+    }
+}
+
+#[cfg(feature = "cpsat")]
+#[test]
+#[ignore = "matched deterministic source comparison"]
+fn matched_scalar_payload_bank_routes() {
+    use crate::cpsat_scheduler::{ConstChoiceMode, CpsatObjective, MakespanRows};
+    use crate::kernel_builder::config::TransformKind;
+    use crate::kernel_builder::pipeline::CpSatPipelineConfig;
+
+    for rows in [0, SPREAD_ROWS] {
+        for (memory, register) in [(0, 0), (1, 0), (0, 1)] {
+            let mut ctx = fixture_with_spread(rows);
+            ctx.config.compiler.transforms.push(TransformKind::PacketGrandchildBank);
+            ctx.config.compiler.packet_bank_payload_select_groups = (0..memory).collect();
+            ctx.config.compiler.packet_bank_register_select_groups = (0..register).collect();
+            let mut config = CpSatPipelineConfig {
+                deterministic_time_limit: Some(2.0),
+                force_zero_gap: true,
+                const_choice_mode: ConstChoiceMode::ForceLoad,
+                ..Default::default()
+            };
+            config.tuning.workers = 1;
+            config.tuning.random_seed = Some(0);
+            config.tuning.objective = CpsatObjective::Makespan;
+            config.tuning.makespan_rows = MakespanRows::Static;
+            config.tuning.greedy_alap_slack = None;
+            ctx.config.cpsat = Some(config);
+            ctx.run_cpsat_pipeline(true).unwrap();
+            replay_spread(&ctx, rows);
+            let extra = ctx.cpsat_extra.as_ref().unwrap();
+            let (stats, status) = extra.solve.as_ref().unwrap();
+            eprintln!(
+                "arm memory={memory} register={register} spread={rows} {} bound={:?} {status:?} dtime={}",
+                metrics(&ctx),
+                extra.lb_cycles,
+                stats.deterministic_time
+            );
+        }
+    }
+}
+
+#[test]
+fn packet_payload_route_refuses_unavailable_and_overlapping_ordinals() {
+    use crate::kernel_builder::config::TransformKind;
+    for (memory, registers) in [(vec![1], vec![]), (vec![0], vec![0]), (vec![], vec![0, 0])] {
+        let mut ctx = fixture_with_spread(0);
+        ctx.config.compiler.transforms.push(TransformKind::PacketGrandchildBank);
+        ctx.config.compiler.packet_bank_payload_select_groups = memory;
+        ctx.config.compiler.packet_bank_register_select_groups = registers;
+        let reason = ctx.run_greedy_pipeline(true).unwrap_err();
+        assert!(reason.contains("ordinal"), "{reason}");
+    }
+}

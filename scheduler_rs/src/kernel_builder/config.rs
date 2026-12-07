@@ -2303,6 +2303,10 @@ pub struct CompilerConfig {
     pub packet_grandchild_bank_limit: Option<usize>,
     /// Reuse the same leased discard window across disjoint packet reload banks.
     pub packet_grandchild_shared_sink: bool,
+    /// Discovered site ordinals that select scalar payloads before writing.
+    pub packet_bank_payload_select_groups: Vec<usize>,
+    /// Discovered site ordinals whose selected lanes define two register vectors directly.
+    pub packet_bank_register_select_groups: Vec<usize>,
     /// Maximum distinct leased reload banks. None uses the transform's usual four.
     pub packet_grandchild_reload_banks: Option<usize>,
     /// Route selected children through a distinct reload bank.
@@ -2427,6 +2431,8 @@ pub enum TransformKind {
     LatePureCse,
     /// Canonicalize equal scalar addresses after all memory lowering.
     AddressCse,
+    /// Order VLOADs only against stores that can affect demanded lanes.
+    ObservedVloadLanes,
     /// Reuse an already-required uniform vector lane as a scalar literal.
     ResidentVectorLiteral,
     PackXor,
@@ -2449,7 +2455,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 43] = [
+    pub const ALL: [TransformKind; 44] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2482,6 +2488,7 @@ impl TransformKind {
         TransformKind::PureCse,
         TransformKind::LatePureCse,
         TransformKind::AddressCse,
+        TransformKind::ObservedVloadLanes,
         TransformKind::ResidentVectorLiteral,
         TransformKind::PackXor,
         TransformKind::PacketGrandchildBank,
@@ -2545,6 +2552,7 @@ impl TransformKind {
             TransformKind::PureCse => "pure-cse",
             TransformKind::LatePureCse => "late-pure-cse",
             TransformKind::AddressCse => "address-cse",
+            TransformKind::ObservedVloadLanes => "observed-vload-lanes",
             TransformKind::ResidentVectorLiteral => "resident-vector-literal",
             TransformKind::PacketGrandchildBank => "packet-grandchild-bank",
             TransformKind::PackXor => "pack-xor",
@@ -2624,6 +2632,8 @@ impl Default for CompilerConfig {
             route_lane_site: None,
             packet_grandchild_bank_limit: None,
             packet_grandchild_shared_sink: false,
+            packet_bank_payload_select_groups: Vec::new(),
+            packet_bank_register_select_groups: Vec::new(),
             packet_grandchild_reload_banks: None,
             packet_child_dedicated_bank: false,
             relax_dead_sink_waw: false,
@@ -2856,7 +2866,7 @@ impl KernelConfig {
         // PackXor is scratch-only when no child-arm bank is requested.
         let changes_memory = !self.compiler.child_arm_banks.is_empty()
             || self.compiler.transforms.iter().any(|kind| !matches!(kind,
-                TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::ResidentVectorLiteral | TransformKind::ParallelMuxDelta | TransformKind::ParallelMuxFma | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
+                TransformKind::PureCse | TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::ObservedVloadLanes | TransformKind::ResidentVectorLiteral | TransformKind::ParallelMuxDelta | TransformKind::ParallelMuxFma | TransformKind::TwoBitPath | TransformKind::AffinePacketAddress
                     | TransformKind::PackXor | TransformKind::RouteLanesScratchOne | TransformKind::CoalesceLoads | TransformKind::PacketGrandchildBank
                     | TransformKind::HeaderRead | TransformKind::HeaderLoadForward | TransformKind::PointerIncrements
                     | TransformKind::HashTailFold | TransformKind::VectorConstants | TransformKind::EarlySelectBit));
@@ -2876,7 +2886,7 @@ impl KernelConfig {
         }
 
         if let Some(sites) = &self.compiler.route_lane_sites {
-            let terminal = self.compiler.transforms.iter().rfind(|&&kind| !matches!(kind, TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::ResidentVectorLiteral | TransformKind::ParallelMuxDelta | TransformKind::ParallelMuxFma));
+            let terminal = self.compiler.transforms.iter().rfind(|&&kind| !matches!(kind, TransformKind::LatePureCse | TransformKind::AddressCse | TransformKind::ObservedVloadLanes | TransformKind::ResidentVectorLiteral | TransformKind::ParallelMuxDelta | TransformKind::ParallelMuxFma));
             if self.compiler.route_lane_site.is_some() || terminal != Some(&TransformKind::RouteLanesScratchOne) {
                 return Err("route_lane_sites requires terminal route-lanes-scratch-one without route_lane_site".into());
             }
@@ -2905,6 +2915,9 @@ impl KernelConfig {
                 }) {
                 return Err("packet_child_shared_bank_sites requires packet-grandchild-bank and distinct in-range round/group pairs".into());
             }
+        }
+        if (!self.compiler.packet_bank_payload_select_groups.is_empty() || !self.compiler.packet_bank_register_select_groups.is_empty()) && !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank) {
+            return Err("packet bank payload and register select groups require packet-grandchild-bank".into());
         }
         if self.compiler.packet_grandchild_shared_sink && !self.compiler.transforms.contains(&TransformKind::PacketGrandchildBank) {
             return Err("packet_grandchild_shared_sink requires packet-grandchild-bank".into());

@@ -293,7 +293,65 @@ impl PacketCaptures {
     }
 }
 
-fn lower(edit: &mut Surgery, site: PacketChoice, pair: BankPair, shared: &Addresses, child_route: Option<VReg>) {
+/// Defining these lanes with FLOW selects allows the allocator to group their
+/// destinations without first copying four packet fields to contiguous vectors.
+fn select_payload_pair(
+    edit: &mut Surgery,
+    site: &PacketChoice,
+    stamp: &Stamp,
+    predicates: &[VReg],
+    dests: &[VReg],
+    pair: usize,
+) {
+    for (lane, (&pred, &dest)) in predicates.iter().zip(dests).enumerate() {
+        let f = site.payloads[2 * pair][lane];
+        let t = site.payloads[2 * pair + 1][lane];
+        edit.insert_before(
+            site.at,
+            SsaOp::new(
+                0,
+                Engine::Flow,
+                Opcode::Select,
+                Some(dest),
+                [pred, t, f].into_iter().map(Operand::VReg).collect(),
+            ),
+            stamp,
+        );
+    }
+}
+
+fn lower_register_select(edit: &mut Surgery, site: PacketChoice) {
+    let stamp = Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[site.at]) };
+    let predicates = edit.vector_lanes(site.first);
+    let packs: [VReg; 2] = std::array::from_fn(|pair| {
+        let (vector, lanes) = edit.fresh_decomposed_vector();
+        select_payload_pair(edit, &site, &stamp, &predicates, &lanes, pair);
+        vector
+    });
+    edit.insert_before(
+        site.at,
+        SsaOp::new(
+            0,
+            Engine::Flow,
+            Opcode::Vselect,
+            Some(site.dest),
+            [site.second, packs[1], packs[0]].into_iter().map(Operand::VReg).collect(),
+        ),
+        &stamp,
+    );
+    for index in site.removed {
+        edit.remove(index);
+    }
+}
+
+fn lower(
+    edit: &mut Surgery,
+    site: PacketChoice,
+    pair: BankPair,
+    shared: &Addresses,
+    child_route: Option<VReg>,
+    select_payload: bool,
+) {
     let at = site.at;
     let stamp = Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[at]) };
     let mut choose = |cond, when_true| {
@@ -311,6 +369,20 @@ fn lower(edit: &mut Surgery, site: PacketChoice, pair: BankPair, shared: &Addres
         );
         dest
     };
+    if select_payload {
+        let second = choose(site.second, shared.bank_lanes);
+        let predicates = edit.vector_lanes(site.first);
+        let payloads = std::array::from_fn(|pair| {
+            let lanes: Vec<_> = (0..VLEN).map(|_| edit.fresh(false)).collect();
+            select_payload_pair(edit, &site, &stamp, &predicates, &lanes, pair);
+            lanes
+        });
+        write_and_reload(edit, at, &stamp, pair, shared.bank, [shared.bank_lanes, second], payloads, Some(site.dest));
+        for index in site.removed {
+            edit.remove(index);
+        }
+        return;
+    }
     // The bank receives default FF, TF on the first predicate, FT on the second
     // predicate, and TT only on both. Every other write goes to the lane's sink.
     let first = child_route.unwrap_or_else(|| choose(site.first, shared.bank_lanes));
@@ -516,10 +588,16 @@ pub(crate) fn apply(
     reload_banks: Option<usize>,
     child_sites: &[(usize, usize)],
     dedicated: bool,
+    payload_select_groups: &[usize],
+    register_select_groups: &[usize],
 ) -> Result<(SsaProgram, TransformOutcome), String> {
+    let routes: HashSet<_> = payload_select_groups.iter().chain(register_select_groups).copied().collect();
+    if routes.len() != payload_select_groups.len() + register_select_groups.len() {
+        return Err("packet payload routes must use distinct site ordinals".into());
+    }
     let requested: HashSet<_> = explicit.into_iter().flatten().copied().collect();
     let unchanged = |program, summary: String, refused| {
-        if !requested.is_empty() || !child_sites.is_empty() {
+        if !requested.is_empty() || !child_sites.is_empty() || !routes.is_empty() {
             return Err(format!("explicit grandchild bank sites were not applied: {summary}"));
         }
         Ok((program, TransformOutcome { sites: 0, summary, refused }))
@@ -653,6 +731,9 @@ pub(crate) fn apply(
         return Err(format!("no legal grandchild bank site for {missing:?}"));
     }
     let sites = selected.len();
+    if routes.iter().any(|&ordinal| ordinal >= sites) {
+        return Err(format!("payload route ordinal outside the {sites} selected packet bank sites"));
+    }
     let summary = format!("packet grandchild bank: {eligible} legal sites, applying {sites}");
     if sites == 0 {
         let summary = match first_refusal {
@@ -748,7 +829,7 @@ pub(crate) fn apply(
     let mut shared = BTreeMap::new();
     let mut sinks = BTreeMap::new();
     let mut private_addresses = None;
-    for (mut site, i, mut child) in joint {
+    for (ordinal, (mut site, i, mut child)) in joint.into_iter().enumerate() {
         captures.preserve(&mut edit, site.at, &mut site.payloads);
         if let Some(c) = &mut child {
             captures.preserve(&mut edit, c.select.index, &mut c.payloads);
@@ -779,7 +860,11 @@ pub(crate) fn apply(
             (Some(c), None) => Some(lower_child(&mut edit, c, pair, pointers)),
             (None, _) => None,
         };
-        lower(&mut edit, site, pair, pointers, child_route);
+        if register_select_groups.contains(&ordinal) {
+            lower_register_select(&mut edit, site);
+        } else {
+            lower(&mut edit, site, pair, pointers, child_route, payload_select_groups.contains(&ordinal));
+        }
     }
     match edit.finish_or_refuse()? {
         Finished::Done(program, report) => Ok((
@@ -869,9 +954,20 @@ mod tests {
         };
         let original = raw_program(&spec);
         for (cap, expected_banks) in [(None, 4), (Some(1), 1)] {
-            let (edited, report) =
-                apply(clone_program(&original), spec.n_nodes, spec.batch_size, Some(4), None, true, cap, &[], false)
-                    .unwrap();
+            let (edited, report) = apply(
+                clone_program(&original),
+                spec.n_nodes,
+                spec.batch_size,
+                Some(4),
+                None,
+                true,
+                cap,
+                &[],
+                false,
+                &[],
+                &[],
+            )
+            .unwrap();
             assert_eq!(report.sites, 4, "{}", report.summary);
             let mut banks = HashSet::new();
             let mut sinks = HashSet::new();
@@ -907,9 +1003,20 @@ mod tests {
             ..Default::default()
         };
         let original = raw_program(&spec);
-        let (edited, report) =
-            apply(clone_program(&original), spec.n_nodes, spec.batch_size, Some(2), None, false, None, &[], false)
-                .unwrap();
+        let (edited, report) = apply(
+            clone_program(&original),
+            spec.n_nodes,
+            spec.batch_size,
+            Some(2),
+            None,
+            false,
+            None,
+            &[],
+            false,
+            &[],
+            &[],
+        )
+        .unwrap();
         assert_eq!(report.sites, 2, "{}", report.summary);
         for seed in [1, 7, 12345] {
             let (mut expected, _, _) = memory(&spec, seed);
@@ -928,7 +1035,8 @@ mod tests {
             .unwrap();
         let site = plain_select(&graph, &facts, site.at).unwrap();
         pinned.ops.last_mut().unwrap().keep_live = Some(vec![site.when_true]);
-        let (_, report) = apply(pinned, spec.n_nodes, spec.batch_size, None, None, false, None, &[], false).unwrap();
+        let (_, report) =
+            apply(pinned, spec.n_nodes, spec.batch_size, None, None, false, None, &[], false, &[], &[]).unwrap();
         assert_eq!(report.sites, 1, "{}", report.summary);
     }
 }
