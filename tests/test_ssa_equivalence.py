@@ -1216,3 +1216,14 @@ def test_temporal_select_can_move_before_reads_of_the_same_initial_image():
     rewritten = terms.select(bit, memory.load(a), memory.load(b))
     assert terms.defs[rewritten] == ("sel", bit, terms.mem(a), terms.const(97))
     assert rewritten != expected
+
+
+def test_repeated_selector_in_priority_overwrite():
+    terms, layout = _terms()
+    first, second, independent = [terms.mem(terms.const(layout.values_p + i)) for i in range(3)]
+    ff, tf, ft, tt = [terms.const(value) for value in (100, 1, 252, 8)]
+    low = terms.sel(first, tf, ff)
+    prior = terms.sel(second, ft, low)
+    selected = terms.sel(second, terms.sel(first, tt, prior), prior)
+    assert selected == terms.sel(second, terms.sel(first, tt, ft), low)
+    assert selected != terms.sel(second, terms.sel(independent, tt, ft), low)

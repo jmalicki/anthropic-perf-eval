@@ -85,7 +85,7 @@ def setup_words(source, terms, layout):
         )
 
 
-def verify(schedule, *, upstream, compact):
+def verify(schedule, *, upstream, compact, check_raw_r9=False):
     require(recorded_shape(schedule) == (16, 256, 10), "unexpected native benchmark shape")
     layout = Layout.from_params(16, 256, 10, upstream=upstream)
     terms = NormTerms(layout, layout.sample_images(2, 0), temporal_memory=True)
@@ -94,13 +94,20 @@ def verify(schedule, *, upstream, compact):
         setup_words(source, terms, layout)
     memory = _TemporalMemory(terms)
     values = ssa_values(source, terms, memory).values
-    hashes, reads = defaultdict(list), defaultdict(list)
+    if check_raw_r9:
+        require(compact, "the address relation requires compact D7")
+    hashes, reads, raw_r9 = defaultdict(list), defaultdict(list), defaultdict(list)
+    multiplier = (4 * pow(3, -1, 2**32)) % 2**32
+    bias = layout.forest_p + 507 - multiplier * (layout.indices_p + 120)
+    r9_cases = 0
     for op in source["ssa_ops"]:
         region = op.get("region") or {}
         if region.get("kind") == "hash":
             hashes[region["round"], region["group"]].append(op)
         if region.get("round") == 7 and op["opcode"] == "vload":
             reads[region["group"]].append(op)
+        if check_raw_r9 and region.get("round") == 9 and op["opcode"] == "vload":
+            raw_r9[region["group"]].append(op)
     require(not terms.traps, f"temporal SSA reports possible traps: {terms.traps[:1]}")
     for word, term in memory.words.items():
         if word not in layout.index_words() and word not in layout.value_words():
@@ -109,7 +116,10 @@ def verify(schedule, *, upstream, compact):
     for group in range(32):
         if compact:
             require(len(reads[group]) == 8, f"missing a D7 gather in group {group}")
+        if check_raw_r9:
+            require(len(raw_r9[group]) == 8, f"missing a raw R9 gather in group {group}")
         for lane in range(8):
+            cursor7 = None
             output = layout.values_p + 8 * group + lane
             previous = terms.mem(terms.const(output), record=False)
             bits = []
@@ -126,11 +136,20 @@ def verify(schedule, *, upstream, compact):
                 require(np.all(path.node(lookup) == expected), f"incorrect heap lookup at {here}")
                 cases += len(path.ranks)
                 if compact and rnd == 7:
-                    cursor = values[reads[group][lane]["srcs"][0]["VReg"]["id"]][0]
+                    cursor7 = values[reads[group][lane]["srcs"][0]["VReg"]["id"]][0]
                     require(
-                        np.all(path.index(cursor) == layout.indices_p + 120 + 3 * path.ranks),
+                        np.all(path.index(cursor7) == layout.indices_p + 120 + 3 * path.ranks),
                         f"unexpected D7 record address at {here}",
                     )
+                if check_raw_r9 and rnd == 9:
+                    path7 = Histories(terms, bits[:7])
+                    starts7 = path7.index(cursor7)[path.ranks >> 2]
+                    b7, b8 = (path.index(bit) for bit in bits[7:9])
+                    calculated = (multiplier * starts7 + bias - 2 * b7 - b8) & 0xFFFFFFFF
+                    cursor9 = values[raw_r9[group][lane]["srcs"][0]["VReg"]["id"]][0]
+                    require(np.all(path.index(cursor9) == calculated), f"R9 affine rebasing failed at {here}")
+                    require(np.all(calculated == expected - 7), f"R9 window is not lane seven at {here}")
+                    r9_cases += len(path.ranks)
                 hashed = reference_hash(terms, word)
                 if rnd < 15:
                     previous = values[int(ops[-1]["dest"][1:].split("_")[0])][lane]
@@ -138,7 +157,7 @@ def verify(schedule, *, upstream, compact):
                     bits.append(terms.binop("&", previous, terms.const(1)))
                 else:
                     require(memory.words[output] == hashed, f"final write mismatch at {here}")
-    return {
+    result = {
         "header_words": layout.forest_p,
         "lane_rounds": 4096,
         "path_cases": cases,
@@ -146,19 +165,26 @@ def verify(schedule, *, upstream, compact):
         "checked_d7_payloads": 384 if compact else 0,
         "checked_frame": True,
     }
+    if check_raw_r9:
+        result["raw_r9_address_cases"] = r9_cases
+    return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("schedule", type=Path)
     parser.add_argument("--compact", action="store_true")
+    parser.add_argument("--check-raw-r9", action="store_true")
     args = parser.parse_args()
     blob = args.schedule.read_bytes()
     print(
         json.dumps(
             {
                 "ssa_sha256": sha256(blob).hexdigest(),
-                "checks": [verify(json.loads(blob), upstream=u, compact=args.compact) for u in (False, True)],
+                "checks": [
+                    verify(json.loads(blob), upstream=u, compact=args.compact, check_raw_r9=args.check_raw_r9)
+                    for u in (False, True)
+                ],
             },
             indent=2,
         )

@@ -1,0 +1,216 @@
+{
+  "cases": {
+    "0-missing-0-dual": {
+      "free_pointer_fields": 0,
+      "portable": {
+        "lower_bound": 864,
+        "target_deficit": {
+          "arithmetic": 209,
+          "coupled": 128,
+          "flow": -150
+        },
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51588,
+          "select": 5522
+        }
+      },
+      "rebased": {
+        "7": {
+          "lower_bound": 864,
+          "target_deficit": {
+            "arithmetic": 209,
+            "coupled": 95,
+            "flow": -182
+          },
+          "terms": {
+            "add_immediate": 186,
+            "arithmetic": 51588,
+            "select": 5266
+          }
+        },
+        "8": {
+          "lower_bound": 864,
+          "target_deficit": {
+            "arithmetic": 209,
+            "coupled": 95,
+            "flow": -182
+          },
+          "terms": {
+            "add_immediate": 186,
+            "arithmetic": 51588,
+            "select": 5266
+          }
+        }
+      },
+      "source_matched": 256
+    },
+    "14-missing-0-dual": {
+      "free_pointer_fields": 336,
+      "portable": {
+        "lower_bound": 860,
+        "target_deficit": {
+          "arithmetic": -15,
+          "coupled": -54,
+          "flow": -108
+        },
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51364,
+          "select": 5858
+        }
+      },
+      "rebased": {
+        "7": {
+          "lower_bound": 860,
+          "target_deficit": {
+            "arithmetic": -15,
+            "coupled": -87,
+            "flow": -140
+          },
+          "terms": {
+            "add_immediate": 186,
+            "arithmetic": 51364,
+            "select": 5602
+          }
+        },
+        "8": {
+          "lower_bound": 860,
+          "target_deficit": {
+            "arithmetic": -15,
+            "coupled": -87,
+            "flow": -140
+          },
+          "terms": {
+            "add_immediate": 186,
+            "arithmetic": 51364,
+            "select": 5602
+          }
+        }
+      },
+      "source_matched": 256
+    },
+    "16-missing-16-dual": {
+      "free_pointer_fields": 640,
+      "portable": {
+        "lower_bound": 858,
+        "target_deficit": {
+          "arithmetic": -175,
+          "coupled": -176,
+          "flow": -70
+        },
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51204,
+          "select": 6162
+        }
+      },
+      "rebased": {
+        "7": {
+          "lower_bound": 858,
+          "target_deficit": {
+            "arithmetic": -175,
+            "coupled": -209,
+            "flow": -102
+          },
+          "terms": {
+            "add_immediate": 186,
+            "arithmetic": 51204,
+            "select": 5906
+          }
+        },
+        "8": {
+          "lower_bound": 858,
+          "target_deficit": {
+            "arithmetic": -175,
+            "coupled": -209,
+            "flow": -102
+          },
+          "terms": {
+            "add_immediate": 186,
+            "arithmetic": 51204,
+            "select": 5906
+          }
+        }
+      },
+      "source_matched": 256
+    },
+    "8-missing-16-dual": {
+      "free_pointer_fields": 448,
+      "portable": {
+        "lower_bound": 860,
+        "target_deficit": {
+          "arithmetic": -47,
+          "coupled": -72,
+          "flow": -94
+        },
+        "terms": {
+          "add_immediate": 187,
+          "arithmetic": 51332,
+          "select": 5970
+        }
+      },
+      "rebased": {
+        "7": {
+          "lower_bound": 860,
+          "target_deficit": {
+            "arithmetic": -47,
+            "coupled": -105,
+            "flow": -126
+          },
+          "terms": {
+            "add_immediate": 186,
+            "arithmetic": 51332,
+            "select": 5714
+          }
+        },
+        "8": {
+          "lower_bound": 860,
+          "target_deficit": {
+            "arithmetic": -47,
+            "coupled": -105,
+            "flow": -126
+          },
+          "terms": {
+            "add_immediate": 186,
+            "arithmetic": 51332,
+            "select": 5714
+          }
+        }
+      },
+      "source_matched": 256
+    }
+  },
+  "ports": [
+    {
+      "header": 7,
+      "leaf_lane": 2,
+      "parent_lane": 4
+    },
+    {
+      "header": 8,
+      "leaf_lane": 1,
+      "parent_lane": 4
+    },
+    {
+      "header": 7,
+      "leaf_lane": 4,
+      "parent_lane": 5
+    },
+    {
+      "header": 8,
+      "leaf_lane": 3,
+      "parent_lane": 5
+    },
+    {
+      "header": 7,
+      "leaf_lane": 6,
+      "parent_lane": 6
+    },
+    {
+      "header": 8,
+      "leaf_lane": 5,
+      "parent_lane": 6
+    }
+  ]
+}
