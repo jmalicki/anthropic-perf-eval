@@ -12,7 +12,7 @@ A bank descriptor may also set `child_offset`, a separate restored Values window
 
 ## Measured controls
 
-Each solo CP-SAT run got one deterministic unit, one worker and seed zero. The open control is a portfolio across two complete native memory graphs, each with half a deterministic unit. It is not a selector over the two memory effects in one model. Bounds apply only to their respective native graphs. All reported incumbents lower and pass dataflow plus three reference and frame replays per ABI, including inputs chosen to cover all descendant paths.
+Each solo CP-SAT run got one deterministic unit, one worker and seed zero. The open control is a portfolio across two complete native memory graphs, each with half a deterministic unit. Each portfolio member compiles and solves its own memory-effect graph. Bounds apply only to their respective native graphs. All reported incumbents lower and pass dataflow plus three reference and frame replays per ABI, including inputs chosen to cover all descendant paths.
 
 | Fixture | Original incumbent / bound | Shared bank forced incumbent / bound | Open best incumbent / portfolio bound |
 | --- | ---: | ---: | ---: |
@@ -26,6 +26,15 @@ The matched native full workload uses explicit D3 and D5 records, 16 rounds, hei
 | 0 | 1,018 | 60,771 | 1,941 | 506 | 63 | 1,096 |
 | 2 | 1,025 | 60,767 | 1,964 | 533 | 135 | 1,200 |
 | 8 | 1,155 | 60,629 | 2,024 | 580 | 351 | 1,197 |
+
+The full-size CP-SAT solo controls requested 0.5 deterministic units each. Both retained their complete model hints and passed the same physical replays.
+
+| Full CP-SAT arm | Incumbent / bound | Deterministic units consumed |
+| --- | ---: | ---: |
+| Original | 1,030 / 1,013 | 0.501139 |
+| Two groups forced | 1,032 / 1,013 | 0.647762 |
+
+The full-size portfolio assigns 0.25 deterministic units to each member. Both graphs reach the deterministic limit during presolve, after 0.275307 and 0.271794 units respectively, before the solver accepts either complete hint. The portfolio returns no incumbent or useful bound.
 
 The all-32 disjoint arm fails this greedy allocation at 3,778 live words against 1,536. With same backing on the simpler full D5 control, two groups are already too large for its tested greedy allocation. Those are measured allocator failures for the specified calendars. The reduced controls retain feasible physical bank schedules.
 
@@ -44,4 +53,7 @@ python "$study" anchored open "$OUT/anchored-open" --deterministic 1
 python "$study" full-packets original "$OUT/full-original" --separate
 python "$study" full-packets forced "$OUT/full-two" --routed 2 --separate
 python "$study" full-packets forced "$OUT/full-eight" --routed 8 --separate
+python "$study" full-packets original "$OUT/cp-full-original" --separate --deterministic 0.5
+python "$study" full-packets forced "$OUT/cp-full-forced" --routed 2 --separate --deterministic 0.5
+python "$study" full-packets open "$OUT/cp-full-open" --routed 2 --separate --deterministic 0.5
 ```

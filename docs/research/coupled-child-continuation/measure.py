@@ -3,6 +3,7 @@
 import argparse
 from collections import Counter
 import json
+import re
 from hashlib import sha256
 from pathlib import Path
 
@@ -128,11 +129,34 @@ def main():
             parser.error("open portfolio needs a positive combined deterministic budget")
         # The compiler has separate memory graphs. Compare a two-member
         # portfolio at the same total budget as either fixed solo arm.
-        members = [
-            measure(args.workload, routes, args.deterministic / 2, args.directory / str(routes), args.separate)
-            for routes in (0, args.routed)
-        ]
-        print(json.dumps({"portfolio_winner": min(members, key=lambda result: result["cycles"])}))
+        members = []
+        for routes in (0, args.routed):
+            try:
+                members.append(
+                    measure(args.workload, routes, args.deterministic / 2, args.directory / str(routes), args.separate)
+                )
+            except RuntimeError as error:
+                exhausted = re.search(
+                    r"\(Unknown, deterministic budget, ([0-9.]+) deterministic time consumed\)", str(error)
+                )
+                if exhausted is None:
+                    raise
+                print(
+                    json.dumps(
+                        {
+                            "workload": args.workload,
+                            "routed": routes,
+                            "cycles": None,
+                            "solver": {
+                                "cpsat_status": "Unknown",
+                                "cpsat_stop": "deterministic budget",
+                                "cpsat_deterministic_time": float(exhausted[1]),
+                            },
+                        }
+                    ),
+                    flush=True,
+                )
+        print(json.dumps({"portfolio_winner": min(members, key=lambda result: result["cycles"], default=None)}))
     else:
         measure(
             args.workload,

@@ -7,6 +7,80 @@
     ],
     "profiles_per_layout": 3
   },
+  "full_cp": {
+    "forced": [
+      {
+        "arithmetic": 60767,
+        "bound": 1013.0,
+        "cycles": 1032,
+        "engines": {
+          "alu": 11439,
+          "flow": 533,
+          "load": 1964,
+          "store": 135,
+          "valu": 6166
+        },
+        "routed": 2,
+        "scratch": 1277,
+        "separate": true,
+        "solver": {
+          "cpsat_deterministic_time": 0.6477620749892867,
+          "cpsat_issue_hint": null,
+          "cpsat_status": "Feasible",
+          "cpsat_stop": "deterministic budget"
+        },
+        "tape_sha256": "49df18a9aead473df98a60f922a47a4579c206d36485ab921be6c0da89605425",
+        "workload": "full-packets"
+      }
+    ],
+    "open": [
+      {
+        "bound": null,
+        "cycles": null,
+        "routed": 0,
+        "solver": {
+          "cpsat_deterministic_time": 0.2753065579948496,
+          "cpsat_status": "Unknown",
+          "cpsat_stop": "deterministic budget"
+        }
+      },
+      {
+        "bound": null,
+        "cycles": null,
+        "routed": 2,
+        "solver": {
+          "cpsat_deterministic_time": 0.27179379699493,
+          "cpsat_status": "Unknown",
+          "cpsat_stop": "deterministic budget"
+        }
+      }
+    ],
+    "original": [
+      {
+        "arithmetic": 60771,
+        "bound": 1013.0,
+        "cycles": 1030,
+        "engines": {
+          "alu": 11523,
+          "flow": 507,
+          "load": 1940,
+          "store": 63,
+          "valu": 6156
+        },
+        "routed": 0,
+        "scratch": 1208,
+        "separate": true,
+        "solver": {
+          "cpsat_deterministic_time": 0.5011390919926335,
+          "cpsat_issue_hint": null,
+          "cpsat_status": "Feasible",
+          "cpsat_stop": "deterministic budget"
+        },
+        "tape_sha256": "09f97a15b6ee46fb1c12ee66bf39e189e92dd440419053d09fa8dbf532a5f406",
+        "workload": "full-packets"
+      }
+    ]
+  },
   "full_greedy": [
     {
       "arithmetic": 60771,
