@@ -53,7 +53,11 @@ input samples. The test requires a witness in every arm.
 The select-chain optima are proved. The larger fixture keeps every original
 arm visible and fills all six VALU slots during its dependent Horner work.
 The open solver returned an original-arm incumbent and a lower bound of 26.
-The returned native calendars under VALU pressure leave the winner unresolved.
+This expansion has exactly one binary group. Both fixed arms independently
+bound their optimum at 27 or more under the same settings, so the exhaustive
+two-arm model also has a combined lower bound of 27. That inference uses the
+fixed-arm results and leaves the open solver's reported 29/26 unchanged.
+The native calendars under VALU pressure leave the winner unresolved.
 [The fixed callable below](#a-strict-original-winning-callable-block) has a
 separate scratch ABI and a proved original win.
 
