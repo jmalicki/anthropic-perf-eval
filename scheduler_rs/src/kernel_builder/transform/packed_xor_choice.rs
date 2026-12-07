@@ -1,10 +1,14 @@
 //! Factor a common per-lane XOR across a whole-word register select.
+use super::boolean_select_fma::boolean_definition;
 use super::graph::SsaGraph;
+use super::supplied_affine_select::{constant_producers, valid_constant_menus};
+use super::values::ValueFacts;
 use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl};
 use crate::cpsat_scheduler::{CseGroup, SelectChoiceMode};
 use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
 use crate::kernel_builder::packet_select::{selections, PacketSelect};
 use crate::kernel_builder::pipeline::PipelineContext;
+use crate::kernel_builder::round_budget::ScratchAliases;
 use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VLEN};
 use std::collections::{HashMap, HashSet};
 
@@ -114,6 +118,46 @@ pub(crate) fn offer(
         .ok_or("missing eligible packed XOR select")?;
     if cse.iter().any(|g| g.consumer_indices.len() > 1 && g.consumer_indices.contains(&site.index)) {
         return Err("packed XOR select shares a subtraction group".into());
+    }
+    // Semantically unobserved producers may still carry external scheduling,
+    // alias or named-constant obligations which a replacement must respect.
+    let aliases = ScratchAliases::new(&ctx.vector_group_lanes, |v| graph.def_index(*v).is_some());
+    let mut changed: HashSet<_> = site
+        .packs
+        .iter()
+        .flat_map(|v| graph.group_lanes(*v).unwrap())
+        .filter_map(|v| graph.def_op(*v).map(|op| op.id))
+        .collect();
+    changed.insert(ctx.ops[site.index].id);
+    for op in &ctx.ops {
+        let data: HashSet<_> =
+            op.reads().flat_map(|v| aliases.resolve_owned(v)).filter_map(|v| graph.def_op(v).map(|p| p.id)).collect();
+        if op.dep_ids.iter().any(|id| !data.contains(id) && (changed.contains(id) || changed.contains(&op.id)))
+            || op.mem_deps.iter().any(|(id, _)| changed.contains(id))
+            || changed.contains(&op.id)
+                && (op.produces_constant.is_some() || op.trace_id.is_some() || op.keep_live.is_some())
+        {
+            return Err("packed XOR operands carry independent ordering or hidden ownership".into());
+        }
+    }
+    if ctx.ops[site.index].opcode == Opcode::SelectChoice && mode == SelectChoiceMode::Optimize {
+        let facts = ValueFacts::uniform_words(&graph, ctx.zero_vreg);
+        if !valid_constant_menus(&graph, ctx.zero_vreg, &facts, &constant_producers(&graph), true) {
+            return Err("unverified constant menu on the original multiply-add path".into());
+        }
+        let mut bits = HashSet::new();
+        for op in &ctx.ops {
+            if let Some(dest) = op.dest {
+                if facts.value(&graph, dest).is_some_and(|x| matches!(x as u32, 0 | 1))
+                    || boolean_definition(op, |v| bits.contains(&v))
+                {
+                    bits.insert(dest);
+                }
+            }
+        }
+        if !bits.contains(&site.predicate) {
+            return Err("original multiply-add requires a proven bit".into());
+        }
     }
     let original = &ctx.ops[site.index];
     let output = original.dest.unwrap();
