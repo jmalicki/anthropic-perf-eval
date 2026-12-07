@@ -8,6 +8,9 @@ from scripts.research.frozen_region import straight_line_slot_effects
 from scripts.research.scratch_reuse_distance import trace
 
 
+VIEW_LANES = 2
+
+
 def scratch_fields(engine, slot):
     """Return (slot field, scratch base offset) in write/read footprint order."""
     writes, reads = straight_line_slot_effects(engine, slot)
@@ -30,10 +33,12 @@ class ScratchLayout:
     A validated scalar forwarding maps a removed broadcast to its only observed
     scratch word. Its exclusive source version now joins the remaining operand
     lanes at that word. Terminal words pin their reaching versions in place.
+    Demanded VSTORE sources preserve the first two words and the full read bounds.
     """
 
-    def __init__(self, tape, size, *, scalar_forwarding=None, terminal_words=()):
+    def __init__(self, tape, size, *, scalar_forwarding=None, terminal_words=(), demanded_vstores=()):
         self.tape = tape
+        self.size = size
         self.parents = []
         self.words = []
         self.born = []
@@ -41,6 +46,10 @@ class ScratchLayout:
         self.slots = []
         self.initial_reads = set()
         scalar_forwarding = scalar_forwarding or {}
+        self.store_view_locations = tuple(sorted(set(demanded_vstores)))
+        requested = set(self.store_view_locations)
+        self.demanded_store_indices = set()
+        view_bases = []
 
         active = [self._new(word, 0) for word in range(size)]
         for tick, bundle in enumerate(tape):
@@ -58,11 +67,20 @@ class ScratchLayout:
                         self.words[source] = destination
                         pending[destination] = source
                         continue
+                    demanded = engine == "store" and (tick, index) in requested
+                    if demanded:
+                        if slot[0] != "vstore" or not 0 <= slot[2] <= size - VLEN:
+                            raise ValueError("demanded source needs a complete physical VSTORE")
+                        requested.remove((tick, index))
+                        self.demanded_store_indices.add(len(self.slots))
                     writes, reads = straight_line_slot_effects(engine, slot)
                     operands = []
                     for ordinal, ((field, adjust), (base, width)) in enumerate(
                         zip(scratch_fields(engine, slot), writes + reads, strict=True)
                     ):
+                        if demanded and field == 2:
+                            width = VIEW_LANES
+                            view_bases.append(active[base])
                         versions = []
                         for word in range(base, base + width):
                             if not 0 <= word < size:
@@ -85,6 +103,8 @@ class ScratchLayout:
             for word, version in pending.items():
                 active[word] = version
 
+        if requested:
+            raise ValueError("demanded VSTORE absent from the physical tape")
         if any(not 0 <= word < size for word in terminal_words):
             raise ValueError("scratch live-out outside logical extent")
         live_outs = [(word, active[word]) for word in terminal_words]
@@ -110,6 +130,11 @@ class ScratchLayout:
                 spans[offset] |= span
                 self.offsets[version] = offset
             self.components[root] = Component(base, max(spans) + 1, dict(spans))
+
+        # Padding words impose a physical read bound but carry no live versions.
+        for version in view_bases:
+            component = self.components[self.root(version)]
+            component.width = max(component.width, self.offsets[version] + VLEN)
 
         self.fixed_components = {}
         for word, version in live_outs:
@@ -137,10 +162,12 @@ class ScratchLayout:
     def lower(self, assignment):
         # Even an empty engine list charges a simulator cycle.
         tape = [{engine: [] for engine in bundle} for bundle in self.tape]
-        for tick, engine, original, operands in self.slots:
+        for index, (tick, engine, original, operands) in enumerate(self.slots):
             slot = list(original)
             for field, version, adjust in operands:
                 slot[field] = assignment[self.root(version)] + self.offsets[version] - adjust
+            if index in self.demanded_store_indices and not 0 <= slot[2] <= self.size - VLEN:
+                raise ValueError("relocated VSTORE source does not fit its full physical width")
             tape[tick][engine].append(slot)
         return tape
 
