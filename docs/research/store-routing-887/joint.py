@@ -28,7 +28,7 @@ from pointer_inputs import (
 )
 
 
-def measure(directory):
+def measure(directory, *, keep_root_xors=False, free_r3_cursor=False):
     source = json.loads((directory / "ssa.json").read_bytes())
     code = json.loads((directory / "kernel.json").read_bytes())["instrs"]
     graph = Physical(source, code)
@@ -56,7 +56,7 @@ def measure(directory):
     )
     mapping = shallow_inputs(graph, layouts[0])
     _, mix, ports, dynamic = lookup_ports(graph, layouts[0])
-    free = mix | ports
+    free = ports if keep_root_xors else mix | ports
     needed = set(dynamic)
     groups = {}
     for visit in (5, 9):
@@ -64,12 +64,16 @@ def measure(directory):
         for g, rs in address_groups(index, graph, visit).items():
             (ref,) = rs
             groups[visit, g] = rs
-            axes = sites[g]
+            axes = sites[g][:2] if free_r3_cursor and visit == 5 else sites[g]
             for lane in range(VLEN):
                 fields = {axis[lane] for axis in axes}
                 needed.update(p for p, _ in fields)
                 mapping[ref, graph.slot(ref)[1] + lane] = fields
     rg = set.union(*groups.values())
+    require(
+        len(mix) == 64 * VLEN and all(ref[1] == "alu" and graph.slot(ref)[0] == "^" for ref in mix),
+        "unexpected root XOR census",
+    )
     output = []
     for k in (0, 3, 7, 9, 32):
         selected = {r7[g] for g in range(32 - k, 32)}
@@ -126,5 +130,14 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("program", type=Path)
     p.add_argument("output", type=Path)
+    p.add_argument(
+        "--keep-root-xors",
+        action="store_true",
+        help="Supply the lookup words while paying the existing hash-input XORs",
+    )
+    p.add_argument(
+        "--free-r3-cursor", action="store_true", help="Grant the earlier row at R5 while charging both branch bits"
+    )
     args = p.parse_args()
-    args.output.write_text(json.dumps(measure(args.program), indent=2) + "\n")
+    result = measure(args.program, keep_root_xors=args.keep_root_xors, free_r3_cursor=args.free_r3_cursor)
+    args.output.write_text(json.dumps(result, indent=2) + "\n")

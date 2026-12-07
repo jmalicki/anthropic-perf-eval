@@ -2,6 +2,12 @@
 
 The compiler already spends 1,216 scalar STORE issues routing tree values through memory. The remaining 63 stores are vector stores for setup and output. In 2,432 physical single-instruction deletion tests (1,216 stores on each ABI), deleting the selected store changed exactly one final output value. A cheaper transport has to supply the value that write carried. [Witnesses and rerun instructions below](#reproduction) · [887 source and proof](../parallel-mux-service/README.md)
 
+## Comparison with the public 861
+
+The public executable issues 1,434 stores. Its D6 child and R7 pointer routes together execute 384 vector stores and 768 scalar stores. A branch bit shifts the vector destination by one word. A later bit controls a second write, and scalar stores repair odd positions. A vector reload returns the selected children or complete next pointers. An independent check proved the arriving source field at all 512 reload words on the frozen tape. The native 887 runs a different full-size experiment. Its 1,216 scalar bank stores deliver children and grandchildren as data. The counts alone give no credit toward computing a pointer. [Public engine counts](../public-reference-calendars.md) · [Exact public store and reload proof](https://github.com/jmalicki/anthropic-perf-eval/pull/821)
+
+The opt-in native paired-store lowering has run on ordinary packet fixtures. The original and forced forms took 379 and 393 cycles on a raw-tree target, and 627 and 629 on an anchored-packet target. On an independent eight-query workload CP-SAT compared 33 admissible paired-store placements. It proved 22 cycles using arithmetic or register selection, depending on the input. Forcing four paired-wide homes took 35–36. A separate full-benchmark calculation shows why a joint test matters. Keeping the 883 program’s existing gathers and adding both reloads per group gives a LOAD floor of 867 cycles. The reference also avoids 32 later gathers. [Native paired stores](https://github.com/jmalicki/anthropic-perf-eval/pull/823) · [Matched reduced choices](https://github.com/jmalicki/anthropic-perf-eval/pull/825) · [Full-program reload deadlines](https://github.com/jmalicki/anthropic-perf-eval/pull/828)
+
 ## The observed values
 
 On the full height-ten, 256-item input, twelve R6 VLOADs collect 96 selected children from two possible stores per lane. Thirty-two R7 VLOADs collect 256 selected grandchildren from four possible stores per lane. The abstract interpreter tracks arbitrary input data, zero starting indices, both header layouts, pre-bundle reads and the order of writes within each bundle. It proves that every one of the 1,216 stores can reach only its designated reload lane. No other memory read, including VLOAD padding, can observe it, and no write survives in final memory. Of the 1,216 scalar stores, 352 always write one address and 864 choose between two.
@@ -44,11 +50,23 @@ A separate compiler change places 16 scalar select results directly in two conti
 
 | Groups changed | Physical cycles | Arithmetic lanes | Actual FLOW / STORE | Retained FLOW / STORE after free R5, R9 and shallow results | Joint lower bound |
 |---:|---:|---:|---:|---:|---:|
-| 1 | 891 | 52,859 | 858 / 1,247 | 569 / 1,247 | 857 |
+| 1 (group 14) | 887 | 52,859 | 858 / 1,247 | 569 / 1,247 | 857 |
+| 1 (first selected group) | 891 | 52,859 | 858 / 1,247 | 569 / 1,247 | 857 |
 | 3 | 953 | 52,859 | 886 / 1,183 | 597 / 1,183 | 857 |
 | 7 | 966 | 52,859 | 942 / 1,055 | 653 / 1,055 | 857 |
 
-With seven groups changed, 942 FLOW issues exclude 860 for that complete physical instruction set. Under the joint address and shallow grants, 653 FLOW issues survive, leaving **207** for the replacement computations. Its 665 available STORE slots and the 39-group arithmetic requirement are charged on the same source. A combined choice model can use this comparison to price fewer stores, earlier register selects and the downstream producers together. [Native source revision](https://github.com/jmalicki/anthropic-perf-eval/commit/36873d47aaa0a1829cfa64acd9711977d9a33ba1) · [Full artifacts and joint counts](flow.json)
+Group 14 released 32 STOREs and one LOAD while retaining the initial 887-cycle makespan. With seven groups changed, 942 FLOW issues exclude 860 for that complete physical instruction set. Under the joint address and shallow grants, 653 FLOW issues survive, leaving **207** for the replacement computations. Its 665 available STORE slots and the 39-group arithmetic requirement are charged on the same source. A combined choice model can use this comparison to price fewer stores, earlier register selects and the downstream producers together. [Compiler change and replay](https://github.com/jmalicki/anthropic-perf-eval/pull/886) · [Full artifacts and joint counts](flow.json)
+
+## Charging the hash input
+
+The 857-cycle lower bound above grants the shallow node XORs as well as their lookup words. The public 861 executes 4,096 incoming node XOR lanes. We tested the narrower grant that retains the 512 scalar XORs in the 64 shallow groups while still providing each selected node word and both sets of downstream pointer fields for free. At 860 cycles, the interval after the first tick and before the last has capacity for 51,480 arithmetic lanes. [Public arithmetic trace](../public-hash-traces.md)
+
+| R7 data routes supplied for free | With original R3 row at R5, interior work / floor | With R3 row dependency removed, interior work / floor |
+|---:|---:|---:|
+| 0, 3, 7 or 9 | 51,792 / 866 | 51,476 / 860 |
+| All 32 | 51,757 / 865 | 51,441 / 860 |
+
+With the original R3 row dependency, even supplying all 32 R7 data routes leaves 277 arithmetic lanes over capacity. When R5 is also granted access to the earlier row without computing its packet address, the zero- through nine-group cases leave just four lanes spare. They require changing all 64 R5/R9 address groups under this relaxation. An executable replacement would have to pay for providing the row, delivering the new fields and scheduling the memory traffic. The bounds apply to these choices on the pinned 887 program. [Existing R3 address](paid-root.json) · [Earlier row granted](paid-root-free-cursor.json) · [Compiler experiment with an earlier rank](https://github.com/jmalicki/anthropic-perf-eval/pull/882)
 
 ## Reproduction
 
@@ -59,6 +77,8 @@ d=docs/research/store-routing-887
 PYTHONPATH="$NATIVE:." python "$d/compile.py" "$OUT" 32 29 25 23 0
 PYTHONPATH=. python "$d/observers.py" "$OUT/32" "$OUT/observers.json" --delete
 PYTHONPATH=. python "$d/joint.py" "$OUT/32" "$OUT/joint.json"
+PYTHONPATH=. python "$d/joint.py" "$OUT/32" "$OUT/paid-root.json" --keep-root-xors
+PYTHONPATH=. python "$d/joint.py" "$OUT/32" "$OUT/paid-root-free-cursor.json" --keep-root-xors --free-r3-cursor
 for k in 29 25 23 0; do
   PYTHONPATH=. python docs/research/parallel-mux-service/pointer_inputs.py "$OUT/$k" "$OUT/$k/bound.json"
   PYTHONPATH=. python -m scripts.reschedule_kernel "$OUT/$k/kernel.json" --both-headers --workers 1 \
