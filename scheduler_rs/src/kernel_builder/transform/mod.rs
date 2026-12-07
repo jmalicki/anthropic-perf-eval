@@ -69,6 +69,8 @@ pub(crate) mod address_cse;
 pub(crate) mod boolean_select_fma;
 pub(crate) mod affine_bit_join;
 #[cfg(feature = "cpsat")]
+pub(crate) mod affine_select;
+#[cfg(feature = "cpsat")]
 pub(crate) mod carrier_rebias;
 pub(crate) mod supplied_affine_select;
 #[cfg(feature = "cpsat")]
