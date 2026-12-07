@@ -579,7 +579,8 @@ mod tests {
                 let allocation = assign_addresses(
                     &ops,
                     &AddressAssignConfig {
-                        start_addr: 0,
+                        fixed_vregs: ctx.zero_vreg.into_iter().map(|vreg| (vreg, 0)).collect(),
+                        zero_vreg: ctx.zero_vreg,
                         vreg_def: ops.iter().enumerate().filter_map(|(i, op)| Some((op.dest?, i))).collect(),
                         vector_group_lanes: ctx.vector_group_lanes.clone(),
                         ..Default::default()
@@ -606,10 +607,12 @@ mod tests {
                 }
                 writeln!(
                     std::io::stderr().lock(),
-                    "affine-select pressure={pressure} fixed={fixed:?} status={:?} objective={} bound={:?} peak={peak:?} stats={:?}",
+                    "affine-select pressure={pressure} fixed={fixed:?} status={:?} objective={} bound={:?} chosen={} peak={peak:?} scratch={} stats={:?}",
                     result.status,
                     result.makespan,
                     result.lb_cycles,
+                    resolution.chosen[0],
+                    allocation.peak_live,
                     result.solve_stats
                 )
                 .unwrap();
