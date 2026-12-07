@@ -4,7 +4,6 @@ from collections import defaultdict
 from dataclasses import dataclass, replace
 
 from problem import VLEN
-
 from scripts.research.frozen_region import straight_line_slot_effects
 from scripts.research.scratch_reuse_distance import trace
 
@@ -29,9 +28,15 @@ class Component:
 
 
 class ScratchLayout:
-    """Contiguous operands tie their reaching word versions to one translation."""
+    """Contiguous operands tie their reaching word versions to one translation.
 
-    def __init__(self, tape, size, *, demanded_vstores=()):
+    A validated scalar forwarding maps a removed broadcast to its only observed
+    scratch word. Its exclusive source version now joins the remaining operand
+    lanes at that word. Terminal words pin their reaching versions in place.
+    Demanded VSTORE sources preserve the first two words and the full read bounds.
+    """
+
+    def __init__(self, tape, size, *, scalar_forwarding=None, terminal_words=(), demanded_vstores=()):
         self.tape = tape
         self.size = size
         self.parents = []
@@ -40,6 +45,7 @@ class ScratchLayout:
         self.last_read = []
         self.slots = []
         self.initial_reads = set()
+        scalar_forwarding = scalar_forwarding or {}
         self.store_view_locations = tuple(sorted(set(demanded_vstores)))
         requested = set(self.store_view_locations)
         self.demanded_store_indices = set()
@@ -49,12 +55,23 @@ class ScratchLayout:
         for tick, bundle in enumerate(tape):
             pending = {}
             for engine, slots in bundle.items():
-                for position, slot in enumerate(slots):
-                    demanded = engine == "store" and (tick, position) in requested
+                for index, slot in enumerate(slots):
+                    ref = tick, engine, index
+                    if ref in scalar_forwarding:
+                        destination = scalar_forwarding[ref]
+                        if engine != "valu" or slot[0] != "vbroadcast" or not slot[1] <= destination < slot[1] + VLEN:
+                            raise ValueError("expected one forwarded broadcast word")
+                        if destination in pending:
+                            raise ValueError(f"simultaneous scratch writers at {tick}")
+                        source = active[slot[2]]
+                        self.words[source] = destination
+                        pending[destination] = source
+                        continue
+                    demanded = engine == "store" and (tick, index) in requested
                     if demanded:
                         if slot[0] != "vstore" or not 0 <= slot[2] <= size - VLEN:
                             raise ValueError("demanded source needs a complete physical VSTORE")
-                        requested.remove((tick, position))
+                        requested.remove((tick, index))
                         self.demanded_store_indices.add(len(self.slots))
                     writes, reads = straight_line_slot_effects(engine, slot)
                     operands = []
@@ -88,6 +105,14 @@ class ScratchLayout:
 
         if requested:
             raise ValueError("demanded VSTORE absent from the physical tape")
+        if any(not 0 <= word < size for word in terminal_words):
+            raise ValueError("scratch live-out outside logical extent")
+        live_outs = [(word, active[word]) for word in terminal_words]
+        for _, version in live_outs:
+            self.last_read[version] = 2 * len(tape)
+            if version < size:
+                self.initial_reads.add(version)
+
         by_component = defaultdict(list)
         for version in range(len(self.parents)):
             if version >= size or version in self.initial_reads:
@@ -110,6 +135,12 @@ class ScratchLayout:
         for version in view_bases:
             component = self.components[self.root(version)]
             component.width = max(component.width, self.offsets[version] + VLEN)
+
+        self.fixed_components = {}
+        for word, version in live_outs:
+            root, base = self.root(version), word - self.offsets[version]
+            if self.fixed_components.setdefault(root, base) != base:
+                raise ValueError("inconsistent scratch live-out pins")
 
     def _new(self, word, tick):
         version = len(self.parents)
@@ -183,7 +214,7 @@ def _remove(occupied, component, base):
         occupied[base + offset] &= ~span
 
 
-def _repack_one(component, components, assignment, occupied):
+def _repack_one(component, components, assignment, occupied, fixed):
     """Find a placement that relocates just one previously placed component."""
     owners = [[] for _ in occupied]
     for root, base in assignment.items():
@@ -196,6 +227,8 @@ def _repack_one(component, components, assignment, occupied):
         if len(blockers) != 1:
             continue
         blocker = next(iter(blockers))
+        if blocker in fixed:
+            continue
         previous, old_base = components[blocker], assignment[blocker]
         _remove(occupied, previous, old_base)
         _place(occupied, component, base)
@@ -224,7 +257,15 @@ def allocate(layout, scratch_size, *, reuse_gap=0, repack_one=False):
             for root, component in components.items()
         }
     occupied = [0] * scratch_size
-    assignment = {}
+    fixed = getattr(layout, "fixed_components", {})
+    assignment = dict(fixed)
+    for root, base in fixed.items():
+        comp = components[root]
+        if not 0 <= base <= scratch_size - comp.width or any(
+            occupied[base + offset] & span for offset, span in comp.spans.items()
+        ):
+            raise ValueError("overlapping or out-of-range pinned scratch component")
+        _place(occupied, comp, base)
 
     def priority(item):
         root, component = item
@@ -234,11 +275,13 @@ def allocate(layout, scratch_size, *, reuse_gap=0, repack_one=False):
         return -volume, -component.width, start, root
 
     for root, component in sorted(components.items(), key=priority):
+        if root in fixed:
+            continue
         base = _first_fit(component, occupied)
         if base is not None:
             _place(occupied, component, base)
         elif repack_one:
-            base = _repack_one(component, components, assignment, occupied)
+            base = _repack_one(component, components, assignment, occupied, fixed)
         if base is None:
             raise ValueError(f"no physical scratch placement for component at {component.origin}")
         assignment[root] = base

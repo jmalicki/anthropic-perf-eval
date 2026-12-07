@@ -13,7 +13,7 @@ from scratch_repack import verify
 from scripts.research.scratch_version_layout import ScratchLayout, allocate, verify_versions
 
 
-def r9(tape, ssa, staged):
+def r9(tape, ssa, staged, pointer_delta=0):
     definitions = {o["dest"]: o for o in ssa["ssa_ops"]}
     physical = {o["id"]: o for o in ssa["ops"]}
 
@@ -25,6 +25,7 @@ def r9(tape, ssa, staged):
         op = physical[o["id"]]["slot"]
         return [op[0], *map(int, op[1:])]
 
+    groups = []
     edits = {}
     deletes = {}
     for g in range(32):
@@ -39,7 +40,8 @@ def r9(tape, ssa, staged):
         a, b = src(mid, 1), src(lo, 1)
         for op, c in ((a, -1537), (b, -1535)):
             const = src(op, 0)
-            edits[const["id"]] = const, ["const", sl(const)[1], c & 0xFFFFFFFF]
+            edits[const["id"]] = const, ["const", sl(const)[1], (c - pointer_delta) & 0xFFFFFFFF]
+        groups.append((hs["id"], mid["id"], lo["id"]))
         for k in (1, 2):
             bc = src(hs, k)
             sub = src(bc, 0)
@@ -54,16 +56,33 @@ def r9(tape, ssa, staged):
         slots[slots.index(sl(o))] = new
     for o in deletes.values():
         staged[o["cycle"]][o["engine"]].remove(sl(o))
+    return [[edits[i][1] for i in group] for group in groups]
 
 
-def build(archive, layout=None):
-    tape, ssa, staged, prefix, report = producer.build(archive)
+def build(
+    archive,
+    layout=None,
+    *,
+    aligned=False,
+    uniform_sink=False,
+    pointer_fields=4,
+    stream_anchor=False,
+    slim=None,
+    embed=False,
+    extend=False,
+    d9_groups=(),
+):
+    tape, ssa, staged, prefix, report = (
+        slim.build(archive) if slim else producer.build(archive, aligned=True) if aligned else producer.build(archive)
+    )
     for t, e, i, old, new in readout_patch(tape, ssa):
         # D7 late banks occupy a fresh virtual interval, later globally recolored.
         redirected = [new[0], *(v - 1400 + 1900 if 1400 <= v < 1484 else v for v in new[1:])]
         slots = staged[t][e]
         slots[slots.index(old)] = redirected
-    r9(tape, ssa, staged)
+    if d9_groups and (slim is None or not aligned or not stream_anchor or extend):
+        raise ValueError("joint D9 requires the aligned slim streamed source")
+    d9_sites = r9(tape, ssa, staged, int(aligned))
     idx = Index(ssa)
     cases = [
         f
@@ -78,14 +97,38 @@ def build(archive, layout=None):
     extra = Extra()
     before = defaultdict(list)
     after = defaultdict(list)
-    after[0] = list(prefix)
+    if aligned:
+        after.update({t: list(bs) for t, bs in prefix.items()})
+    else:
+        after[0] = list(prefix)
 
     def pack(code, extra):
+        if d9_groups:
+            from joint_d9 import rewrite
+
+            code = rewrite(code, extra, [d9_sites[i] for i in d9_groups])
         layout = ScratchLayout(code, extra.next)
         physical = layout.lower(allocate(layout, 1536, repack_one=True))
         verify_versions(code, physical, extra.next, 1536)
         return physical, verify(code, physical, source_words=extra.next, budget=1536)
 
+    if stream_anchor:
+        if not aligned:
+            raise ValueError("streamed anchor requires aligned fields")
+        from stream import stream
+
+        return stream(
+            staged,
+            ssa,
+            extra,
+            groups,
+            prefix,
+            layout or pack,
+            negative_four=slim.NEGATIVE_FOUR if slim else None,
+            embed=embed,
+            bank_pointers=report.get("bank_pointers") if embed else None,
+            extend=extend,
+        )
     return consume(
         staged,
         tape,
@@ -102,6 +145,9 @@ def build(archive, layout=None):
         [],
         [],
         bank_saved=True,
+        uniform_sink=uniform_sink,
+        pointer_fields=pointer_fields,
+        late_setup=aligned,
         relayout=layout or pack,
     )
 

@@ -136,6 +136,8 @@ pub struct SsaScratchContext {
     pub packet_anchor_bank_setup: std::collections::BTreeMap<usize, (VReg, VReg, VReg)>,
     /// Per single-anchor bank k: its eight word addresses (`PacketRecord::anchor_bank_count`).
     pub single_anchor_banks: std::collections::BTreeMap<usize, Vec<VReg>>,
+    /// Anchor lanes keyed by target depth, physical region and region-relative word offset.
+    pub packet_staging_addresses: HashMap<(usize, crate::types::MemRegion, i64), VReg>,
     /// Shared (true value, delta, base) vectors of constant-arm SelectChoices, by (true, false).
     pub constant_select_pairs: std::collections::BTreeMap<(i64, i64), (VReg, VReg, VReg)>,
     /// The producer has already mixed its node into the round input.
@@ -274,6 +276,7 @@ impl SsaScratchContext {
             packet_child_bank_route: vec![None; n_groups],
             packet_anchor_bank_setup: Default::default(),
             single_anchor_banks: Default::default(),
+            packet_staging_addresses: Default::default(),
             constant_select_pairs: Default::default(),
             packet_mixed: vec![false; n_groups],
             all_val: vec![None; n_groups],

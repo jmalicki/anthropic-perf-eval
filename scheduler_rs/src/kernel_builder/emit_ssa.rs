@@ -1553,7 +1553,9 @@ pub fn eliminate_ssa_dead_code(
     // ConstChoice and SelectChoice are atomic: we keep/remove encodings as a unit (ConstChoice pair
     // via const_choice_partner; SelectChoice is a single op so no extra handling).
     while let Some(idx) = worklist.pop() {
-        for vreg in ops[idx].reads() {
+        // Before encoding selection, both alternatives' producers must
+        // survive, including a delta that no ordinary operand reads.
+        for vreg in ops[idx].reads().chain(ops[idx].delta_vreg) {
             if Some(vreg) == zero_vreg {
                 continue;
             }

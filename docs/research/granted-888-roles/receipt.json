@@ -1,0 +1,7828 @@
+{
+  "native": [
+    {
+      "seed": 123,
+      "roles": {
+        "broadcast": 208,
+        "constant/setup": 229,
+        "hash": 40960,
+        "hash C5 repair": 1024,
+        "index/address": 1160,
+        "node xor": 3968,
+        "parity": 3072,
+        "select/route": 544,
+        "tree preprocessing": 255
+      },
+      "detail": [
+        [
+          "broadcast",
+          0,
+          "valu",
+          "vbroadcast",
+          64
+        ],
+        [
+          "broadcast",
+          1,
+          "valu",
+          "vbroadcast",
+          16
+        ],
+        [
+          "broadcast",
+          11,
+          "valu",
+          "vbroadcast",
+          8
+        ],
+        [
+          "broadcast",
+          2,
+          "valu",
+          "vbroadcast",
+          32
+        ],
+        [
+          "broadcast",
+          3,
+          "valu",
+          "vbroadcast",
+          32
+        ],
+        [
+          "broadcast",
+          7,
+          "valu",
+          "vbroadcast",
+          8
+        ],
+        [
+          "broadcast",
+          8,
+          "valu",
+          "vbroadcast",
+          40
+        ],
+        [
+          "broadcast",
+          9,
+          "valu",
+          "vbroadcast",
+          8
+        ],
+        [
+          "constant/setup",
+          0,
+          "alu",
+          "+",
+          31
+        ],
+        [
+          "constant/setup",
+          0,
+          "valu",
+          "*",
+          8
+        ],
+        [
+          "constant/setup",
+          0,
+          "valu",
+          "+",
+          24
+        ],
+        [
+          "constant/setup",
+          0,
+          "valu",
+          "<<",
+          8
+        ],
+        [
+          "constant/setup",
+          0,
+          "valu",
+          "==",
+          8
+        ],
+        [
+          "constant/setup",
+          0,
+          "valu",
+          "multiply_add",
+          8
+        ],
+        [
+          "constant/setup",
+          3,
+          "alu",
+          "+",
+          12
+        ],
+        [
+          "constant/setup",
+          3,
+          "alu",
+          "-",
+          11
+        ],
+        [
+          "constant/setup",
+          4,
+          "alu",
+          "+",
+          2
+        ],
+        [
+          "constant/setup",
+          5,
+          "alu",
+          "+",
+          22
+        ],
+        [
+          "constant/setup",
+          6,
+          "alu",
+          "+",
+          26
+        ],
+        [
+          "constant/setup",
+          7,
+          "alu",
+          "+",
+          51
+        ],
+        [
+          "constant/setup",
+          8,
+          "alu",
+          "*",
+          1
+        ],
+        [
+          "constant/setup",
+          8,
+          "alu",
+          "+",
+          4
+        ],
+        [
+          "constant/setup",
+          8,
+          "alu",
+          "-",
+          4
+        ],
+        [
+          "constant/setup",
+          9,
+          "alu",
+          "-",
+          9
+        ],
+        [
+          "hash C5 repair",
+          15,
+          "alu",
+          "^",
+          152
+        ],
+        [
+          "hash C5 repair",
+          15,
+          "valu",
+          "^",
+          104
+        ],
+        [
+          "hash C5 repair",
+          7,
+          "alu",
+          "^",
+          72
+        ],
+        [
+          "hash C5 repair",
+          7,
+          "valu",
+          "^",
+          184
+        ],
+        [
+          "hash C5 repair",
+          8,
+          "alu",
+          "^",
+          112
+        ],
+        [
+          "hash C5 repair",
+          8,
+          "valu",
+          "^",
+          144
+        ],
+        [
+          "hash C5 repair",
+          9,
+          "alu",
+          "^",
+          120
+        ],
+        [
+          "hash C5 repair",
+          9,
+          "valu",
+          "^",
+          136
+        ],
+        [
+          "hash",
+          0,
+          "alu",
+          ">>",
+          192
+        ],
+        [
+          "hash",
+          0,
+          "alu",
+          "^",
+          320
+        ],
+        [
+          "hash",
+          0,
+          "valu",
+          ">>",
+          320
+        ],
+        [
+          "hash",
+          0,
+          "valu",
+          "^",
+          704
+        ],
+        [
+          "hash",
+          0,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          1,
+          "alu",
+          ">>",
+          136
+        ],
+        [
+          "hash",
+          1,
+          "alu",
+          "^",
+          296
+        ],
+        [
+          "hash",
+          1,
+          "valu",
+          ">>",
+          376
+        ],
+        [
+          "hash",
+          1,
+          "valu",
+          "^",
+          728
+        ],
+        [
+          "hash",
+          1,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          10,
+          "alu",
+          ">>",
+          152
+        ],
+        [
+          "hash",
+          10,
+          "alu",
+          "^",
+          144
+        ],
+        [
+          "hash",
+          10,
+          "valu",
+          ">>",
+          360
+        ],
+        [
+          "hash",
+          10,
+          "valu",
+          "^",
+          880
+        ],
+        [
+          "hash",
+          10,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          11,
+          "alu",
+          ">>",
+          160
+        ],
+        [
+          "hash",
+          11,
+          "alu",
+          "^",
+          328
+        ],
+        [
+          "hash",
+          11,
+          "valu",
+          ">>",
+          352
+        ],
+        [
+          "hash",
+          11,
+          "valu",
+          "^",
+          696
+        ],
+        [
+          "hash",
+          11,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          12,
+          "alu",
+          ">>",
+          176
+        ],
+        [
+          "hash",
+          12,
+          "alu",
+          "^",
+          320
+        ],
+        [
+          "hash",
+          12,
+          "valu",
+          ">>",
+          336
+        ],
+        [
+          "hash",
+          12,
+          "valu",
+          "^",
+          704
+        ],
+        [
+          "hash",
+          12,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          13,
+          "alu",
+          ">>",
+          184
+        ],
+        [
+          "hash",
+          13,
+          "alu",
+          "^",
+          368
+        ],
+        [
+          "hash",
+          13,
+          "valu",
+          ">>",
+          328
+        ],
+        [
+          "hash",
+          13,
+          "valu",
+          "^",
+          656
+        ],
+        [
+          "hash",
+          13,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          14,
+          "alu",
+          ">>",
+          144
+        ],
+        [
+          "hash",
+          14,
+          "alu",
+          "^",
+          128
+        ],
+        [
+          "hash",
+          14,
+          "valu",
+          ">>",
+          368
+        ],
+        [
+          "hash",
+          14,
+          "valu",
+          "^",
+          896
+        ],
+        [
+          "hash",
+          14,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          15,
+          "alu",
+          ">>",
+          256
+        ],
+        [
+          "hash",
+          15,
+          "alu",
+          "^",
+          344
+        ],
+        [
+          "hash",
+          15,
+          "valu",
+          ">>",
+          256
+        ],
+        [
+          "hash",
+          15,
+          "valu",
+          "^",
+          680
+        ],
+        [
+          "hash",
+          15,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          2,
+          "alu",
+          ">>",
+          120
+        ],
+        [
+          "hash",
+          2,
+          "alu",
+          "^",
+          288
+        ],
+        [
+          "hash",
+          2,
+          "valu",
+          ">>",
+          392
+        ],
+        [
+          "hash",
+          2,
+          "valu",
+          "^",
+          736
+        ],
+        [
+          "hash",
+          2,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          3,
+          "alu",
+          ">>",
+          96
+        ],
+        [
+          "hash",
+          3,
+          "alu",
+          "^",
+          216
+        ],
+        [
+          "hash",
+          3,
+          "valu",
+          ">>",
+          416
+        ],
+        [
+          "hash",
+          3,
+          "valu",
+          "^",
+          808
+        ],
+        [
+          "hash",
+          3,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          4,
+          "alu",
+          ">>",
+          88
+        ],
+        [
+          "hash",
+          4,
+          "alu",
+          "^",
+          184
+        ],
+        [
+          "hash",
+          4,
+          "valu",
+          ">>",
+          424
+        ],
+        [
+          "hash",
+          4,
+          "valu",
+          "^",
+          840
+        ],
+        [
+          "hash",
+          4,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          5,
+          "alu",
+          ">>",
+          112
+        ],
+        [
+          "hash",
+          5,
+          "alu",
+          "^",
+          168
+        ],
+        [
+          "hash",
+          5,
+          "valu",
+          ">>",
+          400
+        ],
+        [
+          "hash",
+          5,
+          "valu",
+          "^",
+          856
+        ],
+        [
+          "hash",
+          5,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          6,
+          "alu",
+          ">>",
+          64
+        ],
+        [
+          "hash",
+          6,
+          "alu",
+          "^",
+          96
+        ],
+        [
+          "hash",
+          6,
+          "valu",
+          ">>",
+          448
+        ],
+        [
+          "hash",
+          6,
+          "valu",
+          "^",
+          928
+        ],
+        [
+          "hash",
+          6,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          7,
+          "alu",
+          ">>",
+          56
+        ],
+        [
+          "hash",
+          7,
+          "alu",
+          "^",
+          56
+        ],
+        [
+          "hash",
+          7,
+          "valu",
+          ">>",
+          456
+        ],
+        [
+          "hash",
+          7,
+          "valu",
+          "^",
+          968
+        ],
+        [
+          "hash",
+          7,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          8,
+          "alu",
+          ">>",
+          24
+        ],
+        [
+          "hash",
+          8,
+          "alu",
+          "^",
+          80
+        ],
+        [
+          "hash",
+          8,
+          "valu",
+          ">>",
+          488
+        ],
+        [
+          "hash",
+          8,
+          "valu",
+          "^",
+          944
+        ],
+        [
+          "hash",
+          8,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          9,
+          "alu",
+          ">>",
+          112
+        ],
+        [
+          "hash",
+          9,
+          "alu",
+          "^",
+          136
+        ],
+        [
+          "hash",
+          9,
+          "valu",
+          ">>",
+          400
+        ],
+        [
+          "hash",
+          9,
+          "valu",
+          "^",
+          888
+        ],
+        [
+          "hash",
+          9,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "index/address",
+          10,
+          "valu",
+          "multiply_add",
+          256
+        ],
+        [
+          "index/address",
+          14,
+          "valu",
+          "multiply_add",
+          192
+        ],
+        [
+          "index/address",
+          3,
+          "valu",
+          "multiply_add",
+          200
+        ],
+        [
+          "index/address",
+          8,
+          "alu",
+          "-",
+          16
+        ],
+        [
+          "index/address",
+          8,
+          "valu",
+          "-",
+          240
+        ],
+        [
+          "index/address",
+          8,
+          "valu",
+          "multiply_add",
+          256
+        ],
+        [
+          "node xor",
+          0,
+          "alu",
+          "^",
+          88
+        ],
+        [
+          "node xor",
+          0,
+          "valu",
+          "^",
+          168
+        ],
+        [
+          "node xor",
+          1,
+          "alu",
+          "^",
+          64
+        ],
+        [
+          "node xor",
+          1,
+          "valu",
+          "^",
+          192
+        ],
+        [
+          "node xor",
+          10,
+          "alu",
+          "^",
+          256
+        ],
+        [
+          "node xor",
+          11,
+          "alu",
+          "^",
+          72
+        ],
+        [
+          "node xor",
+          11,
+          "valu",
+          "^",
+          184
+        ],
+        [
+          "node xor",
+          12,
+          "alu",
+          "^",
+          80
+        ],
+        [
+          "node xor",
+          12,
+          "valu",
+          "^",
+          176
+        ],
+        [
+          "node xor",
+          13,
+          "alu",
+          "^",
+          104
+        ],
+        [
+          "node xor",
+          13,
+          "valu",
+          "^",
+          152
+        ],
+        [
+          "node xor",
+          14,
+          "alu",
+          "^",
+          192
+        ],
+        [
+          "node xor",
+          15,
+          "alu",
+          "^",
+          256
+        ],
+        [
+          "node xor",
+          2,
+          "alu",
+          "^",
+          72
+        ],
+        [
+          "node xor",
+          2,
+          "valu",
+          "^",
+          184
+        ],
+        [
+          "node xor",
+          3,
+          "alu",
+          "^",
+          192
+        ],
+        [
+          "node xor",
+          4,
+          "alu",
+          "^",
+          256
+        ],
+        [
+          "node xor",
+          5,
+          "alu",
+          "^",
+          256
+        ],
+        [
+          "node xor",
+          6,
+          "alu",
+          "^",
+          168
+        ],
+        [
+          "node xor",
+          6,
+          "valu",
+          "^",
+          88
+        ],
+        [
+          "node xor",
+          7,
+          "alu",
+          "^",
+          40
+        ],
+        [
+          "node xor",
+          7,
+          "valu",
+          "^",
+          216
+        ],
+        [
+          "node xor",
+          8,
+          "alu",
+          "^",
+          256
+        ],
+        [
+          "node xor",
+          9,
+          "alu",
+          "^",
+          256
+        ],
+        [
+          "parity",
+          0,
+          "alu",
+          "&",
+          80
+        ],
+        [
+          "parity",
+          0,
+          "valu",
+          "&",
+          176
+        ],
+        [
+          "parity",
+          1,
+          "alu",
+          "&",
+          72
+        ],
+        [
+          "parity",
+          1,
+          "valu",
+          "&",
+          184
+        ],
+        [
+          "parity",
+          11,
+          "alu",
+          "&",
+          72
+        ],
+        [
+          "parity",
+          11,
+          "valu",
+          "&",
+          184
+        ],
+        [
+          "parity",
+          12,
+          "alu",
+          "&",
+          88
+        ],
+        [
+          "parity",
+          12,
+          "valu",
+          "&",
+          168
+        ],
+        [
+          "parity",
+          13,
+          "alu",
+          "&",
+          88
+        ],
+        [
+          "parity",
+          13,
+          "valu",
+          "&",
+          168
+        ],
+        [
+          "parity",
+          14,
+          "alu",
+          "&",
+          104
+        ],
+        [
+          "parity",
+          14,
+          "valu",
+          "&",
+          152
+        ],
+        [
+          "parity",
+          2,
+          "alu",
+          "&",
+          56
+        ],
+        [
+          "parity",
+          2,
+          "valu",
+          "&",
+          200
+        ],
+        [
+          "parity",
+          3,
+          "alu",
+          "&",
+          112
+        ],
+        [
+          "parity",
+          3,
+          "valu",
+          "&",
+          144
+        ],
+        [
+          "parity",
+          5,
+          "alu",
+          "&",
+          64
+        ],
+        [
+          "parity",
+          5,
+          "valu",
+          "&",
+          192
+        ],
+        [
+          "parity",
+          6,
+          "alu",
+          "&",
+          16
+        ],
+        [
+          "parity",
+          6,
+          "valu",
+          "&",
+          240
+        ],
+        [
+          "parity",
+          7,
+          "alu",
+          "&",
+          16
+        ],
+        [
+          "parity",
+          7,
+          "valu",
+          "&",
+          240
+        ],
+        [
+          "parity",
+          9,
+          "alu",
+          "&",
+          16
+        ],
+        [
+          "parity",
+          9,
+          "valu",
+          "&",
+          240
+        ],
+        [
+          "select/route",
+          15,
+          "alu",
+          "^",
+          192
+        ],
+        [
+          "select/route",
+          4,
+          "alu",
+          "^",
+          192
+        ],
+        [
+          "select/route",
+          6,
+          "alu",
+          "^",
+          160
+        ],
+        [
+          "tree preprocessing",
+          1,
+          "alu",
+          "^",
+          2
+        ],
+        [
+          "tree preprocessing",
+          11,
+          "alu",
+          "^",
+          1
+        ],
+        [
+          "tree preprocessing",
+          2,
+          "alu",
+          "^",
+          4
+        ],
+        [
+          "tree preprocessing",
+          3,
+          "alu",
+          "^",
+          8
+        ],
+        [
+          "tree preprocessing",
+          4,
+          "alu",
+          "^",
+          16
+        ],
+        [
+          "tree preprocessing",
+          5,
+          "alu",
+          "^",
+          32
+        ],
+        [
+          "tree preprocessing",
+          6,
+          "alu",
+          "^",
+          64
+        ],
+        [
+          "tree preprocessing",
+          7,
+          "alu",
+          "^",
+          108
+        ],
+        [
+          "tree preprocessing",
+          null,
+          "alu",
+          "^",
+          20
+        ]
+      ]
+    },
+    {
+      "seed": 9241,
+      "roles": {
+        "broadcast": 208,
+        "constant/setup": 229,
+        "hash": 40960,
+        "hash C5 repair": 1024,
+        "index/address": 1160,
+        "node xor": 3968,
+        "parity": 3072,
+        "select/route": 544,
+        "tree preprocessing": 255
+      },
+      "detail": [
+        [
+          "broadcast",
+          0,
+          "valu",
+          "vbroadcast",
+          64
+        ],
+        [
+          "broadcast",
+          1,
+          "valu",
+          "vbroadcast",
+          16
+        ],
+        [
+          "broadcast",
+          11,
+          "valu",
+          "vbroadcast",
+          8
+        ],
+        [
+          "broadcast",
+          2,
+          "valu",
+          "vbroadcast",
+          32
+        ],
+        [
+          "broadcast",
+          3,
+          "valu",
+          "vbroadcast",
+          32
+        ],
+        [
+          "broadcast",
+          7,
+          "valu",
+          "vbroadcast",
+          8
+        ],
+        [
+          "broadcast",
+          8,
+          "valu",
+          "vbroadcast",
+          40
+        ],
+        [
+          "broadcast",
+          9,
+          "valu",
+          "vbroadcast",
+          8
+        ],
+        [
+          "constant/setup",
+          0,
+          "alu",
+          "+",
+          31
+        ],
+        [
+          "constant/setup",
+          0,
+          "valu",
+          "*",
+          8
+        ],
+        [
+          "constant/setup",
+          0,
+          "valu",
+          "+",
+          24
+        ],
+        [
+          "constant/setup",
+          0,
+          "valu",
+          "<<",
+          8
+        ],
+        [
+          "constant/setup",
+          0,
+          "valu",
+          "==",
+          8
+        ],
+        [
+          "constant/setup",
+          0,
+          "valu",
+          "multiply_add",
+          8
+        ],
+        [
+          "constant/setup",
+          3,
+          "alu",
+          "+",
+          12
+        ],
+        [
+          "constant/setup",
+          3,
+          "alu",
+          "-",
+          11
+        ],
+        [
+          "constant/setup",
+          4,
+          "alu",
+          "+",
+          2
+        ],
+        [
+          "constant/setup",
+          5,
+          "alu",
+          "+",
+          22
+        ],
+        [
+          "constant/setup",
+          6,
+          "alu",
+          "+",
+          26
+        ],
+        [
+          "constant/setup",
+          7,
+          "alu",
+          "+",
+          51
+        ],
+        [
+          "constant/setup",
+          8,
+          "alu",
+          "*",
+          1
+        ],
+        [
+          "constant/setup",
+          8,
+          "alu",
+          "+",
+          4
+        ],
+        [
+          "constant/setup",
+          8,
+          "alu",
+          "-",
+          4
+        ],
+        [
+          "constant/setup",
+          9,
+          "alu",
+          "-",
+          9
+        ],
+        [
+          "hash C5 repair",
+          15,
+          "alu",
+          "^",
+          152
+        ],
+        [
+          "hash C5 repair",
+          15,
+          "valu",
+          "^",
+          104
+        ],
+        [
+          "hash C5 repair",
+          7,
+          "alu",
+          "^",
+          72
+        ],
+        [
+          "hash C5 repair",
+          7,
+          "valu",
+          "^",
+          184
+        ],
+        [
+          "hash C5 repair",
+          8,
+          "alu",
+          "^",
+          112
+        ],
+        [
+          "hash C5 repair",
+          8,
+          "valu",
+          "^",
+          144
+        ],
+        [
+          "hash C5 repair",
+          9,
+          "alu",
+          "^",
+          120
+        ],
+        [
+          "hash C5 repair",
+          9,
+          "valu",
+          "^",
+          136
+        ],
+        [
+          "hash",
+          0,
+          "alu",
+          ">>",
+          192
+        ],
+        [
+          "hash",
+          0,
+          "alu",
+          "^",
+          320
+        ],
+        [
+          "hash",
+          0,
+          "valu",
+          ">>",
+          320
+        ],
+        [
+          "hash",
+          0,
+          "valu",
+          "^",
+          704
+        ],
+        [
+          "hash",
+          0,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          1,
+          "alu",
+          ">>",
+          136
+        ],
+        [
+          "hash",
+          1,
+          "alu",
+          "^",
+          296
+        ],
+        [
+          "hash",
+          1,
+          "valu",
+          ">>",
+          376
+        ],
+        [
+          "hash",
+          1,
+          "valu",
+          "^",
+          728
+        ],
+        [
+          "hash",
+          1,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          10,
+          "alu",
+          ">>",
+          152
+        ],
+        [
+          "hash",
+          10,
+          "alu",
+          "^",
+          144
+        ],
+        [
+          "hash",
+          10,
+          "valu",
+          ">>",
+          360
+        ],
+        [
+          "hash",
+          10,
+          "valu",
+          "^",
+          880
+        ],
+        [
+          "hash",
+          10,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          11,
+          "alu",
+          ">>",
+          160
+        ],
+        [
+          "hash",
+          11,
+          "alu",
+          "^",
+          328
+        ],
+        [
+          "hash",
+          11,
+          "valu",
+          ">>",
+          352
+        ],
+        [
+          "hash",
+          11,
+          "valu",
+          "^",
+          696
+        ],
+        [
+          "hash",
+          11,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          12,
+          "alu",
+          ">>",
+          176
+        ],
+        [
+          "hash",
+          12,
+          "alu",
+          "^",
+          320
+        ],
+        [
+          "hash",
+          12,
+          "valu",
+          ">>",
+          336
+        ],
+        [
+          "hash",
+          12,
+          "valu",
+          "^",
+          704
+        ],
+        [
+          "hash",
+          12,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          13,
+          "alu",
+          ">>",
+          184
+        ],
+        [
+          "hash",
+          13,
+          "alu",
+          "^",
+          368
+        ],
+        [
+          "hash",
+          13,
+          "valu",
+          ">>",
+          328
+        ],
+        [
+          "hash",
+          13,
+          "valu",
+          "^",
+          656
+        ],
+        [
+          "hash",
+          13,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          14,
+          "alu",
+          ">>",
+          144
+        ],
+        [
+          "hash",
+          14,
+          "alu",
+          "^",
+          128
+        ],
+        [
+          "hash",
+          14,
+          "valu",
+          ">>",
+          368
+        ],
+        [
+          "hash",
+          14,
+          "valu",
+          "^",
+          896
+        ],
+        [
+          "hash",
+          14,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          15,
+          "alu",
+          ">>",
+          256
+        ],
+        [
+          "hash",
+          15,
+          "alu",
+          "^",
+          344
+        ],
+        [
+          "hash",
+          15,
+          "valu",
+          ">>",
+          256
+        ],
+        [
+          "hash",
+          15,
+          "valu",
+          "^",
+          680
+        ],
+        [
+          "hash",
+          15,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          2,
+          "alu",
+          ">>",
+          120
+        ],
+        [
+          "hash",
+          2,
+          "alu",
+          "^",
+          288
+        ],
+        [
+          "hash",
+          2,
+          "valu",
+          ">>",
+          392
+        ],
+        [
+          "hash",
+          2,
+          "valu",
+          "^",
+          736
+        ],
+        [
+          "hash",
+          2,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          3,
+          "alu",
+          ">>",
+          96
+        ],
+        [
+          "hash",
+          3,
+          "alu",
+          "^",
+          216
+        ],
+        [
+          "hash",
+          3,
+          "valu",
+          ">>",
+          416
+        ],
+        [
+          "hash",
+          3,
+          "valu",
+          "^",
+          808
+        ],
+        [
+          "hash",
+          3,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          4,
+          "alu",
+          ">>",
+          88
+        ],
+        [
+          "hash",
+          4,
+          "alu",
+          "^",
+          184
+        ],
+        [
+          "hash",
+          4,
+          "valu",
+          ">>",
+          424
+        ],
+        [
+          "hash",
+          4,
+          "valu",
+          "^",
+          840
+        ],
+        [
+          "hash",
+          4,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          5,
+          "alu",
+          ">>",
+          112
+        ],
+        [
+          "hash",
+          5,
+          "alu",
+          "^",
+          168
+        ],
+        [
+          "hash",
+          5,
+          "valu",
+          ">>",
+          400
+        ],
+        [
+          "hash",
+          5,
+          "valu",
+          "^",
+          856
+        ],
+        [
+          "hash",
+          5,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          6,
+          "alu",
+          ">>",
+          64
+        ],
+        [
+          "hash",
+          6,
+          "alu",
+          "^",
+          96
+        ],
+        [
+          "hash",
+          6,
+          "valu",
+          ">>",
+          448
+        ],
+        [
+          "hash",
+          6,
+          "valu",
+          "^",
+          928
+        ],
+        [
+          "hash",
+          6,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          7,
+          "alu",
+          ">>",
+          56
+        ],
+        [
+          "hash",
+          7,
+          "alu",
+          "^",
+          56
+        ],
+        [
+          "hash",
+          7,
+          "valu",
+          ">>",
+          456
+        ],
+        [
+          "hash",
+          7,
+          "valu",
+          "^",
+          968
+        ],
+        [
+          "hash",
+          7,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          8,
+          "alu",
+          ">>",
+          24
+        ],
+        [
+          "hash",
+          8,
+          "alu",
+          "^",
+          80
+        ],
+        [
+          "hash",
+          8,
+          "valu",
+          ">>",
+          488
+        ],
+        [
+          "hash",
+          8,
+          "valu",
+          "^",
+          944
+        ],
+        [
+          "hash",
+          8,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          9,
+          "alu",
+          ">>",
+          112
+        ],
+        [
+          "hash",
+          9,
+          "alu",
+          "^",
+          136
+        ],
+        [
+          "hash",
+          9,
+          "valu",
+          ">>",
+          400
+        ],
+        [
+          "hash",
+          9,
+          "valu",
+          "^",
+          888
+        ],
+        [
+          "hash",
+          9,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "index/address",
+          10,
+          "valu",
+          "multiply_add",
+          256
+        ],
+        [
+          "index/address",
+          14,
+          "valu",
+          "multiply_add",
+          192
+        ],
+        [
+          "index/address",
+          3,
+          "valu",
+          "multiply_add",
+          200
+        ],
+        [
+          "index/address",
+          8,
+          "alu",
+          "-",
+          16
+        ],
+        [
+          "index/address",
+          8,
+          "valu",
+          "-",
+          240
+        ],
+        [
+          "index/address",
+          8,
+          "valu",
+          "multiply_add",
+          256
+        ],
+        [
+          "node xor",
+          0,
+          "alu",
+          "^",
+          88
+        ],
+        [
+          "node xor",
+          0,
+          "valu",
+          "^",
+          168
+        ],
+        [
+          "node xor",
+          1,
+          "alu",
+          "^",
+          64
+        ],
+        [
+          "node xor",
+          1,
+          "valu",
+          "^",
+          192
+        ],
+        [
+          "node xor",
+          10,
+          "alu",
+          "^",
+          256
+        ],
+        [
+          "node xor",
+          11,
+          "alu",
+          "^",
+          72
+        ],
+        [
+          "node xor",
+          11,
+          "valu",
+          "^",
+          184
+        ],
+        [
+          "node xor",
+          12,
+          "alu",
+          "^",
+          80
+        ],
+        [
+          "node xor",
+          12,
+          "valu",
+          "^",
+          176
+        ],
+        [
+          "node xor",
+          13,
+          "alu",
+          "^",
+          104
+        ],
+        [
+          "node xor",
+          13,
+          "valu",
+          "^",
+          152
+        ],
+        [
+          "node xor",
+          14,
+          "alu",
+          "^",
+          192
+        ],
+        [
+          "node xor",
+          15,
+          "alu",
+          "^",
+          256
+        ],
+        [
+          "node xor",
+          2,
+          "alu",
+          "^",
+          72
+        ],
+        [
+          "node xor",
+          2,
+          "valu",
+          "^",
+          184
+        ],
+        [
+          "node xor",
+          3,
+          "alu",
+          "^",
+          192
+        ],
+        [
+          "node xor",
+          4,
+          "alu",
+          "^",
+          256
+        ],
+        [
+          "node xor",
+          5,
+          "alu",
+          "^",
+          256
+        ],
+        [
+          "node xor",
+          6,
+          "alu",
+          "^",
+          168
+        ],
+        [
+          "node xor",
+          6,
+          "valu",
+          "^",
+          88
+        ],
+        [
+          "node xor",
+          7,
+          "alu",
+          "^",
+          40
+        ],
+        [
+          "node xor",
+          7,
+          "valu",
+          "^",
+          216
+        ],
+        [
+          "node xor",
+          8,
+          "alu",
+          "^",
+          256
+        ],
+        [
+          "node xor",
+          9,
+          "alu",
+          "^",
+          256
+        ],
+        [
+          "parity",
+          0,
+          "alu",
+          "&",
+          80
+        ],
+        [
+          "parity",
+          0,
+          "valu",
+          "&",
+          176
+        ],
+        [
+          "parity",
+          1,
+          "alu",
+          "&",
+          72
+        ],
+        [
+          "parity",
+          1,
+          "valu",
+          "&",
+          184
+        ],
+        [
+          "parity",
+          11,
+          "alu",
+          "&",
+          72
+        ],
+        [
+          "parity",
+          11,
+          "valu",
+          "&",
+          184
+        ],
+        [
+          "parity",
+          12,
+          "alu",
+          "&",
+          88
+        ],
+        [
+          "parity",
+          12,
+          "valu",
+          "&",
+          168
+        ],
+        [
+          "parity",
+          13,
+          "alu",
+          "&",
+          88
+        ],
+        [
+          "parity",
+          13,
+          "valu",
+          "&",
+          168
+        ],
+        [
+          "parity",
+          14,
+          "alu",
+          "&",
+          104
+        ],
+        [
+          "parity",
+          14,
+          "valu",
+          "&",
+          152
+        ],
+        [
+          "parity",
+          2,
+          "alu",
+          "&",
+          56
+        ],
+        [
+          "parity",
+          2,
+          "valu",
+          "&",
+          200
+        ],
+        [
+          "parity",
+          3,
+          "alu",
+          "&",
+          112
+        ],
+        [
+          "parity",
+          3,
+          "valu",
+          "&",
+          144
+        ],
+        [
+          "parity",
+          5,
+          "alu",
+          "&",
+          64
+        ],
+        [
+          "parity",
+          5,
+          "valu",
+          "&",
+          192
+        ],
+        [
+          "parity",
+          6,
+          "alu",
+          "&",
+          16
+        ],
+        [
+          "parity",
+          6,
+          "valu",
+          "&",
+          240
+        ],
+        [
+          "parity",
+          7,
+          "alu",
+          "&",
+          16
+        ],
+        [
+          "parity",
+          7,
+          "valu",
+          "&",
+          240
+        ],
+        [
+          "parity",
+          9,
+          "alu",
+          "&",
+          16
+        ],
+        [
+          "parity",
+          9,
+          "valu",
+          "&",
+          240
+        ],
+        [
+          "select/route",
+          15,
+          "alu",
+          "^",
+          192
+        ],
+        [
+          "select/route",
+          4,
+          "alu",
+          "^",
+          192
+        ],
+        [
+          "select/route",
+          6,
+          "alu",
+          "^",
+          160
+        ],
+        [
+          "tree preprocessing",
+          1,
+          "alu",
+          "^",
+          2
+        ],
+        [
+          "tree preprocessing",
+          11,
+          "alu",
+          "^",
+          1
+        ],
+        [
+          "tree preprocessing",
+          2,
+          "alu",
+          "^",
+          4
+        ],
+        [
+          "tree preprocessing",
+          3,
+          "alu",
+          "^",
+          8
+        ],
+        [
+          "tree preprocessing",
+          4,
+          "alu",
+          "^",
+          16
+        ],
+        [
+          "tree preprocessing",
+          5,
+          "alu",
+          "^",
+          32
+        ],
+        [
+          "tree preprocessing",
+          6,
+          "alu",
+          "^",
+          64
+        ],
+        [
+          "tree preprocessing",
+          7,
+          "alu",
+          "^",
+          108
+        ],
+        [
+          "tree preprocessing",
+          null,
+          "alu",
+          "^",
+          20
+        ]
+      ]
+    }
+  ],
+  "donor": [
+    {
+      "seed": 123,
+      "roles": {
+        "broadcast": 48,
+        "constant/setup": 244,
+        "dead": 15,
+        "dispatch key": 16,
+        "hash": 40960,
+        "hash C5 repair": 768,
+        "index/address": 1248,
+        "node xor": 4096,
+        "parity": 3580,
+        "select/route": 12,
+        "tree preprocessing": 512
+      },
+      "detail": [
+        [
+          "broadcast",
+          0,
+          "valu",
+          "vbroadcast",
+          40
+        ],
+        [
+          "broadcast",
+          3,
+          "valu",
+          "vbroadcast",
+          8
+        ],
+        [
+          "constant/setup",
+          0,
+          "alu",
+          "*",
+          1
+        ],
+        [
+          "constant/setup",
+          0,
+          "alu",
+          "+",
+          30
+        ],
+        [
+          "constant/setup",
+          0,
+          "alu",
+          "-",
+          1
+        ],
+        [
+          "constant/setup",
+          0,
+          "alu",
+          "//",
+          1
+        ],
+        [
+          "constant/setup",
+          0,
+          "alu",
+          "<<",
+          1
+        ],
+        [
+          "constant/setup",
+          0,
+          "alu",
+          "==",
+          1
+        ],
+        [
+          "constant/setup",
+          0,
+          "alu",
+          "|",
+          3
+        ],
+        [
+          "constant/setup",
+          0,
+          "valu",
+          "+",
+          8
+        ],
+        [
+          "constant/setup",
+          0,
+          "valu",
+          "==",
+          8
+        ],
+        [
+          "constant/setup",
+          0,
+          "valu",
+          "multiply_add",
+          10
+        ],
+        [
+          "constant/setup",
+          1,
+          "alu",
+          "%",
+          1
+        ],
+        [
+          "constant/setup",
+          1,
+          "alu",
+          "-",
+          1
+        ],
+        [
+          "constant/setup",
+          1,
+          "alu",
+          "==",
+          1
+        ],
+        [
+          "constant/setup",
+          1,
+          "alu",
+          "^",
+          1
+        ],
+        [
+          "constant/setup",
+          1,
+          "alu",
+          "cdiv",
+          1
+        ],
+        [
+          "constant/setup",
+          1,
+          "valu",
+          "multiply_add",
+          2
+        ],
+        [
+          "constant/setup",
+          2,
+          "alu",
+          "+",
+          1
+        ],
+        [
+          "constant/setup",
+          2,
+          "alu",
+          "-",
+          1
+        ],
+        [
+          "constant/setup",
+          2,
+          "valu",
+          "-",
+          8
+        ],
+        [
+          "constant/setup",
+          2,
+          "valu",
+          "multiply_add",
+          1
+        ],
+        [
+          "constant/setup",
+          3,
+          "alu",
+          "+",
+          19
+        ],
+        [
+          "constant/setup",
+          3,
+          "alu",
+          "-",
+          3
+        ],
+        [
+          "constant/setup",
+          3,
+          "alu",
+          "cdiv",
+          1
+        ],
+        [
+          "constant/setup",
+          3,
+          "alu",
+          "|",
+          1
+        ],
+        [
+          "constant/setup",
+          5,
+          "alu",
+          "&",
+          1
+        ],
+        [
+          "constant/setup",
+          5,
+          "alu",
+          "+",
+          22
+        ],
+        [
+          "constant/setup",
+          5,
+          "alu",
+          "-",
+          1
+        ],
+        [
+          "constant/setup",
+          5,
+          "alu",
+          "^",
+          1
+        ],
+        [
+          "constant/setup",
+          5,
+          "alu",
+          "cdiv",
+          1
+        ],
+        [
+          "constant/setup",
+          5,
+          "alu",
+          "|",
+          1
+        ],
+        [
+          "constant/setup",
+          6,
+          "alu",
+          "+",
+          13
+        ],
+        [
+          "constant/setup",
+          6,
+          "alu",
+          "^",
+          4
+        ],
+        [
+          "constant/setup",
+          6,
+          "valu",
+          "multiply_add",
+          1
+        ],
+        [
+          "constant/setup",
+          7,
+          "alu",
+          "%",
+          2
+        ],
+        [
+          "constant/setup",
+          7,
+          "alu",
+          "&",
+          1
+        ],
+        [
+          "constant/setup",
+          7,
+          "alu",
+          "+",
+          66
+        ],
+        [
+          "constant/setup",
+          7,
+          "alu",
+          "-",
+          2
+        ],
+        [
+          "constant/setup",
+          7,
+          "alu",
+          "==",
+          2
+        ],
+        [
+          "constant/setup",
+          7,
+          "alu",
+          "|",
+          3
+        ],
+        [
+          "constant/setup",
+          7,
+          "valu",
+          "multiply_add",
+          7
+        ],
+        [
+          "constant/setup",
+          8,
+          "alu",
+          "^",
+          1
+        ],
+        [
+          "constant/setup",
+          8,
+          "alu",
+          "cdiv",
+          1
+        ],
+        [
+          "constant/setup",
+          9,
+          "alu",
+          "==",
+          4
+        ],
+        [
+          "constant/setup",
+          null,
+          "alu",
+          "+",
+          4
+        ],
+        [
+          "dead",
+          null,
+          "alu",
+          "+",
+          4
+        ],
+        [
+          "dead",
+          null,
+          "valu",
+          "multiply_add",
+          11
+        ],
+        [
+          "dispatch key",
+          null,
+          "valu",
+          "multiply_add",
+          16
+        ],
+        [
+          "hash C5 repair",
+          15,
+          "alu",
+          "^",
+          160
+        ],
+        [
+          "hash C5 repair",
+          15,
+          "valu",
+          "^",
+          96
+        ],
+        [
+          "hash C5 repair",
+          8,
+          "alu",
+          "^",
+          152
+        ],
+        [
+          "hash C5 repair",
+          8,
+          "valu",
+          "^",
+          104
+        ],
+        [
+          "hash C5 repair",
+          9,
+          "alu",
+          "^",
+          88
+        ],
+        [
+          "hash C5 repair",
+          9,
+          "valu",
+          "^",
+          168
+        ],
+        [
+          "hash",
+          0,
+          "alu",
+          ">>",
+          216
+        ],
+        [
+          "hash",
+          0,
+          "alu",
+          "^",
+          448
+        ],
+        [
+          "hash",
+          0,
+          "valu",
+          ">>",
+          296
+        ],
+        [
+          "hash",
+          0,
+          "valu",
+          "^",
+          576
+        ],
+        [
+          "hash",
+          0,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          1,
+          "alu",
+          ">>",
+          128
+        ],
+        [
+          "hash",
+          1,
+          "alu",
+          "^",
+          248
+        ],
+        [
+          "hash",
+          1,
+          "valu",
+          ">>",
+          384
+        ],
+        [
+          "hash",
+          1,
+          "valu",
+          "^",
+          776
+        ],
+        [
+          "hash",
+          1,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          10,
+          "alu",
+          ">>",
+          56
+        ],
+        [
+          "hash",
+          10,
+          "alu",
+          "^",
+          120
+        ],
+        [
+          "hash",
+          10,
+          "valu",
+          ">>",
+          456
+        ],
+        [
+          "hash",
+          10,
+          "valu",
+          "^",
+          904
+        ],
+        [
+          "hash",
+          10,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          11,
+          "alu",
+          ">>",
+          80
+        ],
+        [
+          "hash",
+          11,
+          "alu",
+          "^",
+          200
+        ],
+        [
+          "hash",
+          11,
+          "valu",
+          ">>",
+          432
+        ],
+        [
+          "hash",
+          11,
+          "valu",
+          "^",
+          824
+        ],
+        [
+          "hash",
+          11,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          12,
+          "alu",
+          ">>",
+          184
+        ],
+        [
+          "hash",
+          12,
+          "alu",
+          "^",
+          368
+        ],
+        [
+          "hash",
+          12,
+          "valu",
+          ">>",
+          328
+        ],
+        [
+          "hash",
+          12,
+          "valu",
+          "^",
+          656
+        ],
+        [
+          "hash",
+          12,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          13,
+          "alu",
+          ">>",
+          304
+        ],
+        [
+          "hash",
+          13,
+          "alu",
+          "^",
+          496
+        ],
+        [
+          "hash",
+          13,
+          "valu",
+          ">>",
+          208
+        ],
+        [
+          "hash",
+          13,
+          "valu",
+          "^",
+          528
+        ],
+        [
+          "hash",
+          13,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          14,
+          "alu",
+          ">>",
+          56
+        ],
+        [
+          "hash",
+          14,
+          "alu",
+          "^",
+          128
+        ],
+        [
+          "hash",
+          14,
+          "valu",
+          ">>",
+          456
+        ],
+        [
+          "hash",
+          14,
+          "valu",
+          "^",
+          896
+        ],
+        [
+          "hash",
+          14,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          15,
+          "alu",
+          ">>",
+          184
+        ],
+        [
+          "hash",
+          15,
+          "alu",
+          "^",
+          328
+        ],
+        [
+          "hash",
+          15,
+          "valu",
+          ">>",
+          328
+        ],
+        [
+          "hash",
+          15,
+          "valu",
+          "^",
+          696
+        ],
+        [
+          "hash",
+          15,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          2,
+          "alu",
+          ">>",
+          56
+        ],
+        [
+          "hash",
+          2,
+          "alu",
+          "^",
+          88
+        ],
+        [
+          "hash",
+          2,
+          "valu",
+          ">>",
+          456
+        ],
+        [
+          "hash",
+          2,
+          "valu",
+          "^",
+          936
+        ],
+        [
+          "hash",
+          2,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          3,
+          "alu",
+          ">>",
+          48
+        ],
+        [
+          "hash",
+          3,
+          "alu",
+          "^",
+          104
+        ],
+        [
+          "hash",
+          3,
+          "valu",
+          ">>",
+          464
+        ],
+        [
+          "hash",
+          3,
+          "valu",
+          "^",
+          920
+        ],
+        [
+          "hash",
+          3,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          4,
+          "alu",
+          ">>",
+          48
+        ],
+        [
+          "hash",
+          4,
+          "alu",
+          "^",
+          88
+        ],
+        [
+          "hash",
+          4,
+          "valu",
+          ">>",
+          464
+        ],
+        [
+          "hash",
+          4,
+          "valu",
+          "^",
+          936
+        ],
+        [
+          "hash",
+          4,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          5,
+          "alu",
+          ">>",
+          160
+        ],
+        [
+          "hash",
+          5,
+          "alu",
+          "^",
+          328
+        ],
+        [
+          "hash",
+          5,
+          "valu",
+          ">>",
+          352
+        ],
+        [
+          "hash",
+          5,
+          "valu",
+          "^",
+          696
+        ],
+        [
+          "hash",
+          5,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          6,
+          "alu",
+          "^",
+          16
+        ],
+        [
+          "hash",
+          6,
+          "valu",
+          ">>",
+          512
+        ],
+        [
+          "hash",
+          6,
+          "valu",
+          "^",
+          1008
+        ],
+        [
+          "hash",
+          6,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          7,
+          "alu",
+          ">>",
+          104
+        ],
+        [
+          "hash",
+          7,
+          "alu",
+          "^",
+          160
+        ],
+        [
+          "hash",
+          7,
+          "valu",
+          ">>",
+          408
+        ],
+        [
+          "hash",
+          7,
+          "valu",
+          "^",
+          864
+        ],
+        [
+          "hash",
+          7,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          8,
+          "alu",
+          ">>",
+          80
+        ],
+        [
+          "hash",
+          8,
+          "alu",
+          "^",
+          176
+        ],
+        [
+          "hash",
+          8,
+          "valu",
+          ">>",
+          432
+        ],
+        [
+          "hash",
+          8,
+          "valu",
+          "^",
+          848
+        ],
+        [
+          "hash",
+          8,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          9,
+          "alu",
+          ">>",
+          48
+        ],
+        [
+          "hash",
+          9,
+          "alu",
+          "^",
+          64
+        ],
+        [
+          "hash",
+          9,
+          "valu",
+          ">>",
+          464
+        ],
+        [
+          "hash",
+          9,
+          "valu",
+          "^",
+          960
+        ],
+        [
+          "hash",
+          9,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "index/address",
+          10,
+          "valu",
+          "multiply_add",
+          256
+        ],
+        [
+          "index/address",
+          14,
+          "valu",
+          "multiply_add",
+          224
+        ],
+        [
+          "index/address",
+          3,
+          "valu",
+          "multiply_add",
+          256
+        ],
+        [
+          "index/address",
+          5,
+          "valu",
+          "multiply_add",
+          256
+        ],
+        [
+          "index/address",
+          9,
+          "alu",
+          "-",
+          72
+        ],
+        [
+          "index/address",
+          9,
+          "valu",
+          "-",
+          184
+        ],
+        [
+          "node xor",
+          0,
+          "alu",
+          "^",
+          96
+        ],
+        [
+          "node xor",
+          0,
+          "valu",
+          "^",
+          160
+        ],
+        [
+          "node xor",
+          1,
+          "alu",
+          "^",
+          40
+        ],
+        [
+          "node xor",
+          1,
+          "valu",
+          "^",
+          216
+        ],
+        [
+          "node xor",
+          10,
+          "alu",
+          "^",
+          240
+        ],
+        [
+          "node xor",
+          10,
+          "valu",
+          "^",
+          16
+        ],
+        [
+          "node xor",
+          11,
+          "alu",
+          "^",
+          48
+        ],
+        [
+          "node xor",
+          11,
+          "valu",
+          "^",
+          208
+        ],
+        [
+          "node xor",
+          12,
+          "alu",
+          "^",
+          48
+        ],
+        [
+          "node xor",
+          12,
+          "valu",
+          "^",
+          208
+        ],
+        [
+          "node xor",
+          13,
+          "alu",
+          "^",
+          88
+        ],
+        [
+          "node xor",
+          13,
+          "valu",
+          "^",
+          168
+        ],
+        [
+          "node xor",
+          14,
+          "alu",
+          "^",
+          256
+        ],
+        [
+          "node xor",
+          15,
+          "alu",
+          "^",
+          248
+        ],
+        [
+          "node xor",
+          15,
+          "valu",
+          "^",
+          8
+        ],
+        [
+          "node xor",
+          2,
+          "alu",
+          "^",
+          24
+        ],
+        [
+          "node xor",
+          2,
+          "valu",
+          "^",
+          232
+        ],
+        [
+          "node xor",
+          3,
+          "alu",
+          "^",
+          256
+        ],
+        [
+          "node xor",
+          4,
+          "alu",
+          "^",
+          256
+        ],
+        [
+          "node xor",
+          5,
+          "alu",
+          "^",
+          256
+        ],
+        [
+          "node xor",
+          6,
+          "valu",
+          "^",
+          256
+        ],
+        [
+          "node xor",
+          7,
+          "alu",
+          "^",
+          256
+        ],
+        [
+          "node xor",
+          8,
+          "alu",
+          "^",
+          256
+        ],
+        [
+          "node xor",
+          9,
+          "alu",
+          "^",
+          256
+        ],
+        [
+          "parity",
+          0,
+          "alu",
+          "&",
+          96
+        ],
+        [
+          "parity",
+          0,
+          "valu",
+          "&",
+          160
+        ],
+        [
+          "parity",
+          1,
+          "alu",
+          "&",
+          56
+        ],
+        [
+          "parity",
+          1,
+          "valu",
+          "&",
+          200
+        ],
+        [
+          "parity",
+          11,
+          "alu",
+          "&",
+          64
+        ],
+        [
+          "parity",
+          11,
+          "valu",
+          "&",
+          192
+        ],
+        [
+          "parity",
+          12,
+          "alu",
+          "&",
+          88
+        ],
+        [
+          "parity",
+          12,
+          "valu",
+          "&",
+          168
+        ],
+        [
+          "parity",
+          13,
+          "alu",
+          "&",
+          24
+        ],
+        [
+          "parity",
+          13,
+          "alu",
+          "|",
+          184
+        ],
+        [
+          "parity",
+          13,
+          "valu",
+          "&",
+          8
+        ],
+        [
+          "parity",
+          13,
+          "valu",
+          "|",
+          40
+        ],
+        [
+          "parity",
+          14,
+          "alu",
+          "&",
+          156
+        ],
+        [
+          "parity",
+          14,
+          "valu",
+          "&",
+          96
+        ],
+        [
+          "parity",
+          2,
+          "alu",
+          "|",
+          24
+        ],
+        [
+          "parity",
+          2,
+          "valu",
+          "|",
+          232
+        ],
+        [
+          "parity",
+          3,
+          "alu",
+          "&",
+          40
+        ],
+        [
+          "parity",
+          3,
+          "valu",
+          "&",
+          216
+        ],
+        [
+          "parity",
+          4,
+          "alu",
+          "|",
+          24
+        ],
+        [
+          "parity",
+          4,
+          "valu",
+          "|",
+          232
+        ],
+        [
+          "parity",
+          5,
+          "alu",
+          "&",
+          256
+        ],
+        [
+          "parity",
+          6,
+          "alu",
+          "&",
+          256
+        ],
+        [
+          "parity",
+          7,
+          "alu",
+          "&",
+          48
+        ],
+        [
+          "parity",
+          7,
+          "valu",
+          "&",
+          208
+        ],
+        [
+          "parity",
+          8,
+          "alu",
+          "&",
+          48
+        ],
+        [
+          "parity",
+          8,
+          "valu",
+          "&",
+          208
+        ],
+        [
+          "parity",
+          9,
+          "alu",
+          "&",
+          8
+        ],
+        [
+          "parity",
+          9,
+          "valu",
+          "&",
+          248
+        ],
+        [
+          "select/route",
+          15,
+          "alu",
+          "%",
+          4
+        ],
+        [
+          "select/route",
+          15,
+          "alu",
+          "&",
+          4
+        ],
+        [
+          "select/route",
+          15,
+          "alu",
+          "^",
+          4
+        ],
+        [
+          "tree preprocessing",
+          1,
+          "alu",
+          "^",
+          2
+        ],
+        [
+          "tree preprocessing",
+          11,
+          "alu",
+          "^",
+          1
+        ],
+        [
+          "tree preprocessing",
+          2,
+          "alu",
+          "^",
+          4
+        ],
+        [
+          "tree preprocessing",
+          3,
+          "alu",
+          "^",
+          8
+        ],
+        [
+          "tree preprocessing",
+          4,
+          "alu",
+          "^",
+          16
+        ],
+        [
+          "tree preprocessing",
+          5,
+          "alu",
+          "^",
+          32
+        ],
+        [
+          "tree preprocessing",
+          6,
+          "alu",
+          "^",
+          63
+        ],
+        [
+          "tree preprocessing",
+          7,
+          "alu",
+          "^",
+          108
+        ],
+        [
+          "tree preprocessing",
+          8,
+          "alu",
+          "^",
+          216
+        ],
+        [
+          "tree preprocessing",
+          9,
+          "alu",
+          "+",
+          1
+        ],
+        [
+          "tree preprocessing",
+          null,
+          "alu",
+          "^",
+          61
+        ]
+      ]
+    },
+    {
+      "seed": 9241,
+      "roles": {
+        "broadcast": 48,
+        "constant/setup": 241,
+        "dead": 19,
+        "dispatch key": 16,
+        "hash": 40960,
+        "hash C5 repair": 768,
+        "index/address": 1248,
+        "node xor": 4096,
+        "parity": 3580,
+        "select/route": 12,
+        "tree preprocessing": 511
+      },
+      "detail": [
+        [
+          "broadcast",
+          0,
+          "valu",
+          "vbroadcast",
+          40
+        ],
+        [
+          "broadcast",
+          3,
+          "valu",
+          "vbroadcast",
+          8
+        ],
+        [
+          "constant/setup",
+          0,
+          "alu",
+          "*",
+          1
+        ],
+        [
+          "constant/setup",
+          0,
+          "alu",
+          "+",
+          30
+        ],
+        [
+          "constant/setup",
+          0,
+          "alu",
+          "-",
+          1
+        ],
+        [
+          "constant/setup",
+          0,
+          "alu",
+          "//",
+          1
+        ],
+        [
+          "constant/setup",
+          0,
+          "alu",
+          "<<",
+          1
+        ],
+        [
+          "constant/setup",
+          0,
+          "alu",
+          "==",
+          1
+        ],
+        [
+          "constant/setup",
+          0,
+          "alu",
+          "|",
+          3
+        ],
+        [
+          "constant/setup",
+          0,
+          "valu",
+          "+",
+          8
+        ],
+        [
+          "constant/setup",
+          0,
+          "valu",
+          "==",
+          8
+        ],
+        [
+          "constant/setup",
+          0,
+          "valu",
+          "multiply_add",
+          10
+        ],
+        [
+          "constant/setup",
+          1,
+          "alu",
+          "%",
+          1
+        ],
+        [
+          "constant/setup",
+          1,
+          "alu",
+          "-",
+          1
+        ],
+        [
+          "constant/setup",
+          1,
+          "alu",
+          "==",
+          1
+        ],
+        [
+          "constant/setup",
+          1,
+          "alu",
+          "^",
+          1
+        ],
+        [
+          "constant/setup",
+          1,
+          "alu",
+          "cdiv",
+          1
+        ],
+        [
+          "constant/setup",
+          1,
+          "valu",
+          "multiply_add",
+          2
+        ],
+        [
+          "constant/setup",
+          2,
+          "alu",
+          "+",
+          1
+        ],
+        [
+          "constant/setup",
+          2,
+          "alu",
+          "-",
+          1
+        ],
+        [
+          "constant/setup",
+          2,
+          "valu",
+          "-",
+          8
+        ],
+        [
+          "constant/setup",
+          2,
+          "valu",
+          "multiply_add",
+          1
+        ],
+        [
+          "constant/setup",
+          3,
+          "alu",
+          "+",
+          19
+        ],
+        [
+          "constant/setup",
+          3,
+          "alu",
+          "-",
+          3
+        ],
+        [
+          "constant/setup",
+          3,
+          "alu",
+          "cdiv",
+          1
+        ],
+        [
+          "constant/setup",
+          3,
+          "alu",
+          "|",
+          1
+        ],
+        [
+          "constant/setup",
+          5,
+          "alu",
+          "&",
+          1
+        ],
+        [
+          "constant/setup",
+          5,
+          "alu",
+          "+",
+          22
+        ],
+        [
+          "constant/setup",
+          5,
+          "alu",
+          "-",
+          1
+        ],
+        [
+          "constant/setup",
+          5,
+          "alu",
+          "^",
+          1
+        ],
+        [
+          "constant/setup",
+          5,
+          "alu",
+          "cdiv",
+          1
+        ],
+        [
+          "constant/setup",
+          5,
+          "alu",
+          "|",
+          1
+        ],
+        [
+          "constant/setup",
+          6,
+          "alu",
+          "+",
+          13
+        ],
+        [
+          "constant/setup",
+          6,
+          "alu",
+          "^",
+          4
+        ],
+        [
+          "constant/setup",
+          6,
+          "valu",
+          "multiply_add",
+          1
+        ],
+        [
+          "constant/setup",
+          7,
+          "alu",
+          "%",
+          2
+        ],
+        [
+          "constant/setup",
+          7,
+          "alu",
+          "&",
+          1
+        ],
+        [
+          "constant/setup",
+          7,
+          "alu",
+          "+",
+          63
+        ],
+        [
+          "constant/setup",
+          7,
+          "alu",
+          "-",
+          2
+        ],
+        [
+          "constant/setup",
+          7,
+          "alu",
+          "==",
+          2
+        ],
+        [
+          "constant/setup",
+          7,
+          "alu",
+          "|",
+          3
+        ],
+        [
+          "constant/setup",
+          7,
+          "valu",
+          "multiply_add",
+          7
+        ],
+        [
+          "constant/setup",
+          8,
+          "alu",
+          "^",
+          1
+        ],
+        [
+          "constant/setup",
+          8,
+          "alu",
+          "cdiv",
+          1
+        ],
+        [
+          "constant/setup",
+          9,
+          "alu",
+          "==",
+          4
+        ],
+        [
+          "constant/setup",
+          null,
+          "alu",
+          "+",
+          4
+        ],
+        [
+          "dead",
+          null,
+          "alu",
+          "+",
+          7
+        ],
+        [
+          "dead",
+          null,
+          "alu",
+          "^",
+          1
+        ],
+        [
+          "dead",
+          null,
+          "valu",
+          "multiply_add",
+          11
+        ],
+        [
+          "dispatch key",
+          null,
+          "valu",
+          "multiply_add",
+          16
+        ],
+        [
+          "hash C5 repair",
+          15,
+          "alu",
+          "^",
+          160
+        ],
+        [
+          "hash C5 repair",
+          15,
+          "valu",
+          "^",
+          96
+        ],
+        [
+          "hash C5 repair",
+          8,
+          "alu",
+          "^",
+          152
+        ],
+        [
+          "hash C5 repair",
+          8,
+          "valu",
+          "^",
+          104
+        ],
+        [
+          "hash C5 repair",
+          9,
+          "alu",
+          "^",
+          88
+        ],
+        [
+          "hash C5 repair",
+          9,
+          "valu",
+          "^",
+          168
+        ],
+        [
+          "hash",
+          0,
+          "alu",
+          ">>",
+          216
+        ],
+        [
+          "hash",
+          0,
+          "alu",
+          "^",
+          448
+        ],
+        [
+          "hash",
+          0,
+          "valu",
+          ">>",
+          296
+        ],
+        [
+          "hash",
+          0,
+          "valu",
+          "^",
+          576
+        ],
+        [
+          "hash",
+          0,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          1,
+          "alu",
+          ">>",
+          128
+        ],
+        [
+          "hash",
+          1,
+          "alu",
+          "^",
+          248
+        ],
+        [
+          "hash",
+          1,
+          "valu",
+          ">>",
+          384
+        ],
+        [
+          "hash",
+          1,
+          "valu",
+          "^",
+          776
+        ],
+        [
+          "hash",
+          1,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          10,
+          "alu",
+          ">>",
+          56
+        ],
+        [
+          "hash",
+          10,
+          "alu",
+          "^",
+          120
+        ],
+        [
+          "hash",
+          10,
+          "valu",
+          ">>",
+          456
+        ],
+        [
+          "hash",
+          10,
+          "valu",
+          "^",
+          904
+        ],
+        [
+          "hash",
+          10,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          11,
+          "alu",
+          ">>",
+          80
+        ],
+        [
+          "hash",
+          11,
+          "alu",
+          "^",
+          200
+        ],
+        [
+          "hash",
+          11,
+          "valu",
+          ">>",
+          432
+        ],
+        [
+          "hash",
+          11,
+          "valu",
+          "^",
+          824
+        ],
+        [
+          "hash",
+          11,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          12,
+          "alu",
+          ">>",
+          184
+        ],
+        [
+          "hash",
+          12,
+          "alu",
+          "^",
+          368
+        ],
+        [
+          "hash",
+          12,
+          "valu",
+          ">>",
+          328
+        ],
+        [
+          "hash",
+          12,
+          "valu",
+          "^",
+          656
+        ],
+        [
+          "hash",
+          12,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          13,
+          "alu",
+          ">>",
+          304
+        ],
+        [
+          "hash",
+          13,
+          "alu",
+          "^",
+          496
+        ],
+        [
+          "hash",
+          13,
+          "valu",
+          ">>",
+          208
+        ],
+        [
+          "hash",
+          13,
+          "valu",
+          "^",
+          528
+        ],
+        [
+          "hash",
+          13,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          14,
+          "alu",
+          ">>",
+          56
+        ],
+        [
+          "hash",
+          14,
+          "alu",
+          "^",
+          128
+        ],
+        [
+          "hash",
+          14,
+          "valu",
+          ">>",
+          456
+        ],
+        [
+          "hash",
+          14,
+          "valu",
+          "^",
+          896
+        ],
+        [
+          "hash",
+          14,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          15,
+          "alu",
+          ">>",
+          184
+        ],
+        [
+          "hash",
+          15,
+          "alu",
+          "^",
+          328
+        ],
+        [
+          "hash",
+          15,
+          "valu",
+          ">>",
+          328
+        ],
+        [
+          "hash",
+          15,
+          "valu",
+          "^",
+          696
+        ],
+        [
+          "hash",
+          15,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          2,
+          "alu",
+          ">>",
+          56
+        ],
+        [
+          "hash",
+          2,
+          "alu",
+          "^",
+          88
+        ],
+        [
+          "hash",
+          2,
+          "valu",
+          ">>",
+          456
+        ],
+        [
+          "hash",
+          2,
+          "valu",
+          "^",
+          936
+        ],
+        [
+          "hash",
+          2,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          3,
+          "alu",
+          ">>",
+          48
+        ],
+        [
+          "hash",
+          3,
+          "alu",
+          "^",
+          104
+        ],
+        [
+          "hash",
+          3,
+          "valu",
+          ">>",
+          464
+        ],
+        [
+          "hash",
+          3,
+          "valu",
+          "^",
+          920
+        ],
+        [
+          "hash",
+          3,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          4,
+          "alu",
+          ">>",
+          48
+        ],
+        [
+          "hash",
+          4,
+          "alu",
+          "^",
+          88
+        ],
+        [
+          "hash",
+          4,
+          "valu",
+          ">>",
+          464
+        ],
+        [
+          "hash",
+          4,
+          "valu",
+          "^",
+          936
+        ],
+        [
+          "hash",
+          4,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          5,
+          "alu",
+          ">>",
+          160
+        ],
+        [
+          "hash",
+          5,
+          "alu",
+          "^",
+          328
+        ],
+        [
+          "hash",
+          5,
+          "valu",
+          ">>",
+          352
+        ],
+        [
+          "hash",
+          5,
+          "valu",
+          "^",
+          696
+        ],
+        [
+          "hash",
+          5,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          6,
+          "alu",
+          "^",
+          16
+        ],
+        [
+          "hash",
+          6,
+          "valu",
+          ">>",
+          512
+        ],
+        [
+          "hash",
+          6,
+          "valu",
+          "^",
+          1008
+        ],
+        [
+          "hash",
+          6,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          7,
+          "alu",
+          ">>",
+          104
+        ],
+        [
+          "hash",
+          7,
+          "alu",
+          "^",
+          160
+        ],
+        [
+          "hash",
+          7,
+          "valu",
+          ">>",
+          408
+        ],
+        [
+          "hash",
+          7,
+          "valu",
+          "^",
+          864
+        ],
+        [
+          "hash",
+          7,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          8,
+          "alu",
+          ">>",
+          80
+        ],
+        [
+          "hash",
+          8,
+          "alu",
+          "^",
+          176
+        ],
+        [
+          "hash",
+          8,
+          "valu",
+          ">>",
+          432
+        ],
+        [
+          "hash",
+          8,
+          "valu",
+          "^",
+          848
+        ],
+        [
+          "hash",
+          8,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "hash",
+          9,
+          "alu",
+          ">>",
+          48
+        ],
+        [
+          "hash",
+          9,
+          "alu",
+          "^",
+          64
+        ],
+        [
+          "hash",
+          9,
+          "valu",
+          ">>",
+          464
+        ],
+        [
+          "hash",
+          9,
+          "valu",
+          "^",
+          960
+        ],
+        [
+          "hash",
+          9,
+          "valu",
+          "multiply_add",
+          1024
+        ],
+        [
+          "index/address",
+          10,
+          "valu",
+          "multiply_add",
+          256
+        ],
+        [
+          "index/address",
+          14,
+          "valu",
+          "multiply_add",
+          224
+        ],
+        [
+          "index/address",
+          3,
+          "valu",
+          "multiply_add",
+          256
+        ],
+        [
+          "index/address",
+          5,
+          "valu",
+          "multiply_add",
+          256
+        ],
+        [
+          "index/address",
+          9,
+          "alu",
+          "-",
+          72
+        ],
+        [
+          "index/address",
+          9,
+          "valu",
+          "-",
+          184
+        ],
+        [
+          "node xor",
+          0,
+          "alu",
+          "^",
+          96
+        ],
+        [
+          "node xor",
+          0,
+          "valu",
+          "^",
+          160
+        ],
+        [
+          "node xor",
+          1,
+          "alu",
+          "^",
+          40
+        ],
+        [
+          "node xor",
+          1,
+          "valu",
+          "^",
+          216
+        ],
+        [
+          "node xor",
+          10,
+          "alu",
+          "^",
+          240
+        ],
+        [
+          "node xor",
+          10,
+          "valu",
+          "^",
+          16
+        ],
+        [
+          "node xor",
+          11,
+          "alu",
+          "^",
+          48
+        ],
+        [
+          "node xor",
+          11,
+          "valu",
+          "^",
+          208
+        ],
+        [
+          "node xor",
+          12,
+          "alu",
+          "^",
+          48
+        ],
+        [
+          "node xor",
+          12,
+          "valu",
+          "^",
+          208
+        ],
+        [
+          "node xor",
+          13,
+          "alu",
+          "^",
+          88
+        ],
+        [
+          "node xor",
+          13,
+          "valu",
+          "^",
+          168
+        ],
+        [
+          "node xor",
+          14,
+          "alu",
+          "^",
+          256
+        ],
+        [
+          "node xor",
+          15,
+          "alu",
+          "^",
+          248
+        ],
+        [
+          "node xor",
+          15,
+          "valu",
+          "^",
+          8
+        ],
+        [
+          "node xor",
+          2,
+          "alu",
+          "^",
+          24
+        ],
+        [
+          "node xor",
+          2,
+          "valu",
+          "^",
+          232
+        ],
+        [
+          "node xor",
+          3,
+          "alu",
+          "^",
+          256
+        ],
+        [
+          "node xor",
+          4,
+          "alu",
+          "^",
+          256
+        ],
+        [
+          "node xor",
+          5,
+          "alu",
+          "^",
+          256
+        ],
+        [
+          "node xor",
+          6,
+          "valu",
+          "^",
+          256
+        ],
+        [
+          "node xor",
+          7,
+          "alu",
+          "^",
+          256
+        ],
+        [
+          "node xor",
+          8,
+          "alu",
+          "^",
+          256
+        ],
+        [
+          "node xor",
+          9,
+          "alu",
+          "^",
+          256
+        ],
+        [
+          "parity",
+          0,
+          "alu",
+          "&",
+          96
+        ],
+        [
+          "parity",
+          0,
+          "valu",
+          "&",
+          160
+        ],
+        [
+          "parity",
+          1,
+          "alu",
+          "&",
+          56
+        ],
+        [
+          "parity",
+          1,
+          "valu",
+          "&",
+          200
+        ],
+        [
+          "parity",
+          11,
+          "alu",
+          "&",
+          64
+        ],
+        [
+          "parity",
+          11,
+          "valu",
+          "&",
+          192
+        ],
+        [
+          "parity",
+          12,
+          "alu",
+          "&",
+          88
+        ],
+        [
+          "parity",
+          12,
+          "valu",
+          "&",
+          168
+        ],
+        [
+          "parity",
+          13,
+          "alu",
+          "&",
+          24
+        ],
+        [
+          "parity",
+          13,
+          "alu",
+          "|",
+          184
+        ],
+        [
+          "parity",
+          13,
+          "valu",
+          "&",
+          8
+        ],
+        [
+          "parity",
+          13,
+          "valu",
+          "|",
+          40
+        ],
+        [
+          "parity",
+          14,
+          "alu",
+          "&",
+          156
+        ],
+        [
+          "parity",
+          14,
+          "valu",
+          "&",
+          96
+        ],
+        [
+          "parity",
+          2,
+          "alu",
+          "|",
+          24
+        ],
+        [
+          "parity",
+          2,
+          "valu",
+          "|",
+          232
+        ],
+        [
+          "parity",
+          3,
+          "alu",
+          "&",
+          40
+        ],
+        [
+          "parity",
+          3,
+          "valu",
+          "&",
+          216
+        ],
+        [
+          "parity",
+          4,
+          "alu",
+          "|",
+          24
+        ],
+        [
+          "parity",
+          4,
+          "valu",
+          "|",
+          232
+        ],
+        [
+          "parity",
+          5,
+          "alu",
+          "&",
+          256
+        ],
+        [
+          "parity",
+          6,
+          "alu",
+          "&",
+          256
+        ],
+        [
+          "parity",
+          7,
+          "alu",
+          "&",
+          48
+        ],
+        [
+          "parity",
+          7,
+          "valu",
+          "&",
+          208
+        ],
+        [
+          "parity",
+          8,
+          "alu",
+          "&",
+          48
+        ],
+        [
+          "parity",
+          8,
+          "valu",
+          "&",
+          208
+        ],
+        [
+          "parity",
+          9,
+          "alu",
+          "&",
+          8
+        ],
+        [
+          "parity",
+          9,
+          "valu",
+          "&",
+          248
+        ],
+        [
+          "select/route",
+          15,
+          "alu",
+          "%",
+          4
+        ],
+        [
+          "select/route",
+          15,
+          "alu",
+          "&",
+          4
+        ],
+        [
+          "select/route",
+          15,
+          "alu",
+          "^",
+          4
+        ],
+        [
+          "tree preprocessing",
+          1,
+          "alu",
+          "^",
+          2
+        ],
+        [
+          "tree preprocessing",
+          11,
+          "alu",
+          "^",
+          1
+        ],
+        [
+          "tree preprocessing",
+          2,
+          "alu",
+          "^",
+          4
+        ],
+        [
+          "tree preprocessing",
+          3,
+          "alu",
+          "^",
+          8
+        ],
+        [
+          "tree preprocessing",
+          4,
+          "alu",
+          "^",
+          16
+        ],
+        [
+          "tree preprocessing",
+          5,
+          "alu",
+          "^",
+          32
+        ],
+        [
+          "tree preprocessing",
+          6,
+          "alu",
+          "^",
+          63
+        ],
+        [
+          "tree preprocessing",
+          7,
+          "alu",
+          "^",
+          108
+        ],
+        [
+          "tree preprocessing",
+          8,
+          "alu",
+          "^",
+          216
+        ],
+        [
+          "tree preprocessing",
+          9,
+          "alu",
+          "+",
+          1
+        ],
+        [
+          "tree preprocessing",
+          null,
+          "alu",
+          "^",
+          60
+        ]
+      ]
+    }
+  ],
+  "identities": {
+    "source": "223cdc2f2ba31b22ae06508f7117579a18b08062ff258d45afabf5d746bb4e10",
+    "kernel": "60f8f2cc2f33750e479681a719ea42aba96dbcf7424dbde320a8732b5b2782de",
+    "donor": "e25422b9281428cbde21b50e12606a9d672e9c34ecf706ed186b18c98572b4d4",
+    "witness": "90404d4309bf9805c0018c9bc69a4eea8ff17ec2c383df1d92b3427048b89ac7"
+  },
+  "setup_search": {
+    "targets": 206,
+    "sets_tested": 64,
+    "removed": [
+      {
+        "producer": 16,
+        "ssa_id": 4729,
+        "source_info": {
+          "group": null,
+          "iter": null,
+          "phase": "xor",
+          "round": 6,
+          "tree_depth": 6
+        },
+        "pc": 2,
+        "engine": "alu",
+        "slot": [
+          "+",
+          377,
+          7,
+          681
+        ],
+        "writes": [
+          377
+        ],
+        "value_by_header_7_and_8": [
+          [
+            2318
+          ],
+          [
+            2319
+          ]
+        ],
+        "aliased_operands": [
+          {
+            "reader_pc": 3,
+            "reader_slot": [
+              "+",
+              25,
+              377,
+              0
+            ],
+            "operand": 2,
+            "new_word": 1449,
+            "supplier_issues": [
+              {
+                "pc": 2,
+                "slot": [
+                  "+",
+                  1449,
+                  7,
+                  681
+                ],
+                "issue": 15
+              }
+            ]
+          },
+          {
+            "reader_pc": 9,
+            "reader_slot": [
+              "+",
+              26,
+              377,
+              433
+            ],
+            "operand": 2,
+            "new_word": 25,
+            "supplier_issues": [
+              {
+                "pc": 3,
+                "slot": [
+                  "+",
+                  25,
+                  377,
+                  0
+                ],
+                "issue": 34
+              }
+            ]
+          },
+          {
+            "reader_pc": 9,
+            "reader_slot": [
+              "+",
+              31,
+              377,
+              434
+            ],
+            "operand": 2,
+            "new_word": 25,
+            "supplier_issues": [
+              {
+                "pc": 3,
+                "slot": [
+                  "+",
+                  25,
+                  377,
+                  0
+                ],
+                "issue": 34
+              }
+            ]
+          },
+          {
+            "reader_pc": 11,
+            "reader_slot": [
+              "+",
+              29,
+              377,
+              546
+            ],
+            "operand": 2,
+            "new_word": 25,
+            "supplier_issues": [
+              {
+                "pc": 3,
+                "slot": [
+                  "+",
+                  25,
+                  377,
+                  0
+                ],
+                "issue": 34
+              }
+            ]
+          },
+          {
+            "reader_pc": 11,
+            "reader_slot": [
+              "+",
+              30,
+              377,
+              594
+            ],
+            "operand": 2,
+            "new_word": 25,
+            "supplier_issues": [
+              {
+                "pc": 3,
+                "slot": [
+                  "+",
+                  25,
+                  377,
+                  0
+                ],
+                "issue": 34
+              }
+            ]
+          },
+          {
+            "reader_pc": 13,
+            "reader_slot": [
+              "+",
+              32,
+              377,
+              482
+            ],
+            "operand": 2,
+            "new_word": 25,
+            "supplier_issues": [
+              {
+                "pc": 3,
+                "slot": [
+                  "+",
+                  25,
+                  377,
+                  0
+                ],
+                "issue": 34
+              }
+            ]
+          },
+          {
+            "reader_pc": 14,
+            "reader_slot": [
+              "+",
+              27,
+              377,
+              435
+            ],
+            "operand": 2,
+            "new_word": 25,
+            "supplier_issues": [
+              {
+                "pc": 3,
+                "slot": [
+                  "+",
+                  25,
+                  377,
+                  0
+                ],
+                "issue": 34
+              }
+            ]
+          },
+          {
+            "reader_pc": 15,
+            "reader_slot": [
+              "+",
+              28,
+              377,
+              547
+            ],
+            "operand": 2,
+            "new_word": 25,
+            "supplier_issues": [
+              {
+                "pc": 3,
+                "slot": [
+                  "+",
+                  25,
+                  377,
+                  0
+                ],
+                "issue": 34
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "producer": 65,
+        "ssa_id": 5613,
+        "source_info": {
+          "group": 1,
+          "iter": 0,
+          "phase": "tree_access",
+          "round": 7,
+          "tree_depth": 7
+        },
+        "pc": 5,
+        "engine": "alu",
+        "slot": [
+          "+",
+          1452,
+          7,
+          682
+        ],
+        "writes": [
+          1452
+        ],
+        "value_by_header_7_and_8": [
+          [
+            2326
+          ],
+          [
+            2327
+          ]
+        ],
+        "aliased_operands": [
+          {
+            "reader_pc": 6,
+            "reader_slot": [
+              "+",
+              217,
+              1452,
+              0
+            ],
+            "operand": 2,
+            "new_word": 1450,
+            "supplier_issues": [
+              {
+                "pc": 4,
+                "slot": [
+                  "+",
+                  1450,
+                  7,
+                  682
+                ],
+                "issue": 49
+              }
+            ]
+          },
+          {
+            "reader_pc": 11,
+            "reader_slot": [
+              "+",
+              218,
+              1452,
+              433
+            ],
+            "operand": 2,
+            "new_word": 217,
+            "supplier_issues": [
+              {
+                "pc": 6,
+                "slot": [
+                  "+",
+                  217,
+                  1452,
+                  0
+                ],
+                "issue": 85
+              }
+            ]
+          },
+          {
+            "reader_pc": 11,
+            "reader_slot": [
+              "+",
+              221,
+              1452,
+              546
+            ],
+            "operand": 2,
+            "new_word": 217,
+            "supplier_issues": [
+              {
+                "pc": 6,
+                "slot": [
+                  "+",
+                  217,
+                  1452,
+                  0
+                ],
+                "issue": 85
+              }
+            ]
+          },
+          {
+            "reader_pc": 11,
+            "reader_slot": [
+              "+",
+              223,
+              1452,
+              434
+            ],
+            "operand": 2,
+            "new_word": 217,
+            "supplier_issues": [
+              {
+                "pc": 6,
+                "slot": [
+                  "+",
+                  217,
+                  1452,
+                  0
+                ],
+                "issue": 85
+              }
+            ]
+          },
+          {
+            "reader_pc": 12,
+            "reader_slot": [
+              "+",
+              219,
+              1452,
+              435
+            ],
+            "operand": 2,
+            "new_word": 217,
+            "supplier_issues": [
+              {
+                "pc": 6,
+                "slot": [
+                  "+",
+                  217,
+                  1452,
+                  0
+                ],
+                "issue": 85
+              }
+            ]
+          },
+          {
+            "reader_pc": 12,
+            "reader_slot": [
+              "+",
+              222,
+              1452,
+              594
+            ],
+            "operand": 2,
+            "new_word": 217,
+            "supplier_issues": [
+              {
+                "pc": 6,
+                "slot": [
+                  "+",
+                  217,
+                  1452,
+                  0
+                ],
+                "issue": 85
+              }
+            ]
+          },
+          {
+            "reader_pc": 13,
+            "reader_slot": [
+              "+",
+              224,
+              1452,
+              482
+            ],
+            "operand": 2,
+            "new_word": 217,
+            "supplier_issues": [
+              {
+                "pc": 6,
+                "slot": [
+                  "+",
+                  217,
+                  1452,
+                  0
+                ],
+                "issue": 85
+              }
+            ]
+          },
+          {
+            "reader_pc": 15,
+            "reader_slot": [
+              "+",
+              220,
+              1452,
+              547
+            ],
+            "operand": 2,
+            "new_word": 217,
+            "supplier_issues": [
+              {
+                "pc": 6,
+                "slot": [
+                  "+",
+                  217,
+                  1452,
+                  0
+                ],
+                "issue": 85
+              }
+            ]
+          },
+          {
+            "reader_pc": 112,
+            "reader_slot": [
+              "vload",
+              17,
+              1452
+            ],
+            "operand": 2,
+            "new_word": 217,
+            "supplier_issues": [
+              {
+                "pc": 6,
+                "slot": [
+                  "+",
+                  217,
+                  1452,
+                  0
+                ],
+                "issue": 85
+              }
+            ]
+          },
+          {
+            "reader_pc": 188,
+            "reader_slot": [
+              "vload",
+              17,
+              1452
+            ],
+            "operand": 2,
+            "new_word": 217,
+            "supplier_issues": [
+              {
+                "pc": 6,
+                "slot": [
+                  "+",
+                  217,
+                  1452,
+                  0
+                ],
+                "issue": 85
+              }
+            ]
+          },
+          {
+            "reader_pc": 284,
+            "reader_slot": [
+              "vload",
+              65,
+              1452
+            ],
+            "operand": 2,
+            "new_word": 217,
+            "supplier_issues": [
+              {
+                "pc": 6,
+                "slot": [
+                  "+",
+                  217,
+                  1452,
+                  0
+                ],
+                "issue": 85
+              }
+            ]
+          },
+          {
+            "reader_pc": 381,
+            "reader_slot": [
+              "vload",
+              65,
+              1452
+            ],
+            "operand": 2,
+            "new_word": 217,
+            "supplier_issues": [
+              {
+                "pc": 6,
+                "slot": [
+                  "+",
+                  217,
+                  1452,
+                  0
+                ],
+                "issue": 85
+              }
+            ]
+          },
+          {
+            "reader_pc": 465,
+            "reader_slot": [
+              "vload",
+              17,
+              1452
+            ],
+            "operand": 2,
+            "new_word": 217,
+            "supplier_issues": [
+              {
+                "pc": 6,
+                "slot": [
+                  "+",
+                  217,
+                  1452,
+                  0
+                ],
+                "issue": 85
+              }
+            ]
+          },
+          {
+            "reader_pc": 564,
+            "reader_slot": [
+              "vload",
+              985,
+              1452
+            ],
+            "operand": 2,
+            "new_word": 217,
+            "supplier_issues": [
+              {
+                "pc": 6,
+                "slot": [
+                  "+",
+                  217,
+                  1452,
+                  0
+                ],
+                "issue": 85
+              }
+            ]
+          },
+          {
+            "reader_pc": 656,
+            "reader_slot": [
+              "vload",
+              321,
+              1452
+            ],
+            "operand": 2,
+            "new_word": 217,
+            "supplier_issues": [
+              {
+                "pc": 6,
+                "slot": [
+                  "+",
+                  217,
+                  1452,
+                  0
+                ],
+                "issue": 85
+              }
+            ]
+          },
+          {
+            "reader_pc": 745,
+            "reader_slot": [
+              "vload",
+              65,
+              1452
+            ],
+            "operand": 2,
+            "new_word": 1450,
+            "supplier_issues": [
+              {
+                "pc": 4,
+                "slot": [
+                  "+",
+                  1450,
+                  7,
+                  682
+                ],
+                "issue": 49
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "producer": 90,
+        "ssa_id": 84,
+        "source_info": {
+          "group": null,
+          "iter": null,
+          "phase": "load_data",
+          "round": null,
+          "tree_depth": null
+        },
+        "pc": 7,
+        "engine": "alu",
+        "slot": [
+          "+",
+          1454,
+          7,
+          722
+        ],
+        "writes": [
+          1454
+        ],
+        "value_by_header_7_and_8": [
+          [
+            2342
+          ],
+          [
+            2343
+          ]
+        ],
+        "aliased_operands": [
+          {
+            "reader_pc": 8,
+            "reader_slot": [
+              "vload",
+              17,
+              1454
+            ],
+            "operand": 2,
+            "new_word": 1453,
+            "supplier_issues": [
+              {
+                "pc": 7,
+                "slot": [
+                  "+",
+                  1453,
+                  7,
+                  722
+                ],
+                "issue": 96
+              }
+            ]
+          },
+          {
+            "reader_pc": 16,
+            "reader_slot": [
+              "+",
+              1460,
+              1454,
+              483
+            ],
+            "operand": 2,
+            "new_word": 265,
+            "supplier_issues": [
+              {
+                "pc": 8,
+                "slot": [
+                  "+",
+                  265,
+                  1453,
+                  0
+                ],
+                "issue": 121
+              }
+            ]
+          },
+          {
+            "reader_pc": 22,
+            "reader_slot": [
+              "+",
+              1469,
+              1454,
+              596
+            ],
+            "operand": 2,
+            "new_word": 265,
+            "supplier_issues": [
+              {
+                "pc": 8,
+                "slot": [
+                  "+",
+                  265,
+                  1453,
+                  0
+                ],
+                "issue": 121
+              }
+            ]
+          },
+          {
+            "reader_pc": 804,
+            "reader_slot": [
+              "vstore",
+              1454,
+              585
+            ],
+            "operand": 1,
+            "new_word": 1453,
+            "supplier_issues": [
+              {
+                "pc": 7,
+                "slot": [
+                  "+",
+                  1453,
+                  7,
+                  722
+                ],
+                "issue": 96
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "producer": 198,
+        "ssa_id": 5658,
+        "source_info": {
+          "group": 2,
+          "iter": 0,
+          "phase": "tree_access",
+          "round": 7,
+          "tree_depth": 7
+        },
+        "pc": 12,
+        "engine": "alu",
+        "slot": [
+          "+",
+          1458,
+          7,
+          313
+        ],
+        "writes": [
+          1458
+        ],
+        "value_by_header_7_and_8": [
+          [
+            2334
+          ],
+          [
+            2335
+          ]
+        ],
+        "aliased_operands": [
+          {
+            "reader_pc": 14,
+            "reader_slot": [
+              "+",
+              314,
+              1458,
+              433
+            ],
+            "operand": 2,
+            "new_word": 1451,
+            "supplier_issues": [
+              {
+                "pc": 4,
+                "slot": [
+                  "+",
+                  1451,
+                  1449,
+                  682
+                ],
+                "issue": 50
+              }
+            ]
+          },
+          {
+            "reader_pc": 14,
+            "reader_slot": [
+              "+",
+              315,
+              1458,
+              435
+            ],
+            "operand": 2,
+            "new_word": 1451,
+            "supplier_issues": [
+              {
+                "pc": 4,
+                "slot": [
+                  "+",
+                  1451,
+                  1449,
+                  682
+                ],
+                "issue": 50
+              }
+            ]
+          },
+          {
+            "reader_pc": 14,
+            "reader_slot": [
+              "+",
+              316,
+              1458,
+              547
+            ],
+            "operand": 2,
+            "new_word": 1451,
+            "supplier_issues": [
+              {
+                "pc": 4,
+                "slot": [
+                  "+",
+                  1451,
+                  1449,
+                  682
+                ],
+                "issue": 50
+              }
+            ]
+          },
+          {
+            "reader_pc": 15,
+            "reader_slot": [
+              "+",
+              313,
+              1458,
+              0
+            ],
+            "operand": 2,
+            "new_word": 1451,
+            "supplier_issues": [
+              {
+                "pc": 4,
+                "slot": [
+                  "+",
+                  1451,
+                  1449,
+                  682
+                ],
+                "issue": 50
+              }
+            ]
+          },
+          {
+            "reader_pc": 15,
+            "reader_slot": [
+              "+",
+              317,
+              1458,
+              546
+            ],
+            "operand": 2,
+            "new_word": 1451,
+            "supplier_issues": [
+              {
+                "pc": 4,
+                "slot": [
+                  "+",
+                  1451,
+                  1449,
+                  682
+                ],
+                "issue": 50
+              }
+            ]
+          },
+          {
+            "reader_pc": 15,
+            "reader_slot": [
+              "+",
+              320,
+              1458,
+              482
+            ],
+            "operand": 2,
+            "new_word": 1451,
+            "supplier_issues": [
+              {
+                "pc": 4,
+                "slot": [
+                  "+",
+                  1451,
+                  1449,
+                  682
+                ],
+                "issue": 50
+              }
+            ]
+          },
+          {
+            "reader_pc": 16,
+            "reader_slot": [
+              "+",
+              318,
+              1458,
+              594
+            ],
+            "operand": 2,
+            "new_word": 313,
+            "supplier_issues": [
+              {
+                "pc": 15,
+                "slot": [
+                  "+",
+                  313,
+                  1458,
+                  0
+                ],
+                "issue": 262
+              }
+            ]
+          },
+          {
+            "reader_pc": 16,
+            "reader_slot": [
+              "+",
+              319,
+              1458,
+              434
+            ],
+            "operand": 2,
+            "new_word": 313,
+            "supplier_issues": [
+              {
+                "pc": 15,
+                "slot": [
+                  "+",
+                  313,
+                  1458,
+                  0
+                ],
+                "issue": 262
+              }
+            ]
+          },
+          {
+            "reader_pc": 124,
+            "reader_slot": [
+              "vload",
+              113,
+              1458
+            ],
+            "operand": 2,
+            "new_word": 313,
+            "supplier_issues": [
+              {
+                "pc": 15,
+                "slot": [
+                  "+",
+                  313,
+                  1458,
+                  0
+                ],
+                "issue": 262
+              }
+            ]
+          },
+          {
+            "reader_pc": 214,
+            "reader_slot": [
+              "vload",
+              17,
+              1458
+            ],
+            "operand": 2,
+            "new_word": 313,
+            "supplier_issues": [
+              {
+                "pc": 15,
+                "slot": [
+                  "+",
+                  313,
+                  1458,
+                  0
+                ],
+                "issue": 262
+              }
+            ]
+          },
+          {
+            "reader_pc": 309,
+            "reader_slot": [
+              "vload",
+              17,
+              1458
+            ],
+            "operand": 2,
+            "new_word": 313,
+            "supplier_issues": [
+              {
+                "pc": 15,
+                "slot": [
+                  "+",
+                  313,
+                  1458,
+                  0
+                ],
+                "issue": 262
+              }
+            ]
+          },
+          {
+            "reader_pc": 401,
+            "reader_slot": [
+              "vload",
+              353,
+              1458
+            ],
+            "operand": 2,
+            "new_word": 313,
+            "supplier_issues": [
+              {
+                "pc": 15,
+                "slot": [
+                  "+",
+                  313,
+                  1458,
+                  0
+                ],
+                "issue": 262
+              }
+            ]
+          },
+          {
+            "reader_pc": 477,
+            "reader_slot": [
+              "vload",
+              65,
+              1458
+            ],
+            "operand": 2,
+            "new_word": 313,
+            "supplier_issues": [
+              {
+                "pc": 15,
+                "slot": [
+                  "+",
+                  313,
+                  1458,
+                  0
+                ],
+                "issue": 262
+              }
+            ]
+          },
+          {
+            "reader_pc": 585,
+            "reader_slot": [
+              "vload",
+              1097,
+              1458
+            ],
+            "operand": 2,
+            "new_word": 313,
+            "supplier_issues": [
+              {
+                "pc": 15,
+                "slot": [
+                  "+",
+                  313,
+                  1458,
+                  0
+                ],
+                "issue": 262
+              }
+            ]
+          },
+          {
+            "reader_pc": 683,
+            "reader_slot": [
+              "vload",
+              169,
+              1458
+            ],
+            "operand": 2,
+            "new_word": 313,
+            "supplier_issues": [
+              {
+                "pc": 15,
+                "slot": [
+                  "+",
+                  313,
+                  1458,
+                  0
+                ],
+                "issue": 262
+              }
+            ]
+          },
+          {
+            "reader_pc": 759,
+            "reader_slot": [
+              "vload",
+              17,
+              1458
+            ],
+            "operand": 2,
+            "new_word": 1451,
+            "supplier_issues": [
+              {
+                "pc": 4,
+                "slot": [
+                  "+",
+                  1451,
+                  1449,
+                  682
+                ],
+                "issue": 50
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "producer": 310,
+        "ssa_id": 4738,
+        "source_info": {
+          "group": null,
+          "iter": null,
+          "phase": "xor",
+          "round": 6,
+          "tree_depth": 6
+        },
+        "pc": 17,
+        "engine": "alu",
+        "slot": [
+          "+",
+          1463,
+          7,
+          411
+        ],
+        "writes": [
+          1463
+        ],
+        "value_by_header_7_and_8": [
+          [
+            2350
+          ],
+          [
+            2351
+          ]
+        ],
+        "aliased_operands": [
+          {
+            "reader_pc": 18,
+            "reader_slot": [
+              "+",
+              466,
+              1463,
+              433
+            ],
+            "operand": 2,
+            "new_word": 1455,
+            "supplier_issues": [
+              {
+                "pc": 10,
+                "slot": [
+                  "+",
+                  1455,
+                  1449,
+                  299
+                ],
+                "issue": 148
+              }
+            ]
+          },
+          {
+            "reader_pc": 18,
+            "reader_slot": [
+              "+",
+              467,
+              1463,
+              435
+            ],
+            "operand": 2,
+            "new_word": 1455,
+            "supplier_issues": [
+              {
+                "pc": 10,
+                "slot": [
+                  "+",
+                  1455,
+                  1449,
+                  299
+                ],
+                "issue": 148
+              }
+            ]
+          },
+          {
+            "reader_pc": 18,
+            "reader_slot": [
+              "+",
+              471,
+              1463,
+              434
+            ],
+            "operand": 2,
+            "new_word": 1455,
+            "supplier_issues": [
+              {
+                "pc": 10,
+                "slot": [
+                  "+",
+                  1455,
+                  1449,
+                  299
+                ],
+                "issue": 148
+              }
+            ]
+          },
+          {
+            "reader_pc": 19,
+            "reader_slot": [
+              "+",
+              472,
+              1463,
+              482
+            ],
+            "operand": 2,
+            "new_word": 1455,
+            "supplier_issues": [
+              {
+                "pc": 10,
+                "slot": [
+                  "+",
+                  1455,
+                  1449,
+                  299
+                ],
+                "issue": 148
+              }
+            ]
+          },
+          {
+            "reader_pc": 22,
+            "reader_slot": [
+              "+",
+              465,
+              1463,
+              0
+            ],
+            "operand": 2,
+            "new_word": 1455,
+            "supplier_issues": [
+              {
+                "pc": 10,
+                "slot": [
+                  "+",
+                  1455,
+                  1449,
+                  299
+                ],
+                "issue": 148
+              }
+            ]
+          },
+          {
+            "reader_pc": 22,
+            "reader_slot": [
+              "+",
+              468,
+              1463,
+              547
+            ],
+            "operand": 2,
+            "new_word": 1455,
+            "supplier_issues": [
+              {
+                "pc": 10,
+                "slot": [
+                  "+",
+                  1455,
+                  1449,
+                  299
+                ],
+                "issue": 148
+              }
+            ]
+          },
+          {
+            "reader_pc": 22,
+            "reader_slot": [
+              "+",
+              469,
+              1463,
+              546
+            ],
+            "operand": 2,
+            "new_word": 1455,
+            "supplier_issues": [
+              {
+                "pc": 10,
+                "slot": [
+                  "+",
+                  1455,
+                  1449,
+                  299
+                ],
+                "issue": 148
+              }
+            ]
+          },
+          {
+            "reader_pc": 23,
+            "reader_slot": [
+              "+",
+              470,
+              1463,
+              594
+            ],
+            "operand": 2,
+            "new_word": 465,
+            "supplier_issues": [
+              {
+                "pc": 22,
+                "slot": [
+                  "+",
+                  465,
+                  1463,
+                  0
+                ],
+                "issue": 408
+              }
+            ]
+          },
+          {
+            "reader_pc": 173,
+            "reader_slot": [
+              "vload",
+              489,
+              1463
+            ],
+            "operand": 2,
+            "new_word": 465,
+            "supplier_issues": [
+              {
+                "pc": 22,
+                "slot": [
+                  "+",
+                  465,
+                  1463,
+                  0
+                ],
+                "issue": 408
+              }
+            ]
+          },
+          {
+            "reader_pc": 198,
+            "reader_slot": [
+              "vload",
+              481,
+              1463
+            ],
+            "operand": 2,
+            "new_word": 465,
+            "supplier_issues": [
+              {
+                "pc": 22,
+                "slot": [
+                  "+",
+                  465,
+                  1463,
+                  0
+                ],
+                "issue": 408
+              }
+            ]
+          },
+          {
+            "reader_pc": 222,
+            "reader_slot": [
+              "vload",
+              737,
+              1463
+            ],
+            "operand": 2,
+            "new_word": 465,
+            "supplier_issues": [
+              {
+                "pc": 22,
+                "slot": [
+                  "+",
+                  465,
+                  1463,
+                  0
+                ],
+                "issue": 408
+              }
+            ]
+          },
+          {
+            "reader_pc": 248,
+            "reader_slot": [
+              "vload",
+              1329,
+              1463
+            ],
+            "operand": 2,
+            "new_word": 465,
+            "supplier_issues": [
+              {
+                "pc": 22,
+                "slot": [
+                  "+",
+                  465,
+                  1463,
+                  0
+                ],
+                "issue": 408
+              }
+            ]
+          },
+          {
+            "reader_pc": 270,
+            "reader_slot": [
+              "vload",
+              73,
+              1463
+            ],
+            "operand": 2,
+            "new_word": 465,
+            "supplier_issues": [
+              {
+                "pc": 22,
+                "slot": [
+                  "+",
+                  465,
+                  1463,
+                  0
+                ],
+                "issue": 408
+              }
+            ]
+          },
+          {
+            "reader_pc": 295,
+            "reader_slot": [
+              "vload",
+              745,
+              1463
+            ],
+            "operand": 2,
+            "new_word": 465,
+            "supplier_issues": [
+              {
+                "pc": 22,
+                "slot": [
+                  "+",
+                  465,
+                  1463,
+                  0
+                ],
+                "issue": 408
+              }
+            ]
+          },
+          {
+            "reader_pc": 319,
+            "reader_slot": [
+              "vload",
+              169,
+              1463
+            ],
+            "operand": 2,
+            "new_word": 465,
+            "supplier_issues": [
+              {
+                "pc": 22,
+                "slot": [
+                  "+",
+                  465,
+                  1463,
+                  0
+                ],
+                "issue": 408
+              }
+            ]
+          },
+          {
+            "reader_pc": 341,
+            "reader_slot": [
+              "vload",
+              113,
+              1463
+            ],
+            "operand": 2,
+            "new_word": 465,
+            "supplier_issues": [
+              {
+                "pc": 22,
+                "slot": [
+                  "+",
+                  465,
+                  1463,
+                  0
+                ],
+                "issue": 408
+              }
+            ]
+          },
+          {
+            "reader_pc": 365,
+            "reader_slot": [
+              "vload",
+              73,
+              1463
+            ],
+            "operand": 2,
+            "new_word": 465,
+            "supplier_issues": [
+              {
+                "pc": 22,
+                "slot": [
+                  "+",
+                  465,
+                  1463,
+                  0
+                ],
+                "issue": 408
+              }
+            ]
+          },
+          {
+            "reader_pc": 388,
+            "reader_slot": [
+              "vload",
+              169,
+              1463
+            ],
+            "operand": 2,
+            "new_word": 465,
+            "supplier_issues": [
+              {
+                "pc": 22,
+                "slot": [
+                  "+",
+                  465,
+                  1463,
+                  0
+                ],
+                "issue": 408
+              }
+            ]
+          },
+          {
+            "reader_pc": 412,
+            "reader_slot": [
+              "vload",
+              385,
+              1463
+            ],
+            "operand": 2,
+            "new_word": 465,
+            "supplier_issues": [
+              {
+                "pc": 22,
+                "slot": [
+                  "+",
+                  465,
+                  1463,
+                  0
+                ],
+                "issue": 408
+              }
+            ]
+          },
+          {
+            "reader_pc": 434,
+            "reader_slot": [
+              "vload",
+              385,
+              1463
+            ],
+            "operand": 2,
+            "new_word": 1455,
+            "supplier_issues": [
+              {
+                "pc": 10,
+                "slot": [
+                  "+",
+                  1455,
+                  1449,
+                  299
+                ],
+                "issue": 148
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "donor_supply": [
+    {
+      "seed": 123,
+      "absolute_setup_matches": {
+        "2326": [
+          {
+            "pc": 1,
+            "tick": 1,
+            "slot": [
+              "+",
+              988,
+              873,
+              879
+            ],
+            "direct_uses": [
+              {
+                "pc": 2,
+                "tick": 2,
+                "engine": "alu",
+                "slot": [
+                  "+",
+                  991,
+                  988,
+                  873
+                ]
+              },
+              {
+                "pc": 2,
+                "tick": 2,
+                "engine": "load",
+                "slot": [
+                  "vload",
+                  23,
+                  988
+                ]
+              },
+              {
+                "pc": 6,
+                "tick": 6,
+                "engine": "flow",
+                "slot": [
+                  "vselect",
+                  37,
+                  987,
+                  41,
+                  39
+                ]
+              },
+              {
+                "pc": 8,
+                "tick": 8,
+                "engine": "flow",
+                "slot": [
+                  "vselect",
+                  57,
+                  987,
+                  55,
+                  53
+                ]
+              },
+              {
+                "pc": 31,
+                "tick": 31,
+                "engine": "alu",
+                "slot": [
+                  "^",
+                  971,
+                  626,
+                  988
+                ]
+              },
+              {
+                "pc": 57,
+                "tick": 57,
+                "engine": "store",
+                "slot": [
+                  "vstore",
+                  988,
+                  936
+                ]
+              },
+              {
+                "pc": 751,
+                "tick": 751,
+                "engine": "store",
+                "slot": [
+                  "vstore",
+                  988,
+                  951
+                ]
+              }
+            ]
+          }
+        ],
+        "2342": [
+          {
+            "pc": 2,
+            "tick": 2,
+            "slot": [
+              "+",
+              991,
+              988,
+              873
+            ],
+            "direct_uses": [
+              {
+                "pc": 3,
+                "tick": 3,
+                "engine": "alu",
+                "slot": [
+                  "+",
+                  926,
+                  991,
+                  873
+                ]
+              },
+              {
+                "pc": 3,
+                "tick": 3,
+                "engine": "load",
+                "slot": [
+                  "vload",
+                  47,
+                  991
+                ]
+              },
+              {
+                "pc": 6,
+                "tick": 6,
+                "engine": "flow",
+                "slot": [
+                  "vselect",
+                  37,
+                  987,
+                  41,
+                  39
+                ]
+              },
+              {
+                "pc": 8,
+                "tick": 8,
+                "engine": "flow",
+                "slot": [
+                  "vselect",
+                  57,
+                  987,
+                  55,
+                  53
+                ]
+              },
+              {
+                "pc": 44,
+                "tick": 44,
+                "engine": "store",
+                "slot": [
+                  "vstore",
+                  991,
+                  577
+                ]
+              },
+              {
+                "pc": 771,
+                "tick": 771,
+                "engine": "store",
+                "slot": [
+                  "vstore",
+                  991,
+                  759
+                ]
+              }
+            ]
+          }
+        ],
+        "2350": [
+          {
+            "pc": 2,
+            "tick": 2,
+            "slot": [
+              "+",
+              1327,
+              919,
+              873
+            ],
+            "direct_uses": [
+              {
+                "pc": 3,
+                "tick": 3,
+                "engine": "alu",
+                "slot": [
+                  "+",
+                  1308,
+                  1327,
+                  873
+                ]
+              },
+              {
+                "pc": 3,
+                "tick": 3,
+                "engine": "alu",
+                "slot": [
+                  "|",
+                  1322,
+                  1363,
+                  1327
+                ]
+              },
+              {
+                "pc": 3,
+                "tick": 3,
+                "engine": "load",
+                "slot": [
+                  "vload",
+                  71,
+                  1327
+                ]
+              },
+              {
+                "pc": 36,
+                "tick": 36,
+                "engine": "store",
+                "slot": [
+                  "vstore",
+                  1327,
+                  1329
+                ]
+              },
+              {
+                "pc": 729,
+                "tick": 729,
+                "engine": "flow",
+                "slot": [
+                  "vselect",
+                  247,
+                  1017,
+                  1321,
+                  1302
+                ]
+              },
+              {
+                "pc": 752,
+                "tick": 752,
+                "engine": "flow",
+                "slot": [
+                  "vselect",
+                  264,
+                  240,
+                  1321,
+                  1302
+                ]
+              },
+              {
+                "pc": 61888,
+                "tick": 845,
+                "engine": "store",
+                "slot": [
+                  "vstore",
+                  1327,
+                  1224
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "actual_r7_pointer_stores": 256,
+      "paid_r7_store_address_definitions": 229,
+      "first_setup_addresses": [
+        {
+          "value": 2082,
+          "pc": 21,
+          "slot": [
+            "+",
+            1384,
+            263,
+            880
+          ],
+          "direct": 66
+        },
+        {
+          "value": 2072,
+          "pc": 31,
+          "slot": [
+            "^",
+            971,
+            626,
+            988
+          ],
+          "direct": 66
+        },
+        {
+          "value": 2070,
+          "pc": 45,
+          "slot": [
+            "+",
+            974,
+            873,
+            878
+          ],
+          "direct": 66
+        },
+        {
+          "value": 2086,
+          "pc": 57,
+          "slot": [
+            "+",
+            1386,
+            923,
+            620
+          ],
+          "direct": 66
+        },
+        {
+          "value": 2084,
+          "pc": 68,
+          "slot": [
+            "+",
+            1385,
+            878,
+            262
+          ],
+          "direct": 66
+        },
+        {
+          "value": 2068,
+          "pc": 70,
+          "slot": [
+            "+",
+            973,
+            877,
+            1375
+          ],
+          "direct": 67
+        },
+        {
+          "value": 2066,
+          "pc": 82,
+          "slot": [
+            "+",
+            972,
+            97,
+            880
+          ],
+          "direct": 66
+        },
+        {
+          "value": 2069,
+          "pc": 84,
+          "slot": [
+            "vselect",
+            776,
+            330,
+            967,
+            972
+          ],
+          "direct": 3
+        }
+      ]
+    },
+    {
+      "seed": 9241,
+      "absolute_setup_matches": {
+        "2326": [
+          {
+            "pc": 1,
+            "tick": 1,
+            "slot": [
+              "+",
+              988,
+              873,
+              879
+            ],
+            "direct_uses": [
+              {
+                "pc": 2,
+                "tick": 2,
+                "engine": "alu",
+                "slot": [
+                  "+",
+                  991,
+                  988,
+                  873
+                ]
+              },
+              {
+                "pc": 2,
+                "tick": 2,
+                "engine": "load",
+                "slot": [
+                  "vload",
+                  23,
+                  988
+                ]
+              },
+              {
+                "pc": 6,
+                "tick": 6,
+                "engine": "flow",
+                "slot": [
+                  "vselect",
+                  37,
+                  987,
+                  41,
+                  39
+                ]
+              },
+              {
+                "pc": 8,
+                "tick": 8,
+                "engine": "flow",
+                "slot": [
+                  "vselect",
+                  57,
+                  987,
+                  55,
+                  53
+                ]
+              },
+              {
+                "pc": 31,
+                "tick": 31,
+                "engine": "alu",
+                "slot": [
+                  "^",
+                  971,
+                  626,
+                  988
+                ]
+              },
+              {
+                "pc": 57,
+                "tick": 57,
+                "engine": "store",
+                "slot": [
+                  "vstore",
+                  988,
+                  936
+                ]
+              },
+              {
+                "pc": 751,
+                "tick": 751,
+                "engine": "store",
+                "slot": [
+                  "vstore",
+                  988,
+                  951
+                ]
+              }
+            ]
+          }
+        ],
+        "2342": [
+          {
+            "pc": 2,
+            "tick": 2,
+            "slot": [
+              "+",
+              991,
+              988,
+              873
+            ],
+            "direct_uses": [
+              {
+                "pc": 3,
+                "tick": 3,
+                "engine": "alu",
+                "slot": [
+                  "+",
+                  926,
+                  991,
+                  873
+                ]
+              },
+              {
+                "pc": 3,
+                "tick": 3,
+                "engine": "load",
+                "slot": [
+                  "vload",
+                  47,
+                  991
+                ]
+              },
+              {
+                "pc": 6,
+                "tick": 6,
+                "engine": "flow",
+                "slot": [
+                  "vselect",
+                  37,
+                  987,
+                  41,
+                  39
+                ]
+              },
+              {
+                "pc": 8,
+                "tick": 8,
+                "engine": "flow",
+                "slot": [
+                  "vselect",
+                  57,
+                  987,
+                  55,
+                  53
+                ]
+              },
+              {
+                "pc": 44,
+                "tick": 44,
+                "engine": "store",
+                "slot": [
+                  "vstore",
+                  991,
+                  577
+                ]
+              },
+              {
+                "pc": 771,
+                "tick": 771,
+                "engine": "store",
+                "slot": [
+                  "vstore",
+                  991,
+                  759
+                ]
+              }
+            ]
+          }
+        ],
+        "2350": [
+          {
+            "pc": 2,
+            "tick": 2,
+            "slot": [
+              "+",
+              1327,
+              919,
+              873
+            ],
+            "direct_uses": [
+              {
+                "pc": 3,
+                "tick": 3,
+                "engine": "alu",
+                "slot": [
+                  "+",
+                  1308,
+                  1327,
+                  873
+                ]
+              },
+              {
+                "pc": 3,
+                "tick": 3,
+                "engine": "alu",
+                "slot": [
+                  "|",
+                  1322,
+                  1363,
+                  1327
+                ]
+              },
+              {
+                "pc": 3,
+                "tick": 3,
+                "engine": "load",
+                "slot": [
+                  "vload",
+                  71,
+                  1327
+                ]
+              },
+              {
+                "pc": 36,
+                "tick": 36,
+                "engine": "store",
+                "slot": [
+                  "vstore",
+                  1327,
+                  1329
+                ]
+              },
+              {
+                "pc": 729,
+                "tick": 729,
+                "engine": "flow",
+                "slot": [
+                  "vselect",
+                  247,
+                  1017,
+                  1321,
+                  1302
+                ]
+              },
+              {
+                "pc": 752,
+                "tick": 752,
+                "engine": "flow",
+                "slot": [
+                  "vselect",
+                  264,
+                  240,
+                  1321,
+                  1302
+                ]
+              },
+              {
+                "pc": 61888,
+                "tick": 845,
+                "engine": "store",
+                "slot": [
+                  "vstore",
+                  1327,
+                  1224
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "actual_r7_pointer_stores": 256,
+      "paid_r7_store_address_definitions": 235,
+      "first_setup_addresses": [
+        {
+          "value": 2082,
+          "pc": 21,
+          "slot": [
+            "+",
+            1384,
+            263,
+            880
+          ],
+          "direct": 66
+        },
+        {
+          "value": 2072,
+          "pc": 31,
+          "slot": [
+            "^",
+            971,
+            626,
+            988
+          ],
+          "direct": 66
+        },
+        {
+          "value": 2070,
+          "pc": 45,
+          "slot": [
+            "+",
+            974,
+            873,
+            878
+          ],
+          "direct": 66
+        },
+        {
+          "value": 2086,
+          "pc": 57,
+          "slot": [
+            "+",
+            1386,
+            923,
+            620
+          ],
+          "direct": 66
+        },
+        {
+          "value": 2084,
+          "pc": 68,
+          "slot": [
+            "+",
+            1385,
+            878,
+            262
+          ],
+          "direct": 66
+        },
+        {
+          "value": 2068,
+          "pc": 70,
+          "slot": [
+            "+",
+            973,
+            877,
+            1375
+          ],
+          "direct": 67
+        },
+        {
+          "value": 2066,
+          "pc": 82,
+          "slot": [
+            "+",
+            972,
+            97,
+            880
+          ],
+          "direct": 66
+        },
+        {
+          "value": 2067,
+          "pc": 84,
+          "slot": [
+            "vselect",
+            776,
+            330,
+            967,
+            972
+          ],
+          "direct": 3
+        }
+      ]
+    }
+  ],
+  "original_ports": {
+    "load": 1672,
+    "valu": 5303,
+    "flow": 860,
+    "alu": 10575,
+    "store": 1279
+  },
+  "witness_ports": {
+    "load": 1672,
+    "valu": 5303,
+    "flow": 860,
+    "alu": 10570,
+    "store": 1279
+  },
+  "replays": [
+    [
+      "frozen7",
+      123
+    ],
+    [
+      "frozen7",
+      9241
+    ],
+    [
+      "local8",
+      123
+    ],
+    [
+      "local8",
+      9241
+    ]
+  ],
+  "remaining_lanes_after_grants": 51415,
+  "scratch_before": {
+    "peak_read_boundary": 1167,
+    "highest_address": 1527
+  },
+  "scratch_after": {
+    "peak_read_boundary": 1163,
+    "highest_address": 1527
+  }
+}
