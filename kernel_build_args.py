@@ -159,6 +159,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_linearization_level", "linearization_level"),
     ("cpsat_probing_level", "probing_level"),
     ("cpsat_makespan_rows", "makespan_rows"),
+    ("cpsat_pooled_issue_flow_weight", "pooled_issue_flow_weight"),
     ("cpsat_vector_literal_splats", "vector_literal_splats"),
     ("cpsat_boolean_select_fma", "boolean_select_fma"),
     ("cpsat_factored_shallow_addresses", "factored_shallow_addresses"),
@@ -168,9 +169,11 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_compact_child_staging", "compact_child_staging"),
     ("cpsat_alternating_splat", "alternating_splat"),
     ("cpsat_affine_bit_join", "affine_bit_join"),
+    ("cpsat_packet_full_bias_choices", "packet_full_bias_choices"),
     ("cpsat_affine_select", "affine_select"),
     ("cpsat_affine_select_loaded", "affine_select_loaded"),
     ("cpsat_loaded_address_field_choice", "loaded_address_field_choice"),
+    ("cpsat_affine_displacement_choice", "affine_displacement_choice"),
     ("cpsat_unit_fma_choice", "unit_fma_choice"),
     ("cpsat_packed_xor_choice", "packed_xor_choice"),
     ("cpsat_packet_payload_choice", "packet_payload_choice"),
@@ -382,7 +385,7 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "early-select-bit", "tree-access",
                    "memory-forward", "loaded-address-field", "collected-field-select-delta", "parallel-mux-delta", "parallel-mux-fma", "collected-field-select-fma",
                    "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "snapshot-table", "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "affine-bit-join", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "address-cse", "unit-scale-fma", "observed-vload-lanes", "resident-vector-literal", "pack-xor", "pack-xor-strided", "cancel-xor-masks", "packet-address-mixed", "packet-grandchild-bank", "shared-route", "header-read", "header-load-forward", "pointer-increments", "dead-vstore-padding",
+                   "snapshot-table", "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "affine-bit-join", "affine-displacement", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "address-cse", "unit-scale-fma", "observed-vload-lanes", "resident-vector-literal", "pack-xor", "pack-xor-strided", "cancel-xor-masks", "packet-address-mixed", "packet-grandchild-bank", "shared-route", "header-read", "header-load-forward", "pointer-increments", "dead-vstore-padding",
                    "compact-child-staging", "vector-constants", "vector-constants-choice", "hash-tail-fold"]
 
 
@@ -1185,10 +1188,14 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Offer alternating-lane VSELECT splats for scalar broadcasts in whole-kernel CP-SAT.")
     group.add_argument("--cpsat-affine-bit-join", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer Boolean affine address joins as whole-kernel CP-SAT alternatives.")
+    group.add_argument("--cpsat-packet-full-bias-choices", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer a late-first affine bias tree with optional shared setup.")
     group.add_argument("--cpsat-affine-select", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer two-FMA alternatives for proved Boolean affine select trees.")
     group.add_argument("--cpsat-affine-select-loaded", action=argparse.BooleanOptionalAction, default=None,
                        help="Include staged record fields with proved affine differences in the select matcher.")
+    group.add_argument("--cpsat-affine-displacement-choice", action=argparse.BooleanOptionalAction, default=None,
+                       help="Let whole-kernel CP-SAT choose whether to fold input translations into affine intercepts.")
     group.add_argument("--cpsat-loaded-address-field-choice", action=argparse.BooleanOptionalAction, default=None,
                        help="Let whole-kernel CP-SAT choose proven loaded address fields while retaining arithmetic.")
     group.add_argument("--cpsat-resident-scalar-const", action=argparse.BooleanOptionalAction, default=None,
@@ -1213,6 +1220,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "prefix-end/suffix-start variables per bucket of heads that follow the solution. "
                             "engine_load: aggregate selected issue work by engine instead of the legacy "
                             "direct capacity rows. See scheduler_rs/src/cpsat_scheduler/makespan_rows.rs.")
+    group.add_argument("--cpsat-pooled-issue-flow-weight", type=_slack_or_none, default=None, metavar="WEIGHT",
+                       help="Add exact pooled ALU+VALU issue work. A positive weight also prices FLOW in a second row.")
     group.add_argument("--cpsat-makespan-lower-bound", type=certified_lower_bound, default=None, metavar="CERT",
                        help="Certified makespan lower bound for the full-kernel CP-SAT model: a certificate JSON from "
                             "scripts/research/time_indexed_bound.py --certify (the time-indexed relaxation of the same "

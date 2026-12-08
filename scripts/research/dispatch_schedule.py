@@ -4,7 +4,7 @@ from collections import defaultdict
 from dataclasses import dataclass, replace
 
 from scripts.research import dispatch_rungs as rung
-from solver.control_dispatch.schedule import IssueGraph, choose_schedule
+from solver.control_dispatch.schedule import IssueGraph, ScheduleHint, choose_schedule
 
 
 @dataclass(frozen=True)
@@ -124,7 +124,19 @@ def background_tasks(counts):
     return issues, graph(issues, edges)
 
 
-def solve_case(programs, background, *, budget, pricing, resource_groups=False, prefer_floor=False, trace=False):
+def solve_case(
+    programs,
+    background,
+    *,
+    budget,
+    pricing,
+    resource_groups=False,
+    prefer_floor=False,
+    trace=False,
+    start_hint=None,
+    export_hint=False,
+):
+    """Optionally transfer solver coordinates before physical calendar compression."""
     tasks = {}
     graphs = {}
     for name, program in programs.items():
@@ -150,7 +162,10 @@ def solve_case(programs, background, *, budget, pricing, resource_groups=False, 
         resource_groups=resource_groups,
         prefer_floor=prefer_floor,
         trace=trace,
+        start_hint=start_hint,
     )
+    if export_hint and result["implementation"] is not None:
+        result["solution_hint"] = ScheduleHint.from_result(result)
     selected = result["implementation"]
     shared_times = result.pop("shared_ticks")
     arm_times = result.pop("implementation_ticks")

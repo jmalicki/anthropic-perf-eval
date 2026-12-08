@@ -184,6 +184,7 @@ class Program:
     tables: dict = field(default_factory=dict)
     how: str = ""
     workspace: frozenset = frozenset()  # memory words written but not observed (a may-overwrite region)
+    record_fields: tuple[int, int, int] = (0, 1, 2)  # node, left child, right child
 
 
 class Consts:
@@ -377,7 +378,7 @@ def build_native_dispatch(groups):
                    "native_dispatch_pair.materialize_from_bits as checked in, per group; table load and XOR epilogue")
 
 
-def build_native_chain(groups, mem_out=MEM_OUT, *, case_origin=None):
+def build_native_chain(groups, mem_out=MEM_OUT, *, case_origin=None, record_fields=(0, 1, 2)):
     """Native dispatch built the 861's way, with one-bundle cases (W10 stage 1).
 
     - The record table is loaded once (3 VLOADs) for all groups.
@@ -390,6 +391,9 @@ def build_native_chain(groups, mem_out=MEM_OUT, *, case_origin=None):
       them with other work.
     - An explicit case_origin reserves physical PC space for a retimed prologue.
     """
+    root, left, right = record_fields
+    if sorted(record_fields) != [0, 1, 2]:
+        raise ValueError("expected the three record field offsets")
     consts = Consts()
     table = TMP_BASE
     ops = table_load(consts, table)
@@ -425,15 +429,15 @@ def build_native_chain(groups, mem_out=MEM_OUT, *, case_origin=None):
     if n_pro > origin:
         raise ValueError("case_origin overlaps the native chain prologue")
     code += [{} for _ in range(exit_pc - len(code))]
-    # Each lane has a memory slot of 3 words (node, child1, child2) at mem_out + 24 g + 3 l.
+    # Each lane has three memory words in source field order at mem_out + 24 g + 3 l.
     # One VSTORE per lane copies the record's 3 words from the scratch table into the slot
     # (it writes 8: the last 5 land in the next slots, which later lanes overwrite, in
     # order; the tail after the last lane is workspace). Two VSTOREs fit one bundle.
     ports, out = {}, OUT_BASE
     for g in range(groups):
         ports[g] = {"x": [out + l for l in range(8)],
-                    "c1": [("m", mem_out + 24 * g + 3 * l + 1) for l in range(8)],
-                    "c2": [("m", mem_out + 24 * g + 3 * l + 2) for l in range(8)]}
+                    "c1": [("m", mem_out + 24 * g + 3 * l + left) for l in range(8)],
+                    "c2": [("m", mem_out + 24 * g + 3 * l + right) for l in range(8)]}
         out += 8
     address_word = {}
 
@@ -454,8 +458,8 @@ def build_native_chain(groups, mem_out=MEM_OUT, *, case_origin=None):
         for ka in range(8):
             for kb in range(8):
                 code[pc0 + 8 * ka + kb] = {
-                    "alu": [("^", p["x"][la], v + la, record_word(table, ka, 0)),
-                            ("^", p["x"][lb], v + lb, record_word(table, kb, 0))],
+                    "alu": [("^", p["x"][la], v + la, record_word(table, ka, root)),
+                            ("^", p["x"][lb], v + lb, record_word(table, kb, root))],
                     # Slot order matters: lane b's VSTORE overlaps lane a's tail and wins.
                     "store": [("vstore", slot_address(g, la), record_word(table, ka, 0)),
                               ("vstore", slot_address(g, lb), record_word(table, kb, 0))],
@@ -470,7 +474,7 @@ def build_native_chain(groups, mem_out=MEM_OUT, *, case_origin=None):
     stages.append([exit_pc])
     return Program("native-chain", code, ports, consts.words, stages, tables,
                    "native dispatch the 861's way: table once, vector targets, one chain, one-bundle cases "
-                   "(2 XOR, 2 record VSTOREs, 1 jump)", workspace=program_workspace)
+                   "(2 XOR, 2 record VSTOREs, 1 jump)", workspace=program_workspace, record_fields=record_fields)
 
 
 def _remap(bundle, remap):
@@ -583,7 +587,10 @@ def build_select_mobius(groups):
                    "multiply-adds over Mobius coefficients (mobius)")
 
 
-def build_native_gather(groups):
+def build_native_gather(groups, *, record_fields=(0, 1, 2)):
+    root, left, right = record_fields
+    if sorted(record_fields) != [0, 1, 2]:
+        raise ValueError("expected the three record field offsets")
     consts = Consts()
     neg3 = consts.vector([-3] * 8)
     ops: list[tuple[str, tuple]] = []
@@ -610,12 +617,12 @@ def build_native_gather(groups):
             ops.append(("load", ("vload", pkt + 8 * l, addr + l)))
         x = OUT_BASE + 256 + 8 * g
         for l in range(8):
-            ops.append(("alu", ("^", x + l, inp["v"] + l, pkt + 8 * l)))
-        ports[g] = {"x": [x + l for l in range(8)], "c1": [pkt + 8 * l + 1 for l in range(8)],
-                    "c2": [pkt + 8 * l + 2 for l in range(8)]}
+            ops.append(("alu", ("^", x + l, inp["v"] + l, pkt + 8 * l + root)))
+        ports[g] = {"x": [x + l for l in range(8)], "c1": [pkt + 8 * l + left for l in range(8)],
+                    "c2": [pkt + 8 * l + right for l in range(8)]}
     code = list_schedule(ops)
     return Program("native-gather", code, ports, consts.words, [[pc] for pc in range(len(code))], {},
-                   "895 site: 3 vselects + FMA address, 8 VLOADs, 8 scalar XORs")
+                   "895 site: 3 vselects + FMA address, 8 VLOADs, 8 scalar XORs", record_fields=record_fields)
 
 
 BUILDERS = {
@@ -701,8 +708,9 @@ def spec(terms: Terms, program: Program, groups: int, n_alu: int, n_valu: int, n
             base = terms.binop("-", P, terms.binop("*", terms.const(3), k))
             field_ = [terms.mem(terms.binop("+", base, terms.const(f)) if f else base) for f in range(3)]
             port = program.ports[g]
-            scratch[port["x"][l]] = terms.binop("^", inp(w["v"] + l), field_[0])
-            for name_, f in (("c1", 1), ("c2", 2)):
+            root, left, right = program.record_fields
+            scratch[port["x"][l]] = terms.binop("^", inp(w["v"] + l), field_[root])
+            for name_, f in (("c1", left), ("c2", right)):
                 where = port[name_][l]
                 if isinstance(where, tuple):  # a memory port
                     memory[terms.const(where[1])] = field_[f]

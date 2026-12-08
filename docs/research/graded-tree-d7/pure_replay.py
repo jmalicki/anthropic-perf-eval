@@ -4,6 +4,8 @@ import random
 import problem
 from upstream.tests import frozen_problem
 
+MUTABLE_TREE_WORDS = 511
+
 
 def replay(tape):
     for e, cap in problem.SLOT_LIMITS.items():
@@ -23,9 +25,14 @@ def replay(tape):
             bad = sum(a != b for a, b in zip(expected[value : value + 256], machine.mem[value : value + 256]))
             header = memory[4]
             assert machine.mem[:header] == memory[:header]
-            assert machine.mem[header + 511 : memory[5]] == memory[header + 511 : memory[5]]
+            assert (
+                machine.mem[header + MUTABLE_TREE_WORDS : memory[5]] == memory[header + MUTABLE_TREE_WORDS : memory[5]]
+            )
             changed_tree = sum(
-                a != b for a, b in zip(memory[header : header + 511], machine.mem[header : header + 511])
+                a != b
+                for a, b in zip(
+                    memory[header : header + MUTABLE_TREE_WORDS], machine.mem[header : header + MUTABLE_TREE_WORDS]
+                )
             )
             print("replay", model.__name__, seed, machine.cycle, bad, "changed Tree words", changed_tree, flush=True)
             assert not bad

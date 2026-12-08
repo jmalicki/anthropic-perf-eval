@@ -611,7 +611,7 @@ impl ProblemSpec {
 
     pub(super) fn deep_packet_table(&self) -> PacketTable {
         PacketTable { depth: 5, levels: self.packet_levels, offset: 0, aligned: self.align_packets, reverse_rows: false, unit_carry: false,
-            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, tree_resident_restore: false, pad_stride: None, bilinear: None, signed_product: None, terminal_two_hop: false, two_hop_stored_prefix: false }
+            fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, tree_resident_restore: false, pad_stride: None, sparse_pitch: None, bilinear: None, signed_product: None, terminal_two_hop: false, two_hop_stored_prefix: false }
     }
 
     pub(super) fn shallow_packet_table(&self) -> PacketTable {
@@ -622,7 +622,7 @@ impl ProblemSpec {
             // Only the trailing, unused vload lanes may read into the shallow table.
             (true, _, _) => self.deep_packet_table().stored_words(),
         };
-        PacketTable { depth: 3, levels: 2, offset, aligned: false, reverse_rows: false, unit_carry: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, tree_resident_restore: false, pad_stride: None, bilinear: None, signed_product: None, terminal_two_hop: false, two_hop_stored_prefix: false }
+        PacketTable { depth: 3, levels: 2, offset, aligned: false, reverse_rows: false, unit_carry: false, fields: self.packet_fields(), anchor: None, shared: None, region: crate::types::MemRegion::Indices, lookbehind: false, tree_lease: None, tree_resident_restore: false, pad_stride: None, sparse_pitch: None, bilinear: None, signed_product: None, terminal_two_hop: false, two_hop_stored_prefix: false }
     }
 
     /// The ordinary sibling and descendant layouts that fit the actual input lease.
@@ -797,8 +797,10 @@ impl ProblemSpec {
             && table.region == crate::types::MemRegion::Indices
             && table.shared.is_none()
             && table.anchor.is_none()
-            // The retained setup lanes use dense physical row indexing.
+            // The retained setup lanes use dense physical row indexing. Sparse
+            // setup blocks carry padding lanes between rows.
             && !table.is_scattered()
+            && table.sparse_pitch.is_none()
             && table.tree_lease.is_none()
             && !table.terminal_two_hop
             && !(record && self.family_active()))
@@ -1810,8 +1812,24 @@ impl ProblemSpec {
     }
 
     fn check_packet_records(&self) -> Result<(), String> {
+        use crate::types::VLEN;
+
         if self.packet_records.is_empty() {
             return Ok(());
+        }
+        let sparse = self.packet_records.iter().any(|record| record.pitch.is_some());
+        if sparse && 8 + self.n_nodes as u128 + 2 * self.batch_size as u128 > 1u128 << 32 {
+            return Err("sparse packet layout exceeds the machine word address space".into());
+        }
+        if sparse && (self.family_active() || self.encoded_gather_depth.is_some()
+            || self.packet_records.iter().any(|record| {
+                record.shared.is_some() || record.bilinear.is_some() || record.signed_product.is_some()
+                    || record.tree_lease.is_some() || record.signed_revisit_tree_offset.is_some() || record.terminal_two_hop
+                    || record.two_hop_stored_prefix || !record.anchor_banks.is_empty()
+                    || record.anchor_bank_count.is_some()
+            }))
+        {
+            return Err("sparse packet pitch needs linear record tables without a second bank layout".into());
         }
         // Carries require the preceding physical address to exist for all
         // checked groups. Shared layouts have a separate second lookup.
@@ -1908,6 +1926,25 @@ impl ProblemSpec {
                 }
             }
             let table = self.packet_table(record);
+            if let Some(pitch) = record.pitch {
+                if record.tree_resident.is_some() || record.lookbehind || record.anchor.is_some() || record.reverse_rows
+                    || record.lookup != RecordLookup::Mirrored || record.continue_pointer
+                    || !(3..=VLEN).contains(&table.stride()) || pitch <= table.stride()
+                    || pitch > u32::MAX as usize
+                {
+                    return Err("sparse packet pitch needs a mirrored input table with pitch greater than its row width".into());
+                }
+                let Some(last_row) = ((1usize << record.depth) - 1).checked_mul(pitch)
+                    .and_then(|span| record.offset.checked_add(span))
+                    .filter(|&start| start <= capacity.saturating_sub(VLEN))
+                else {
+                    return Err("sparse packet full read windows leave the input lease".into());
+                };
+                let setup_end = (last_row + table.stride()).div_ceil(VLEN) * VLEN;
+                if setup_end > capacity {
+                    return Err("sparse packet setup blocks leave the input lease".into());
+                }
+            }
             if record.reverse_rows
                 && (record.shared.is_some()
                     || record.anchor.is_some()
@@ -2095,11 +2132,14 @@ impl ProblemSpec {
                     .is_some_and(|((a, b), (c, d))| a < d && c < b);
                 let linear = !table.is_scattered() && !other_table.is_scattered()
                     && !record.terminal_two_hop && !other.terminal_two_hop;
-                if other.depth.abs_diff(record.depth) < depth_span
-                    || (table.shares_storage_with(other_table) && linear
-                        && table.offset < other_table.offset + other_table.input_words()
-                        && other_table.offset < table.offset + table.input_words())
-                    || tree_overlap
+                let input_overlap = table.shares_storage_with(other_table) && linear
+                    && if table.sparse_pitch.is_some() || other_table.sparse_pitch.is_some() {
+                        table.setup_overlaps(other_table)
+                    } else {
+                        table.offset < other_table.offset + other_table.input_words()
+                            && other_table.offset < table.offset + table.input_words()
+                    };
+                if other.depth.abs_diff(record.depth) < depth_span || input_overlap || tree_overlap
                 {
                     return Err(format!("packet records overlap at depths {} and {}", other.depth, record.depth));
                 }
@@ -2645,6 +2685,8 @@ pub enum TransformKind {
     AffinePacketAddress,
     /// Force the proved late-bit affine join used by the optional native CP-SAT choice.
     AffineBitJoin,
+    /// Fold translated affine inputs into scalar intercepts and select arms.
+    AffineDisplacement,
     /// Compute a two-bit path update through vector flow selects.
     TwoBitPath,
     /// Discover legal bank route sites without changing SSA.
@@ -2685,7 +2727,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 50] = [
+    pub const ALL: [TransformKind; 51] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2714,6 +2756,7 @@ impl TransformKind {
         TransformKind::FusedLoadWindow,
         TransformKind::AffinePacketAddress,
         TransformKind::AffineBitJoin,
+        TransformKind::AffineDisplacement,
         TransformKind::TwoBitPath,
         TransformKind::RouteLanesBankSites,
         TransformKind::PureCse,
@@ -2784,6 +2827,7 @@ impl TransformKind {
             TransformKind::FusedLoadWindow => "fused-load-window",
             TransformKind::AffinePacketAddress => "affine-packet-address",
             TransformKind::AffineBitJoin => "affine-bit-join",
+            TransformKind::AffineDisplacement => "affine-displacement",
             TransformKind::TwoBitPath => "two-bit-path",
             TransformKind::RouteLanesBankSites => "route-lanes-bank-sites",
             TransformKind::PureCse => "pure-cse",

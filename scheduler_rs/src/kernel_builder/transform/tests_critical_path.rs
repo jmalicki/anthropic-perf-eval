@@ -1256,3 +1256,32 @@ fn test_hash_tail_fold_respects_the_sole_reader_guard() {
     assert!(found.is_empty(), "{} sites", found.len());
     assert!(rejected.iter().any(|r| r.contains("sole-reader guard")));
 }
+
+// ----------------------------------------------------------------------------
+// Affine displacement on emitted programs
+// ----------------------------------------------------------------------------
+
+/// `affine-displacement` on real emissions (a small default one, a small mirrored bits one,
+/// and the two best-kernel emissions). None of them has a site today (the emitter writes no
+/// constant-factor FMA of a translated input), so the rule must return each unchanged. If an
+/// emitter change creates sites, update the count: the folded program must keep its outputs.
+#[test]
+fn test_affine_displacement_on_emitted_programs() {
+    let small = ProblemSpec { rounds: 2, batch_size: 16, ..Default::default() };
+    let cases = [
+        ("2r default", small, 0),
+        ("4r mirrored bits", mirrored(4, CachedSelect::Bits, 3), 0),
+        ("flow90 index", best(false), 0),
+        ("path_flow90 path", best(true), 0),
+    ];
+    for (label, spec, sites) in cases {
+        let before = raw_program(&spec);
+        let (after, report) = super::affine_displacement::apply(clone_program(&before)).unwrap();
+        assert_eq!((report.n_sites(), report.refused.as_deref()), (sites, None), "{label}");
+        if sites == 0 {
+            assert!(canonical_ops(&after) == canonical_ops(&before), "{label}: no site but the program changed");
+        } else {
+            assert_same_outputs(&before, &after, &spec, label);
+        }
+    }
+}

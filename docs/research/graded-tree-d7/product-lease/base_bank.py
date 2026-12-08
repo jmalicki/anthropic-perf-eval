@@ -12,32 +12,40 @@ from scripts.research.frame_provenance import bundle_effect, commit, constant
 from scripts.research.product_record_layout import measure, search
 
 from consumer import WIDTH, Consumer, compact, field, old_row, p7_offset, payload_sources, replay
+from stage_calendar import assign_ordered, split_plans
+from stage_check import checked_source_audit, verify_stage
 from study import assign, initial_memory, profile
 from versions import VersionProgram
 
 
 def choose_setup(tape, links):
-    profiles = [profile(tape, links, header) for header in (7, 8)]
+    return min(setup_plans(tape, links), key=lambda plan: len(plan[1]))
+
+
+def stage_windows(groups, profiles):
+    return {
+        address: (
+            max(p["ready"][bits] for bits, _ in rows for p in profiles),
+            min(p["first"][bits] - 1 for bits, _ in rows for p in profiles),
+        )
+        for address, rows in groups.items()
+    }
+
+
+def setup_plans(tape, links, profiles=None):
+    if profiles is None:
+        profiles = [profile(tape, links, header) for header in (7, 8)]
     assert profiles[0]["occupied"] == profiles[1]["occupied"]
-    best = None
     for layout in search(200, 4, 3, 4):
         groups = defaultdict(list)
         parents, children = layout.rows()
         for bits, address in sorted((parents | children).items()):
             assert address % 4 == 0
             groups[address // WIDTH * WIDTH].append((bits, address))
-        windows = {
-            address: (
-                max(p["ready"][bits] for bits, _ in rows for p in profiles),
-                min(p["first"][bits] - 1 for bits, _ in rows for p in profiles),
-            )
-            for address, rows in groups.items()
-        }
+        windows = stage_windows(groups, profiles)
         dates = assign(windows, profiles[0]["occupied"])
-        if dates is not None and (best is None or len(groups) < len(best[1])):
-            best = layout, [(address, dates[address], group) for address, group in sorted(groups.items())]
-    assert best is not None
-    return best
+        if dates is not None:
+            yield layout, [(address, dates[address], group) for address, group in sorted(groups.items())]
 
 
 class BaseBank(Consumer):
@@ -103,11 +111,13 @@ class BaseBank(Consumer):
             self.before[end].append(final_fma)
             self.banks.append((start, loads, stores, load, first_fma, final_fma))
 
-    def stage_packs(self, packs, saved):
+    def stage_packs(self, packs, saved, *, coalesce=False, copies=()):
+        self.stage_lanes = {}
+        self.pointer_stores = {}
         for address, at, rows in packs:
-            words = self.allocate(WIDTH)
+            words = [None] * WIDTH if coalesce else list(self.allocate(WIDTH))
             payload = []
-            alive = set()
+            lanes = {}
             for bits, base in rows:
                 boundary = base - address
                 old = [saved[old_row(bits) + lane] for lane in range(3)]
@@ -116,18 +126,28 @@ class BaseBank(Consumer):
                 for lane, (ref, slot) in enumerate(old):
                     version = (self.original[ref].word(2, slot),)
                     position = boundary + lane
-                    self.before[ref[0]].append(self.alu("+", version, (self.zero,), outputs=(words[position],)))
-                    alive.add(position)
+                    lanes[position] = bits, lane
+                    if not coalesce or (bits, lane) in copies:
+                        if coalesce:
+                            (words[position],) = self.allocate(1)
+                        self.before[ref[0]].append(self.alu("+", version, (self.zero,), outputs=(words[position],)))
+                    else:
+                        (words[position],) = version
                 if len(bits) == 5:
                     position = boundary + 3
+                    if coalesce:
+                        (words[position],) = self.allocate(1)
                     body = self.imm((self.tree,), p7_offset(bits, 0), (words[position],))
                     self.after[at].append(body)
-                    alive.add(position)
-            for position in set(range(WIDTH)) - alive:
-                self.after[at].append(self.alu("+", (self.zero,), (self.zero,), outputs=(words[position],)))
+                    lanes[position] = None
+                    self.pointer_stores[words[position]] = address
+            if not coalesce:
+                for position in set(range(WIDTH)) - lanes.keys():
+                    self.after[at].append(self.alu("+", (self.zero,), (self.zero,), outputs=(words[position],)))
             store = self.add("store", "vstore", outputs=[], inputs=[self.address(address), words])
             self.after[at].append(store)
             self.stages.append((store, dict(tick=at, relative_word=address, rows=payload)))
+            self.stage_lanes[id(store)] = lanes
 
 
 def verify_banks(tape, proof):
@@ -182,6 +202,115 @@ def verify_banks(tape, proof):
             commit(bundle_effect(bundle, scratch, memory, tick=tick), scratch, memory)
             latest.update(writes)
     return len(bank)
+
+
+def stage_versions(source, roles, layout, packs, saved, removed, *, coalesce=False, copies=()):
+    bank_start = (measure(layout, 3, 4)["read_span"] + WIDTH - 1) // WIDTH * WIDTH
+    assert bank_start + 2 * WIDTH <= 256
+    consumer = BaseBank(source, roles, bank_start)
+    consumer.wire(layout, mode="bank")
+    consumer.stage_packs(packs, saved, coalesce=coalesce, copies=copies)
+    consumer.wire_bank()
+    for key in removed:
+        consumer.vm.instructions.pop(key)
+    consumer.schedule(len(source))
+    consumer.drop_unused()
+    return consumer
+
+
+def split_binding(source, roles, layout, packs, saved, removed, profiles, consumer, conflicts):
+    stage_addresses = {id(store): plan["relative_word"] for store, plan in consumer.stages}
+    affected = {
+        stage_addresses[id(consumer.vm.instructions[ref])]
+        for conflict in conflicts
+        for _, _, _, ref, _ in conflict.chain
+        if id(consumer.vm.instructions[ref]) in stage_addresses
+    }
+    for places, prior in split_plans(packs, affected, consumer.bank_start):
+        windows = stage_windows(places, profiles)
+        while dates := assign_ordered(windows, profiles[0]["occupied"], prior):
+            revised = [(at, dates[at], rows) for at, rows in sorted(places.items())]
+            trial = stage_versions(source, roles, layout, revised, saved, removed, coalesce=True)
+            try:
+                conflicts = trial.vm.resolve(problem.SCRATCH_SIZE, collect=True)
+                if not conflicts:
+                    trial.vm.resolve(problem.SCRATCH_SIZE)
+                    return revised, trial
+            except ValueError:
+                break
+            updated = dict(windows)
+            for conflict in conflicts:
+                pointers = set(conflict.words) & trial.pointer_stores.keys()
+                if len(pointers) != 1:
+                    continue
+                (pointer,) = pointers
+                (other,) = set(conflict.words) - pointers
+                retained_reads = trial.readers[other] & trial.vm.instructions.keys()
+                if retained_reads:
+                    at = trial.pointer_stores[pointer]
+                    lo, hi = updated[at]
+                    updated[at] = max(lo, max(ref[0] for ref in retained_reads)), hi
+            if updated == windows:
+                break
+            windows = updated
+    return None
+
+
+def choose_binding(source, links, mode):
+    profiles = [profile(source, links, header) for header in (7, 8)]
+    plans = sorted(setup_plans(source, links, profiles), key=lambda plan: len(plan[1]))
+    if not plans:
+        raise ValueError("no product layout has legal store windows")
+    roles = {tuple(dst): kind for _, dst, kind in links}
+    bits = {bits for _, _, rows in plans[0][1] for bits, _ in rows}
+    saved, removed = payload_sources(source, bits, 7)
+    assert payload_sources(source, bits, 8) == (saved, removed)
+    if mode == "copy":
+        (layout, packs) = plans[0]
+        consumer = stage_versions(source, roles, layout, packs, saved, removed)
+        return layout, packs, consumer, roles, None
+
+    for layout, packs in plans:
+        if mode in ("coalesce", "split") and len(packs) > len(plans[0][1]):
+            break
+        assert {bits for _, _, rows in packs for bits, _ in rows} == bits
+        consumer = stage_versions(source, roles, layout, packs, saved, removed, coalesce=True)
+        try:
+            conflicts = consumer.vm.resolve(problem.SCRATCH_SIZE, collect=True)
+        except ValueError:
+            continue
+        if not conflicts:
+            try:
+                consumer.vm.resolve(problem.SCRATCH_SIZE)
+            except ValueError:
+                continue
+            return layout, packs, consumer, roles, []
+        if mode == "split":
+            split = split_binding(source, roles, layout, packs, saved, removed, profiles, consumer, conflicts)
+            if split is not None:
+                return layout, *split, roles, []
+        if mode != "coalesce":
+            continue
+        # A capture breaks lane ties on its STORE operand. Try the words
+        # participating in the most conflicts first, keeping all other versions.
+        options = Counter()
+        for conflict in conflicts:
+            involved = set()
+            for left, right, _, ref, _ in conflict.chain:
+                store = consumer.vm.instructions[ref]
+                lanes = consumer.stage_lanes.get(id(store), {})
+                for lane, word in enumerate(field(store, 2)) if lanes else ():
+                    if word in (left, right) and lanes.get(lane) is not None:
+                        involved.add(lanes[lane])
+            options.update(involved)
+        for captured in sorted(options, key=lambda key: (-options[key], key)):
+            consumer = stage_versions(source, roles, layout, packs, saved, removed, coalesce=True, copies={captured})
+            try:
+                consumer.vm.resolve(problem.SCRATCH_SIZE)
+            except ValueError:
+                continue
+            return layout, packs, consumer, roles, [captured]
+    raise ValueError(f"no legal scratch binding for {mode}")
 
 
 def checked_slot_map(original, retimed, pairs):
@@ -241,11 +370,19 @@ def main():
     parser.add_argument("--bank-source", type=Path, help="original bank tape recorded in provenance")
     parser.add_argument("--check-slot-map", type=Path, help="verify a retimed output with the existing provenance")
     parser.add_argument("--retimed-provenance", type=Path, help="write remapped provenance for the retimed output")
+    parser.add_argument("--stage-binding", choices=("copy", "coalesce", "split", "zero"), default="copy")
     args = parser.parse_args()
+    source = json.loads(args.source.read_bytes())
+    links, audit_sha256 = checked_source_audit(source, json.loads(args.audit.read_bytes()))
     if args.check_slot_map:
         tape = json.loads(args.output.read_bytes())
         proof = json.loads(args.provenance.read_bytes())
-        assert instruction_digest(json.loads(args.source.read_bytes())) == proof["source_sha256"]
+        if instruction_digest(source) != proof["source_sha256"]:
+            raise ValueError("source tape differs from the recorded provenance")
+        # Legacy manifests predate the field, but the input audit was independently checked above.
+        if proof.get("audit_sha256", audit_sha256) != audit_sha256:
+            raise ValueError("tagged source audit differs from the recorded provenance")
+        proof["audit_sha256"] = audit_sha256
         if args.bank_source is None:
             parser.error("--check-slot-map requires --bank-source")
         original = json.loads(args.bank_source.read_bytes())
@@ -254,6 +391,8 @@ def main():
         old_to_new = checked_slot_map(original, tape, json.loads(args.check_slot_map.read_bytes()))
         for row in proof["retained"]:
             row[1] = old_to_new[tuple(row[1])]
+        if not isinstance(proof.get("stages"), list) or not proof["stages"]:
+            raise ValueError("stage provenance is missing")
         for row in proof["stages"]:
             row["result"] = old_to_new[tuple(row["result"])]
         for group in proof["banks"]:
@@ -261,6 +400,7 @@ def main():
             group["load"] = old_to_new[tuple(group["load"])]
             group["fmas"] = [old_to_new[tuple(ref)] for ref in group["fmas"]]
         proof["bank_words_verified_per_abi"] = verify_banks(tape, proof)
+        proof["stage_fields_verified"] = verify_stage(source, tape, proof, links)
         print("verified bank words per ABI", proof["bank_words_verified_per_abi"])
         replay(tape)
         if args.retimed_provenance:
@@ -272,23 +412,7 @@ def main():
         return
     if args.retimed_provenance:
         parser.error("--retimed-provenance requires --check-slot-map")
-    source = json.loads(args.source.read_bytes())
-    _, links = json.loads(args.audit.read_bytes())
-    roles = {tuple(dst): kind for _, dst, kind in links}
-    layout, packs = choose_setup(source, links)
-    bank_start = (measure(layout, 3, 4)["read_span"] + WIDTH - 1) // WIDTH * WIDTH
-    assert bank_start + 2 * WIDTH <= 256
-    bits = {bits for _, _, rows in packs for bits, _ in rows}
-    saved, removed = payload_sources(source, bits, 7)
-    assert payload_sources(source, bits, 8) == (saved, removed)
-    consumer = BaseBank(source, roles, bank_start)
-    consumer.wire(layout, mode="bank")
-    consumer.stage_packs(packs, saved)
-    consumer.wire_bank()
-    for key in removed:
-        consumer.vm.instructions.pop(key)
-    consumer.schedule(len(source))
-    consumer.drop_unused()
+    layout, packs, consumer, roles, captured = choose_binding(source, links, args.stage_binding)
     horizon, positions = consumer.schedule(len(source))
     peak, _ = consumer.vm.pressure()
     scratch = consumer.vm.resolve(problem.SCRATCH_SIZE)
@@ -297,9 +421,11 @@ def main():
     positions = {key: remap[ref] for key, ref in positions.items()}
     proof = {
         "source_sha256": instruction_digest(source),
+        "audit_sha256": audit_sha256,
         "tape_sha256": instruction_digest(tape),
         "layout": asdict(layout),
         "stage_ready": len(packs),
+        "stage_captures": captured,
         "source_calendar_peak_words": peak,
         "retained": [
             [old, positions[id(op)], roles.get(old)] for old, op in consumer.original.items() if id(op) in positions
@@ -321,6 +447,7 @@ def main():
         "cycles": len(tape),
     }
     proof["bank_words_verified_per_abi"] = verify_banks(tape, proof)
+    proof["stage_fields_verified"] = verify_stage(source, tape, proof, links)
     replay(tape)
     with args.output.open("x") as out, args.provenance.open("x") as provenance:
         json.dump(tape, out, separators=(",", ":"))

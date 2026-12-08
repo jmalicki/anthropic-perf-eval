@@ -498,6 +498,8 @@ impl Expansion {
             memory_order
                 .extend(out.iter().flat_map(|op| op.mem_deps.iter().flat_map(move |(source, _)| [*source, op.id])));
         }
+        // Track structural arms reached through optional producer chains.
+        let mut covered_arms = vec![BTreeMap::<usize, BTreeSet<usize>>::new(); out.len()];
         loop {
             let mut changed = false;
             for i in 0..out.len() {
@@ -542,16 +544,23 @@ impl Expansion {
                 {
                     continue;
                 }
-                // Read by every implementation of one group: present whatever the choice.
                 let mut covered: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
                 for &r in &readers[i] {
-                    if let Some(Optional::Impl { g, k }) = optional[r] {
-                        covered.entry(g).or_default().insert(k);
+                    match optional[r].as_ref().expect("every reader is optional") {
+                        Optional::Impl { g, k } => {
+                            covered.entry(*g).or_default().insert(*k);
+                        }
+                        Optional::Producer { .. } => {
+                            for (&g, arms) in &covered_arms[r] {
+                                covered.entry(g).or_default().extend(arms);
+                            }
+                        }
                     }
                 }
                 if covered.iter().any(|(&g, ks)| ks.len() == groups[g].implementations.len()) {
                     continue;
                 }
+                covered_arms[i] = covered;
                 optional[i] = Some(Optional::Producer { readers: readers[i].clone() });
                 mux_demand[i] = feeds_mux;
                 changed = true;

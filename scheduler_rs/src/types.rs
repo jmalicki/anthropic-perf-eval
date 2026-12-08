@@ -1664,6 +1664,8 @@ pub enum MemOffset {
     Range { lo: i64, hi: i64 },
     /// A data-dependent offset with exactly two possible starts in the same region.
     Pair { first: i64, second: i64 },
+    /// `count` possible starts spaced by a positive `pitch` from `first`.
+    Strided { first: i64, pitch: u32, count: u32 },
 }
 
 /// Main-memory words an op accesses: a region, the first word's offset in it and the number
@@ -1691,14 +1693,17 @@ impl MemLocation {
         Self { region, offset: MemOffset::Range { lo, hi }, width: 1 }
     }
 
-    /// Half-open range `[first, end)` of words, relative to the region base, that this access
-    /// may touch.
+    /// Half-open hull of the words this access may touch.
     pub fn word_range(&self) -> (i64, i64) {
         let w = self.width as i64;
         match self.offset {
             MemOffset::Const(k) => (k, k + w),
             MemOffset::Range { lo, hi } => (lo, hi - 1 + w),
             MemOffset::Pair { first, second } => (first.min(second), first.max(second) + w),
+            MemOffset::Strided { first, pitch, count } => {
+                if count == 0 { return (first, first); }
+                (first, first + i64::from(pitch) * i64::from(count - 1) + w)
+            }
         }
     }
 
@@ -1725,6 +1730,7 @@ impl MemLocation {
                 MemOffset::Const(word) => MemOffset::Const(word + delta),
                 MemOffset::Range { lo, hi } => MemOffset::Range { lo: lo + delta, hi: hi + delta },
                 MemOffset::Pair { first, second } => MemOffset::Pair { first: first + delta, second: second + delta },
+                MemOffset::Strided { first, pitch, count } => MemOffset::Strided { first: first + delta, pitch, count },
             };
             return self.may_alias(&Self { region: self.region, offset, width: other.width });
         }
@@ -1749,7 +1755,36 @@ impl MemLocation {
         }
         let (a0, a1) = self.word_range();
         let (b0, b1) = other.word_range();
-        a0 < b1 && b0 < a1
+        if a0 >= a1 || b0 >= b1 || a0 >= b1 || b0 >= a1 {
+            return false;
+        }
+        match (self.offset, other.offset) {
+            (MemOffset::Strided { first, pitch, count }, MemOffset::Strided { count: other_count, .. }) => {
+                if other_count < count {
+                    return other.may_alias(self);
+                }
+                (0..count).any(|i| {
+                    let start = first + i64::from(pitch) * i64::from(i);
+                    other.overlaps_strided_window(start, start + i64::from(self.width))
+                })
+            }
+            (MemOffset::Strided { .. }, _) => self.overlaps_strided_window(b0, b1),
+            (_, MemOffset::Strided { .. }) => other.overlaps_strided_window(a0, a1),
+            _ => true,
+        }
+    }
+
+    fn overlaps_strided_window(&self, lo: i64, hi: i64) -> bool {
+        let MemOffset::Strided { first, pitch, count } = self.offset else {
+            unreachable!("expected strided access");
+        };
+        // One strided start overlaps [lo, hi) iff it belongs to
+        // [lo - width + 1, hi). Test the first possible start in that interval.
+        let distance = (lo - i64::from(self.width) + 1 - first).max(0);
+        let pitch = i64::from(pitch);
+        let index = if pitch == 0 { 0 } else { (distance + pitch - 1) / pitch };
+        let start = first + index * pitch;
+        index < i64::from(count) && start < hi && lo < start + i64::from(self.width)
     }
 }
 

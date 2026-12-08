@@ -883,6 +883,9 @@ impl SsaTickTockKernelBuilder {
     }
 
     pub(crate) fn build_checked(&mut self) -> Result<SsaProgram, KernelBuilderError> {
+        if self.config.spec.packet_records.iter().any(|record| record.pitch.is_some()) {
+            self.config.spec.check_access_plan().map_err(KernelBuilderError::Other)?;
+        }
         #[cfg(feature = "cpsat")]
         if !self.config.compiler.packet_child_exchanged_bank_sites.is_empty()
             && self.cpsat_tuning.packet_payload_choice.is_some()
@@ -2021,14 +2024,23 @@ impl SsaTickTockKernelBuilder {
             ctx.transform_sites.push(("unit-fma-choice".into(), count));
         }
         // Validate this offer against all earlier proposal families together.
-        if cpsat_config.tuning.affine_bit_join {
+        if cpsat_config.tuning.packet_full_bias_choices || cpsat_config.tuning.affine_bit_join {
             if window_probe_spec.is_some() {
                 return Err(KernelBuilderError::Other("affine bit join requires a whole-kernel solve".into()));
             }
             let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
-            let count = crate::kernel_builder::transform::affine_bit_join::offer(&mut ctx, first_vreg)
-                .map_err(KernelBuilderError::Other)?;
-            ctx.transform_sites.push(("affine-bit-join".into(), count));
+            let (name, count) = if cpsat_config.tuning.packet_full_bias_choices {
+                let count = crate::kernel_builder::transform::affine_bit_join::offer_full_bias(
+                    &mut ctx, first_vreg, &cse_groups, cpsat_config.tuning.affine_bit_join,
+                ).map_err(KernelBuilderError::Other)?;
+                greedy_hints.resize(ctx.ops.len(), 0);
+                ("packet-full-bias-choice", count)
+            } else {
+                let count = crate::kernel_builder::transform::affine_bit_join::offer(&mut ctx, first_vreg)
+                    .map_err(KernelBuilderError::Other)?;
+                ("affine-bit-join", count)
+            };
+            ctx.transform_sites.push((name.into(), count));
         }
         if cpsat_config.tuning.affine_select || cpsat_config.tuning.affine_select_loaded {
             if window_probe_spec.is_some() {
@@ -2122,6 +2134,20 @@ impl SsaTickTockKernelBuilder {
             return Err(KernelBuilderError::Other("no certified broadcast reload window for the forced control".into()));
         }
         let fixed_broadcast_reloads = force_broadcast_reload.then(|| vec![1; broadcast_reload_offers]);
+
+        if cpsat_config.tuning.affine_displacement_choice {
+            if window_probe_spec.is_some() {
+                return Err(KernelBuilderError::Other(
+                    "Affine displacement offers require a whole-kernel solve without a window probe".into(),
+                ));
+            }
+            let count = if cse_groups.is_empty() && broadcast_reload_offers == 0 {
+                super::transform::affine_displacement::offer(&mut ctx, 0).map_err(KernelBuilderError::Other)?
+            } else {
+                0
+            };
+            ctx.transform_sites.push(("affine-displacement-choice".into(), count));
+        }
 
         // Use lane cycles from the greedy schedule and from section repair, in full-kernel cycles.
         let split_shift_lane_hints = Some(&ctx.greedy_decisions.shifted_alu_cycles)

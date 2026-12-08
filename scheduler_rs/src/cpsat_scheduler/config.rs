@@ -404,6 +404,9 @@ pub struct CpsatTuning {
     pub probing_level: i32,
     /// Extra makespan lower-bound rows (default: none). See [`MakespanRows`].
     pub makespan_rows: MakespanRows,
+    /// Add pooled exact issue work. Zero pools only ALU and VALU.
+    /// A positive price also adds a row with the weighted FLOW work.
+    pub pooled_issue_flow_weight: Option<i64>,
     /// Add redundant guarded pairwise precedence rows for optimized select latency.
     pub select_precedence_pairs: bool,
     /// Discover an unconditional makespan floor from optional unit FLOW pairs.
@@ -433,12 +436,16 @@ pub struct CpsatTuning {
     pub alternating_splat: bool,
     /// Offer Boolean affine joins as optional whole-kernel SSA implementations.
     pub affine_bit_join: bool,
+    /// Offer late-first Boolean bias trees with separately priced shared setup.
+    pub packet_full_bias_choices: bool,
     /// Offer arithmetic implementations for proven common-base select trees.
     pub affine_select: bool,
     /// Include proved field pairs of a staged row in the affine select matcher.
     pub affine_select_loaded: bool,
     /// Let whole-kernel scheduling choose proven loaded address fields.
     pub loaded_address_field_choice: bool,
+    /// Offer original and displacement-folded affine FMA implementations.
+    pub affine_displacement_choice: bool,
     /// Let whole-kernel scheduling replace vector multiply-add by one or minus one with addition or subtraction.
     pub unit_fma_choice: bool,
     /// Offer one packed vector instruction for eight compatible scalar gather consumers.
@@ -611,6 +618,7 @@ impl Default for CpsatTuning {
             linearization_level: 2,
             probing_level: 2,
             makespan_rows: MakespanRows::None,
+            pooled_issue_flow_weight: None,
             select_precedence_pairs: false,
             flow_pair_bound: false,
             guarded_flow_service: false,
@@ -625,9 +633,11 @@ impl Default for CpsatTuning {
             compact_child_staging: false,
             alternating_splat: false,
             affine_bit_join: false,
+            packet_full_bias_choices: false,
             affine_select: false,
             affine_select_loaded: false,
             loaded_address_field_choice: false,
+            affine_displacement_choice: false,
             unit_fma_choice: false,
             gather_pack_choice: false,
             packet_payload_choice: None,
@@ -674,6 +684,9 @@ impl CpsatTuning {
     /// # Returns
     /// `Err` naming the offending field when a value cannot be passed to the solver.
     pub fn validate(&self) -> Result<(), String> {
+        if self.pooled_issue_flow_weight.is_some_and(|w| w < 0) {
+            return Err("pooled_issue_flow_weight must be nonnegative".into());
+        }
         if let Some(target) = self.issue_hint_target {
             if matches!(target, IssueHintTarget::Explicit(n) if n < 0) || self.objective != CpsatObjective::Makespan {
                 return Err("issue_hint_target requires a nonnegative target and the makespan objective".into());

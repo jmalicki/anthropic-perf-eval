@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::cpsat_scheduler::alt_groups::{resolve, AltGroup, AltImpl, AltResolution, Expansion};
+use crate::cpsat_scheduler::CseGroup;
 use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
 use crate::kernel_builder::pipeline::{PipelineConfig, PipelineContext};
 use crate::kernel_builder::SsaProgram;
@@ -11,6 +12,7 @@ use crate::types::{Engine, Opcode, Operand, SsaOp, VReg};
 use super::constant_proofs::authentic_constant_words;
 use super::graph::SsaGraph;
 use super::report::{dce_counts, RuleReport};
+use super::supplied_affine_select::constant_producers;
 use super::surgery::Surgery;
 use super::values::ValueFacts;
 
@@ -98,6 +100,28 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
     if !ctx.alt_groups.is_empty() {
         return Err("affine bit join cannot yet mix with other alternative groups".into());
     }
+    offer_joins(ctx, first_vreg, &[], true, false)
+}
+
+/// The late-first tree can generate its shifted values once for all readers.
+/// Existing early-first offers keep their original resident-palette requirement.
+#[cfg(feature = "cpsat")]
+pub(crate) fn offer_full_bias(
+    ctx: &mut PipelineContext,
+    first_vreg: u32,
+    cse_groups: &[CseGroup],
+    include_early_first: bool,
+) -> Result<usize, String> {
+    offer_joins(ctx, first_vreg, cse_groups, include_early_first, true)
+}
+
+fn offer_joins(
+    ctx: &mut PipelineContext,
+    first_vreg: u32,
+    cse_groups: &[CseGroup],
+    early_first: bool,
+    late_first: bool,
+) -> Result<usize, String> {
     if ctx.ops.iter().any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt)) {
         return Ok(0);
     }
@@ -120,21 +144,33 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
     let mut scalar: HashMap<VReg, Affine> = HashMap::new();
     let mut vectors: HashMap<Affine, VReg> = HashMap::new();
     let mut groups = Vec::new();
+    let mut setup = Vec::new();
+    let mut shared = HashMap::new();
     let mut next_reg = ctx.vreg_count.max(first_vreg);
-    let max_op = ctx.ops.iter().map(|op| op.id).max();
+    let templates =
+        ctx.alt_groups.iter().flat_map(|group| &group.implementations).flat_map(|implementation| &implementation.ops);
+    let max_op = ctx.ops.iter().chain(templates).map(|op| op.id).max();
     let mut next_op = match max_op {
         Some(id) => id.checked_add(1).ok_or("alternative op id overflow")?,
         None => 0,
     };
-    let maximum_new = ctx.ops.len().checked_mul(3).ok_or("alternative count overflow")?;
+    let maximum_new = ctx.ops.len().checked_mul(if late_first { 9 } else { 3 }).ok_or("alternative count overflow")?;
     next_op.checked_add(maximum_new).ok_or("alternative op id overflow")?;
     next_reg
         .checked_add(u32::try_from(maximum_new).map_err(|_| "alternative VReg count overflow")?)
         .ok_or("alternative VReg id overflow")?;
     let mut defs = ctx.vreg_def.clone();
-    let mut used_inline = HashSet::new();
+    let mut used_inline: HashSet<_> =
+        ctx.alt_groups.iter().flat_map(|group| group.inline_ops.iter().copied()).collect();
+    let existing_outputs: HashSet<_> = ctx.alt_groups.iter().flat_map(|group| group.outputs.iter().copied()).collect();
     let mut fixed_order_sources = HashSet::new();
-    let mut hidden_reads = HashSet::new();
+    let mut hidden_reads: HashSet<_> = ctx
+        .alt_groups
+        .iter()
+        .flat_map(|group| &group.implementations)
+        .flat_map(|implementation| &implementation.ops)
+        .flat_map(|op| op.reads().chain(op.delta_vreg).chain(op.keep_live.iter().flatten().copied()))
+        .collect();
     let mut has_ordering_inputs = HashSet::new();
     for (i, op) in ctx.ops.iter().enumerate() {
         let value_deps: HashSet<_> = graph.producers(i).into_iter().map(|p| ctx.ops[p].id).collect();
@@ -146,6 +182,7 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
         fixed_order_sources.extend(op.mem_deps.iter().map(|(id, _)| *id));
         hidden_reads.extend(op.delta_vreg);
         hidden_reads.extend(op.keep_live.iter().flatten().copied());
+        hidden_reads.extend(op.packet_bank_predicates.into_iter().flat_map(|(p, q)| [p, q]));
     }
     let id_to_index: HashMap<usize, usize> = ctx.ops.iter().enumerate().map(|(i, op)| (op.id, i)).collect();
     // The alternate no longer reads the original weight. Even when that
@@ -276,25 +313,15 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
             }
             scalar.get(s).copied()
         };
-        let Some(shifted_yes) =
-            arm(*yes).and_then(|v| v.add(Affine::constant(w), false)).and_then(|v| vectors.get(&v).copied())
-        else {
-            continue;
-        };
-        let Some(shifted_no) =
-            arm(*no).and_then(|v| v.add(Affine::constant(w), false)).and_then(|v| vectors.get(&v).copied())
-        else {
-            continue;
-        };
-        // Never activate a previously dead producer cone (which could contain
-        // an observable fault); these palette values must already be live.
-        if [shifted_yes, shifted_no].iter().any(|v| !graph.def_index(*v).is_some_and(|i| graph.is_live(i))) {
-            continue;
-        }
         let original_ancestors = ancestors(&ctx.ops, &graph, &id_to_index, index, true);
-        let palette_safe = [shifted_yes, shifted_no].iter().all(|v| {
-            let Some(root) = graph.def_index(*v) else { return false };
-            ancestors(&ctx.ops, &graph, &id_to_index, root, false).into_iter().all(|i| {
+        let reuse = |v: VReg| {
+            let form = arm(v)?.add(Affine::constant(w), false)?;
+            let &shifted = vectors.get(&form)?;
+            let root = graph.def_index(shifted)?;
+            if !graph.is_live(root) || existing_outputs.contains(&shifted) {
+                return None;
+            }
+            let safe = ancestors(&ctx.ops, &graph, &id_to_index, root, false).into_iter().all(|i| {
                 let source = &ctx.ops[i];
                 let sensitive = source.is_memory_op()
                     || matches!(source.opcode, Opcode::Div | Opcode::Mod | Opcode::Cdiv)
@@ -314,9 +341,12 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
                     || fixed_order_sources.contains(&source.id)
                     || has_ordering_inputs.contains(&source.id);
                 !sensitive || original_ancestors.contains(&i)
-            })
-        });
-        if !palette_safe {
+            });
+            safe.then_some(shifted)
+        };
+        let (shifted_yes, shifted_no) = (reuse(*yes), reuse(*no));
+        let offer_early = early_first && shifted_yes.is_some() && shifted_no.is_some();
+        if !offer_early && !late_first {
             continue;
         }
         let mut make = |engine, opcode, srcs: &[VReg]| {
@@ -332,18 +362,48 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
             next_op += 1;
             (reg, new)
         };
-        let (shifted, s1) = make(Engine::Flow, Opcode::Vselect, &[*early, shifted_yes, shifted_no]);
-        let (joined, s2) = make(Engine::Flow, Opcode::Vselect, &[*late, shifted, *bias]);
-        let (result, fma) = make(Engine::Valu, Opcode::MultiplyAdd, &[*a, *m, joined]);
+        let mut implementations = vec![AltImpl { name: "two-fma".into(), ops: Vec::new(), outputs: vec![dest] }];
+        if offer_early {
+            let (shifted, s1) =
+                make(Engine::Flow, Opcode::Vselect, &[*early, shifted_yes.unwrap(), shifted_no.unwrap()]);
+            let (joined, s2) = make(Engine::Flow, Opcode::Vselect, &[*late, shifted, *bias]);
+            let (result, fma) = make(Engine::Valu, Opcode::MultiplyAdd, &[*a, *m, joined]);
+            implementations.push(AltImpl {
+                name: "affine-bit-join".into(),
+                ops: vec![s1, s2, fma],
+                outputs: vec![result],
+            });
+        }
+        if late_first {
+            let mut shifted = |value, resident: Option<VReg>| {
+                resident.unwrap_or_else(|| {
+                    *shared.entry((value, *weight)).or_insert_with(|| {
+                        let (reg, mut add) = make(Engine::Valu, Opcode::Add, &[value, *weight]);
+                        add.region = None;
+                        add.source_info = None;
+                        setup.push(add);
+                        reg
+                    })
+                })
+            };
+            let y = shifted(*yes, shifted_yes);
+            let n = shifted(*no, shifted_no);
+            let (yes_arm, s1) = make(Engine::Flow, Opcode::Vselect, &[*late, y, *yes]);
+            let (no_arm, s2) = make(Engine::Flow, Opcode::Vselect, &[*late, n, *no]);
+            let (joined, s3) = make(Engine::Flow, Opcode::Vselect, &[*early, yes_arm, no_arm]);
+            let (result, fma) = make(Engine::Valu, Opcode::MultiplyAdd, &[*a, *m, joined]);
+            implementations.push(AltImpl {
+                name: "late-first-affine-bias".into(),
+                ops: vec![s1, s2, s3, fma],
+                outputs: vec![result],
+            });
+        }
         groups.push(AltGroup {
             inline_ops: vec![inner.id, op.id],
             outputs: vec![dest],
             conditional_scratch_input: None,
             address_bindings: Vec::new(),
-            implementations: vec![
-                AltImpl { name: "two-fma".into(), ops: Vec::new(), outputs: vec![dest] },
-                AltImpl { name: "affine-bit-join".into(), ops: vec![s1, s2, fma], outputs: vec![result] },
-            ],
+            implementations,
         });
         used_inline.insert(inner.id);
         used_inline.insert(op.id);
@@ -351,17 +411,30 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
     if groups.is_empty() {
         return Ok(0);
     }
-    let mut templates: Vec<_> = groups.iter_mut().flat_map(|g| g.implementations[1].ops.drain(..)).collect();
-    compute_ssa_dependencies(&mut templates, &defs, ctx.zero_vreg, Some(&ctx.vector_group_lanes));
-    for (group, chunk) in groups.iter_mut().zip(templates.chunks_exact(3)) {
-        group.implementations[1].ops.extend_from_slice(chunk);
+    compute_ssa_dependencies(&mut setup, &defs, ctx.zero_vreg, Some(&ctx.vector_group_lanes));
+    for implementation in groups.iter_mut().flat_map(|group| group.implementations.iter_mut().skip(1)) {
+        compute_ssa_dependencies(&mut implementation.ops, &defs, ctx.zero_vreg, Some(&ctx.vector_group_lanes));
     }
     let mut all = ctx.alt_groups.clone();
     all.extend(groups.iter().cloned());
-    // Match the exact roots used by the scheduler and materializer.
+    // Appended pure setup avoids invalidating the inline hint indices.
+    let mut expanded_inline = ctx.ops.clone();
+    expanded_inline.extend(setup);
     let roots = |op: &SsaOp| op.engine == Engine::Store || op.trace_id.is_some();
     let baseline = Expansion::build(&ctx.ops, &ctx.alt_groups, &roots, Some(&ctx.vector_group_lanes))?;
-    let expansion = Expansion::build(&ctx.ops, &all, &roots, Some(&ctx.vector_group_lanes))?;
+    let expansion = Expansion::build(&expanded_inline, &all, &roots, Some(&ctx.vector_group_lanes))?;
+    #[cfg(feature = "cpsat")]
+    if expansion.check_shared_subtractions(cse_groups, Some(&ctx.vector_group_lanes)).is_err() {
+        return Ok(0);
+    }
+    #[cfg(not(feature = "cpsat"))]
+    let _ = cse_groups;
+    let previously_optional: HashSet<_> = baseline
+        .ops
+        .iter()
+        .zip(&baseline.optional)
+        .filter_map(|(op, presence)| presence.is_some().then_some(op.id))
+        .collect();
     if ctx.config.compiler.enable_valu_shift
         && ctx.ops.iter().enumerate().any(|(i, op)| {
             baseline.optional[i].is_none()
@@ -372,8 +445,29 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
     {
         return Err("affine bit join would remove original VALU shift choices".into());
     }
-    if expansion.optional.iter().zip(&expansion.ops).any(|(presence, op)| {
+    let named_sources = constant_producers(&graph);
+    // ConstChoice alternatives bind each exact tag to the first op in the
+    // original prefix. A later broadcast's duplicate tag is dead metadata
+    // if that same scalar supplier remains present in every implementation.
+    // Model extraction and physical lowering keep the supplier's original ID.
+    let can_remove_tag = |op: &SsaOp, tag| {
+        late_first
+            && op.engine == Engine::Valu
+            && op.opcode == Opcode::Vbroadcast
+            && op.dest.is_some_and(|dest| dest.is_vector())
+            && matches!(op.srcs.as_slice(), [Operand::VReg(source)] if source.is_scalar())
+            && named_sources.get(&tag).is_some_and(|source| {
+                source.id != op.id
+                    && source
+                        .dest
+                        .filter(VReg::is_scalar)
+                        .and_then(|v| graph.def_index(v))
+                        .is_some_and(|i| expansion.ops[i].id == source.id && expansion.optional[i].is_none())
+            })
+    };
+    if let Some((_, op)) = expansion.optional.iter().zip(&expansion.ops).find(|(presence, op)| {
         presence.is_some()
+            && !previously_optional.contains(&op.id)
             && (op.is_memory_op()
                 || matches!(op.opcode, Opcode::Div | Opcode::Mod | Opcode::Cdiv)
                 || ctx.greedy_decisions.shifted_ops.contains(&op.id)
@@ -385,7 +479,7 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
                 || op.sub_temp_vreg.is_some()
                 || op.select_choice_parent.is_some()
                 || op.vector_const_alternatives.is_some()
-                || op.produces_constant.is_some()
+                || op.produces_constant.is_some_and(|tag| !can_remove_tag(op, tag))
                 || op.packet_address_alternative
                 || !op.mem_deps.is_empty()
                 || !op.vselect_only_deps.is_empty()
@@ -393,7 +487,15 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
                 || fixed_order_sources.contains(&op.id)
                 || has_ordering_inputs.contains(&op.id))
     }) {
-        return Err("affine bit join would make an effect or shifted hint optional".into());
+        return Err(format!(
+            "affine bit join would make op {} ({:?}) with an effect or shifted hint optional",
+            op.id, op.opcode,
+        ));
+    }
+    if late_first {
+        let setup_count = expanded_inline.len() - ctx.ops.len();
+        ctx.transform_sites.push(("packet-full-bias-setup".into(), setup_count));
+        ctx.ops = expanded_inline;
     }
     ctx.vreg_def = defs;
     ctx.vreg_count = next_reg;
@@ -473,6 +575,16 @@ mod tests {
     use crate::kernel_builder::SsaEmitContext;
 
     fn fixture(mask: i64, palettes: bool, shared: bool, separate_weight: bool) -> PipelineContext {
+        fixture_groups(mask, palettes, shared, separate_weight, 1)
+    }
+
+    fn fixture_groups(
+        mask: i64,
+        palettes: bool,
+        shared: bool,
+        separate_weight: bool,
+        groups: usize,
+    ) -> PipelineContext {
         let mut e = SsaEmitContext::new();
         let zero = e.reserve_zero_vreg();
         let base = e.emit_load(zero);
@@ -503,13 +615,15 @@ mod tests {
         let bias = e.emit_vselect(early, yes, no);
         let weight = e.emit_vbroadcast(c4);
         let inner_weight = if separate_weight { e.emit_vbroadcast(c3) } else { weight };
-        let inner = e.emit_fma(input, inner_weight, bias);
-        let result = e.emit_fma(late, weight, inner);
-        let out = e.emit_const_choice(24);
-        e.emit_vstore(out, result);
-        if shared {
-            let out = e.emit_const_choice(32);
-            e.emit_vstore(out, inner);
+        for group in 0..groups {
+            let inner = e.emit_fma(input, inner_weight, bias);
+            let result = e.emit_fma(late, weight, inner);
+            let out = e.emit_const_choice(24 + 8 * group as i64);
+            e.emit_vstore(out, result);
+            if shared {
+                let out = e.emit_const_choice(24 + 8 * (groups + group) as i64);
+                e.emit_vstore(out, inner);
+            }
         }
         compute_ssa_dependencies(&mut e.ops, &e.vreg_def, e.zero_vreg, Some(&e.vector_group_lanes));
         let mut config = PipelineConfig::default();
@@ -597,6 +711,98 @@ mod tests {
                 assert_eq!(format!("{:?}", unchanged.ops), source);
             }
         }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn late_first_shares_paid_biases_across_independent_native_choices() {
+        use crate::cpsat_scheduler::{schedule_ssa_cpsat, ConstChoiceMode, CpsatTuning, SsaCpsatConfig, SsaCpsatHints};
+        use crate::kernel_builder::pipeline::passes::{AssignAddressesPass, LowerToOpsPass};
+        use crate::kernel_builder::transform::{interp, tests_lowered_fixture::replay_lowered_fixture};
+
+        let mut ctx = fixture_groups(1, false, false, false, 2);
+        let original = SsaProgram {
+            ops: ctx.ops.clone(),
+            vreg_def: ctx.vreg_def.clone(),
+            vreg_count: ctx.vreg_count,
+            const_alternatives: ctx.const_alternatives.clone(),
+            zero_vreg: ctx.zero_vreg,
+            vector_group_lanes: ctx.vector_group_lanes.clone(),
+        };
+        assert_eq!(offer(&mut ctx, 0).unwrap(), 0);
+        assert_eq!(offer_full_bias(&mut ctx, 0, &[], false).unwrap(), 2);
+        let shared: Vec<_> = ctx.ops[original.ops.len()..].iter().map(|op| op.id).collect();
+        assert_eq!(shared.len(), 2);
+        assert!(ctx.ops[original.ops.len()..].iter().all(|op| op.opcode == Opcode::Add));
+        let roots = |op: &SsaOp| op.engine == Engine::Store || op.trace_id.is_some();
+        let expansion = Expansion::build(&ctx.ops, &ctx.alt_groups, &roots, Some(&ctx.vector_group_lanes)).unwrap();
+
+        for choice in [[0, 0], [0, 1], [1, 0], [1, 1]] {
+            let result = schedule_ssa_cpsat(
+                &ctx.ops,
+                SsaCpsatConfig {
+                    const_choice_mode: ConstChoiceMode::ForceLoad,
+                    enable_valu_shift: false,
+                    deterministic_time_limit: Some(2.0),
+                    time_limit_secs: 300.0,
+                    verbose: false,
+                    tuning: CpsatTuning { workers: 1, random_seed: Some(0), ..Default::default() },
+                    ..Default::default()
+                },
+                SsaCpsatHints {
+                    alt_groups: Some(&ctx.alt_groups),
+                    fixed_alt_choices: Some(&choice),
+                    vector_group_lanes: Some(&ctx.vector_group_lanes),
+                    zero_reserved: true,
+                    ..Default::default()
+                },
+                None,
+            )
+            .unwrap()
+            .expect("every choice must produce an executable schedule");
+            let resolution = result.alt_resolution.as_ref().unwrap();
+            assert_eq!(resolution.chosen, choice);
+            let ops = resolve(&expansion, &result.cycle_assignments, resolution).unwrap();
+            let setup_count = ops.iter().filter(|op| shared.contains(&op.id)).count();
+            assert_eq!(setup_count, if choice == [0, 0] { 0 } else { 2 });
+            let resolved = SsaProgram {
+                vreg_def: ops.iter().enumerate().filter_map(|(i, op)| Some((op.dest?, i))).collect(),
+                ops,
+                vreg_count: ctx.vreg_count,
+                const_alternatives: ctx.const_alternatives.clone(),
+                zero_vreg: ctx.zero_vreg,
+                vector_group_lanes: ctx.vector_group_lanes.clone(),
+            };
+            let mut placed = PipelineContext::new(resolved, PipelineConfig::default());
+            placed.final_decisions.const_choice_encoding = result.const_choice_encoding.clone();
+            placed.run_pass(&AssignAddressesPass).unwrap();
+            assert!(!placed.final_metrics.budget_exceeded);
+            placed.run_pass(&LowerToOpsPass).unwrap();
+            for seed in [0u32, 1, u32::MAX] {
+                let mut memory: Vec<_> =
+                    (0u32..40).map(|word| seed.wrapping_add(word.wrapping_mul(0x9e37_0001))).collect();
+                let mut expected = memory.clone();
+                interp::run(&original, &mut expected).unwrap();
+                replay_lowered_fixture(placed.lowered_ops.as_ref().unwrap(), &mut memory);
+                assert_eq!(memory, expected);
+            }
+            eprintln!(
+                "late-first setup choice={choice:?} cycles={} bound={:?} status={:?} setup={setup_count} stats={:?}",
+                result.makespan, result.lb_cycles, result.status, result.solve_stats
+            );
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn both_bias_orders_survive_when_the_shifted_palette_is_resident() {
+        let mut ctx = fixture(1, true, false, false);
+        let start = ctx.ops.len();
+        assert_eq!(offer_full_bias(&mut ctx, 0, &[], true).unwrap(), 1);
+        assert_eq!(ctx.ops.len(), start);
+        assert_eq!(ctx.alt_groups[0].implementations.len(), 3);
+        assert_eq!(ctx.alt_groups[0].implementations[1].name, "affine-bit-join");
+        assert_eq!(ctx.alt_groups[0].implementations[2].name, "late-first-affine-bias");
     }
 
     #[test]
@@ -753,6 +959,66 @@ mod tests {
         let graph = SsaGraph::new(&ctx.ops, &ctx.vector_group_lanes);
         assert!(ancestors(&ctx.ops, &graph, &by_id, root, false).contains(&by_id[&id]));
         assert!(!ancestors(&ctx.ops, &graph, &by_id, root, true).contains(&by_id[&id]));
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn full_bias_can_retire_only_a_non_authoritative_broadcast_tag() {
+        let fixture_with_tag = |scalar_tag: bool| {
+            let mut ctx = fixture(1, true, false, true);
+            let scalar = ctx
+                .ops
+                .iter()
+                .position(|op| op.opcode == Opcode::ConstChoice && op.produces_constant == Some(4))
+                .unwrap();
+            let zero = ctx.zero_vreg.unwrap();
+            // This control isolates first-tag identity from named ALU menus.
+            for op in &mut ctx.ops {
+                if let Some(menu) = &mut op.const_alternatives {
+                    menu.truncate(2);
+                }
+                if !scalar_tag && op.opcode == Opcode::ConstChoice && op.produces_constant == Some(4) {
+                    op.engine = Engine::Flow;
+                    op.opcode = Opcode::AddImm;
+                    op.srcs = vec![Operand::VReg(zero), Operand::Imm(4)];
+                    op.produces_constant = None;
+                    op.const_alternatives = None;
+                }
+            }
+            if scalar_tag {
+                let derived = ctx
+                    .ops
+                    .iter_mut()
+                    .find(|op| op.opcode == Opcode::ConstChoice && op.srcs == [Operand::Imm(8)])
+                    .unwrap();
+                derived
+                    .const_alternatives
+                    .as_mut()
+                    .unwrap()
+                    .push(crate::types::ConstEncoding::Add { a_value: 4, b_value: 4 });
+            }
+            let graph = SsaGraph::new(&ctx.ops, &ctx.vector_group_lanes);
+            assert!(authentic_constant_words(&graph, ctx.zero_vreg), "scalar_tag={scalar_tag}");
+            let broadcast = ctx
+                .ops
+                .iter()
+                .position(|op| op.opcode == Opcode::Vbroadcast && op.produces_constant == Some(4))
+                .unwrap();
+            (ctx, scalar, broadcast)
+        };
+
+        let (mut good, scalar, broadcast) = fixture_with_tag(true);
+        assert_eq!(offer_full_bias(&mut good, 0, &[], false).unwrap(), 1);
+        let root = |op: &SsaOp| op.engine == Engine::Store;
+        let exp = Expansion::build(&good.ops, &good.alt_groups, &root, Some(&good.vector_group_lanes)).unwrap();
+        assert!(exp.optional[scalar].is_none());
+        assert!(exp.optional[broadcast].is_some());
+
+        let (mut first_is_vector, _, _) = fixture_with_tag(false);
+        assert!(offer_full_bias(&mut first_is_vector, 0, &[], false)
+            .unwrap_err()
+            .contains("with an effect or shifted hint"));
+        assert!(first_is_vector.alt_groups.is_empty());
     }
 
     #[test]
