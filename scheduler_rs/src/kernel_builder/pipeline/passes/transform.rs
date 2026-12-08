@@ -227,6 +227,9 @@ pub fn apply_transform_with(
         }
         TransformKind::AffineBitJoin => rule_outcome(crate::kernel_builder::transform::affine_bit_join::force(program)?),
         TransformKind::AffinePacketAddress => rule_outcome(apply_affine_packet_address(program, layout()?, None, false, None)?),
+        TransformKind::AffineDisplacement => rule_outcome(
+            crate::kernel_builder::transform::affine_displacement::apply(program)?,
+        ),
         TransformKind::TreeAccess => {
             return Err("transform tree-access needs the emitter's instantiation record: it runs only in \
                         TransformPass, first, on a program from the kernel builder"
@@ -570,6 +573,7 @@ impl Pass for TransformPass {
                         (None, TransformKind::TwoBitPath) => " (no live proven two-bit index update)".into(),
                         (None, TransformKind::AffinePacketAddress) => " (no exclusive three-bit packet address)".into(),
                         (None, TransformKind::AffineBitJoin) => " (no private Boolean join with a live palette)".into(),
+                        (None, TransformKind::AffineDisplacement) => " (no affine FMA with a translated input and a shiftable intercept)".into(),
                         (None, TransformKind::FusedLoadWindow) => " (needs a proved depth 8–10 mirrored gather feeding an XOR)".into(),
                         (None, TransformKind::EarlyBranchBit) => " (no qualifying branch bit for a selected load address)".into(),
                         (None, TransformKind::EarlySelectBit) => " (no qualifying branch bit for a live cached select predicate)".into(),

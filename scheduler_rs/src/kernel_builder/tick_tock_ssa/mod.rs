@@ -2135,6 +2135,20 @@ impl SsaTickTockKernelBuilder {
         }
         let fixed_broadcast_reloads = force_broadcast_reload.then(|| vec![1; broadcast_reload_offers]);
 
+        if cpsat_config.tuning.affine_displacement_choice {
+            if window_probe_spec.is_some() {
+                return Err(KernelBuilderError::Other(
+                    "Affine displacement offers require a whole-kernel solve without a window probe".into(),
+                ));
+            }
+            let count = if cse_groups.is_empty() && broadcast_reload_offers == 0 {
+                super::transform::affine_displacement::offer(&mut ctx, 0).map_err(KernelBuilderError::Other)?
+            } else {
+                0
+            };
+            ctx.transform_sites.push(("affine-displacement-choice".into(), count));
+        }
+
         // Use lane cycles from the greedy schedule and from section repair, in full-kernel cycles.
         let split_shift_lane_hints = Some(&ctx.greedy_decisions.shifted_alu_cycles)
             .filter(|lanes| !lanes.is_empty());

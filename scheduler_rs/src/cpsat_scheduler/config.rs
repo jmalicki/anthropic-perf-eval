@@ -444,6 +444,8 @@ pub struct CpsatTuning {
     pub affine_select_loaded: bool,
     /// Let whole-kernel scheduling choose proven loaded address fields.
     pub loaded_address_field_choice: bool,
+    /// Offer original and displacement-folded affine FMA implementations.
+    pub affine_displacement_choice: bool,
     /// Let whole-kernel scheduling replace vector multiply-add by one or minus one with addition or subtraction.
     pub unit_fma_choice: bool,
     /// Offer one packed vector instruction for eight compatible scalar gather consumers.
@@ -635,6 +637,7 @@ impl Default for CpsatTuning {
             affine_select: false,
             affine_select_loaded: false,
             loaded_address_field_choice: false,
+            affine_displacement_choice: false,
             unit_fma_choice: false,
             gather_pack_choice: false,
             packet_payload_choice: None,

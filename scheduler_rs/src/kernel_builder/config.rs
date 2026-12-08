@@ -2685,6 +2685,8 @@ pub enum TransformKind {
     AffinePacketAddress,
     /// Force the proved late-bit affine join used by the optional native CP-SAT choice.
     AffineBitJoin,
+    /// Fold translated affine inputs into scalar intercepts and select arms.
+    AffineDisplacement,
     /// Compute a two-bit path update through vector flow selects.
     TwoBitPath,
     /// Discover legal bank route sites without changing SSA.
@@ -2725,7 +2727,7 @@ pub(super) fn full_tree_height(n: usize) -> Result<usize, String> {
 
 impl TransformKind {
     /// Every transform, in declaration order.
-    pub const ALL: [TransformKind; 50] = [
+    pub const ALL: [TransformKind; 51] = [
         TransformKind::HashMerge,
         TransformKind::PruneIndex,
         TransformKind::ValuesOnly,
@@ -2754,6 +2756,7 @@ impl TransformKind {
         TransformKind::FusedLoadWindow,
         TransformKind::AffinePacketAddress,
         TransformKind::AffineBitJoin,
+        TransformKind::AffineDisplacement,
         TransformKind::TwoBitPath,
         TransformKind::RouteLanesBankSites,
         TransformKind::PureCse,
@@ -2824,6 +2827,7 @@ impl TransformKind {
             TransformKind::FusedLoadWindow => "fused-load-window",
             TransformKind::AffinePacketAddress => "affine-packet-address",
             TransformKind::AffineBitJoin => "affine-bit-join",
+            TransformKind::AffineDisplacement => "affine-displacement",
             TransformKind::TwoBitPath => "two-bit-path",
             TransformKind::RouteLanesBankSites => "route-lanes-bank-sites",
             TransformKind::PureCse => "pure-cse",

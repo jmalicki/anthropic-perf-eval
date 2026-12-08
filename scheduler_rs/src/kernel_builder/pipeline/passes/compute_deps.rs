@@ -57,6 +57,7 @@ impl Pass for ComputeDependenciesPass {
         let stable = ctx.config.cpsat.as_ref().is_none_or(|config| {
             let tuning = &config.tuning;
             !(tuning.affine_bit_join
+                || tuning.affine_displacement_choice
                 || tuning.boolean_select_fma
                 || tuning.factored_shallow_addresses
                 || tuning.carrier_rebias

@@ -1567,6 +1567,67 @@ def check_delta_select_fma_form_needs_boolean(ctx=None) -> tuple[str, str, float
     return ("R40-delta-select-fma-form-needs-boolean", str(solver.check()), 0.0, _stats(solver))
 
 
+# =============================================================================
+# R41: affine displacement (scheduler_rs/src/kernel_builder/transform/affine_displacement.rs)
+# =============================================================================
+
+
+def check_affine_displacement_fold(ctx=None) -> tuple[str, str, float, dict]:
+    """R41: a translated FMA input folds into the addend, multiplicand in either slot.
+
+    Discovery records x' = base + s for `base + d` (s = d), `d + base` (s = d) and
+    `base - d` (s = -d, `k.wrapping_neg()`); `d - base` is not a translation. The site
+    multiply_add(x', f, b) or multiply_add(f, x', b) with f a constant becomes
+    multiply_add(base, f, b + s*f) (correction `shift.wrapping_mul(factor)`).
+    """
+    x, d, f, b = _bv("x"), _bv("d"), _bv("f"), _bv("b")
+    violations = []
+    for translated, shift in ((x + d, d), (d + x, d), (x - d, -d)):
+        bias = b + shift * f
+        violations.append(translated * f + b != x * f + bias)
+        violations.append(f * translated + b != f * x + bias)
+    return _refute("R41-affine-displacement-fold", *violations, ctx=ctx)
+
+
+def check_affine_displacement_bias_shift(ctx=None) -> tuple[str, str, float, dict]:
+    """R41: each bias shape `Builder::shift` rebuilds is the original shifted by delta.
+
+    A literal k becomes the word k + delta (a new constant, wrapping). Scalar Add: either
+    operand shifted by delta. Scalar Sub: the minuend shifted by delta or the subtrahend by
+    -delta (the `negate` slot). vbroadcast of a shifted scalar (lane-wise the identity).
+    multiply_add with a shifted addend. vselect with both arms shifted, for any predicate.
+    By induction over the recursion the rebuilt bias is the original plus the correction.
+    """
+    a, b, c, p, delta = _bv("a"), _bv("b"), _bv("c"), _bv("p"), _bv("delta")
+    cond = p != _const(0)
+    return _refute(
+        "R41-affine-displacement-bias-shift",
+        (a + delta) + b != (a + b) + delta,
+        a + (b + delta) != (a + b) + delta,
+        (a + delta) - b != (a - b) + delta,
+        a - (b + (-delta)) != (a - b) + delta,
+        a * b + (c + delta) != (a * b + c) + delta,
+        If(cond, a + delta, b + delta) != If(cond, a, b) + delta,
+        ctx=ctx,
+    )
+
+
+def check_affine_displacement_needs_negated_subtrahend(ctx=None) -> tuple[str, str, float, dict]:
+    """R41-needs-negation: shifting a Sub's subtrahend by +delta is wrong (SAT)."""
+    a, b, delta = _bv("a"), _bv("b"), _bv("delta")
+    solver = _solver(ctx)
+    solver.add(a - (b + delta) != (a - b) + delta)
+    return ("R41-affine-displacement-needs-negated-subtrahend", str(solver.check()), 0.0, _stats(solver))
+
+
+def check_affine_displacement_needs_translation_form(ctx=None) -> tuple[str, str, float, dict]:
+    """R41-needs-translation-form: `d - x` is not x + s for a constant s, so it is not folded (SAT)."""
+    x, d, f, b = _bv("x"), _bv("d"), _bv("f"), _bv("b")
+    solver = _solver(ctx)
+    solver.add((d - x) * f + b != x * f + (b + (-d) * f))
+    return ("R41-affine-displacement-needs-translation-form", str(solver.check()), 0.0, _stats(solver))
+
+
 def check_signed_mask_record_bounds(ctx=None) -> tuple[str, str, float, dict]:
     """An arbitrary word OR a sign-set mask stays in its signed interval.
 
@@ -1642,6 +1703,10 @@ REWRITE_CHECKS = [
     ("R39-chain-grandchild-address-needs-stride-four", "At a 3-word stride the offset depends on the node (SAT)", check_chain_grandchild_address_needs_stride_four),
     ("R40-delta-select-fma-form", "Delta select: c * delta + f = select(c, f + delta, f) for 0/1 c (the FMA form needs no true arm)", check_delta_select_fma_form),
     ("R40-delta-select-fma-form-needs-boolean", "A condition that is not 0/1 separates the forms (SAT)", check_delta_select_fma_form_needs_boolean),
+    ("R41-affine-displacement-fold", "(x+d)f+b, (d+x)f+b, (x-d)f+b, either multiplicand slot, fold into the addend", check_affine_displacement_fold),
+    ("R41-affine-displacement-bias-shift", "Literal, Add/Sub (negated subtrahend), broadcast, FMA addend and select-arm bias shifts", check_affine_displacement_bias_shift),
+    ("R41-affine-displacement-needs-negated-subtrahend", "Shifting a subtrahend by +delta is wrong (SAT)", check_affine_displacement_needs_negated_subtrahend),
+    ("R41-affine-displacement-needs-translation-form", "d - x does not fold as a translation (SAT)", check_affine_displacement_needs_translation_form),
     ("R26-cse-pure-op", "A pure op with the same opcode and operand values as an earlier op is that op", check_cse_pure_op),
     ("R26-cse-pure-op-needs-commutative", "Operands of a subtraction may not be swapped (SAT)", check_cse_pure_op_needs_commutative),
     ("R27-xor-pair-cancel", "(x ^ k) ^ (y ^ k) = x ^ y, also through a broadcast of a scalar XOR", check_xor_pair_cancel),
@@ -1687,6 +1752,8 @@ EXPECT_SAT = {
     "R37-stored-pointer-needs-covering-store",
     "R39-chain-grandchild-address-needs-stride-four",
     "R40-delta-select-fma-form-needs-boolean",
+    "R41-affine-displacement-needs-negated-subtrahend",
+    "R41-affine-displacement-needs-translation-form",
 }
 
 

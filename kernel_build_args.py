@@ -173,6 +173,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_affine_select", "affine_select"),
     ("cpsat_affine_select_loaded", "affine_select_loaded"),
     ("cpsat_loaded_address_field_choice", "loaded_address_field_choice"),
+    ("cpsat_affine_displacement_choice", "affine_displacement_choice"),
     ("cpsat_unit_fma_choice", "unit_fma_choice"),
     ("cpsat_packed_xor_choice", "packed_xor_choice"),
     ("cpsat_packet_payload_choice", "packet_payload_choice"),
@@ -384,7 +385,7 @@ TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "early-select-bit", "tree-access",
                    "memory-forward", "loaded-address-field", "collected-field-select-delta", "parallel-mux-delta", "parallel-mux-fma", "collected-field-select-fma",
                    "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "snapshot-table", "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "affine-bit-join", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "address-cse", "unit-scale-fma", "observed-vload-lanes", "resident-vector-literal", "pack-xor", "pack-xor-strided", "cancel-xor-masks", "packet-address-mixed", "packet-grandchild-bank", "shared-route", "header-read", "header-load-forward", "pointer-increments", "dead-vstore-padding",
+                   "snapshot-table", "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "affine-bit-join", "affine-displacement", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "address-cse", "unit-scale-fma", "observed-vload-lanes", "resident-vector-literal", "pack-xor", "pack-xor-strided", "cancel-xor-masks", "packet-address-mixed", "packet-grandchild-bank", "shared-route", "header-read", "header-load-forward", "pointer-increments", "dead-vstore-padding",
                    "compact-child-staging", "vector-constants", "vector-constants-choice", "hash-tail-fold"]
 
 
@@ -1193,6 +1194,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Offer two-FMA alternatives for proved Boolean affine select trees.")
     group.add_argument("--cpsat-affine-select-loaded", action=argparse.BooleanOptionalAction, default=None,
                        help="Include staged record fields with proved affine differences in the select matcher.")
+    group.add_argument("--cpsat-affine-displacement-choice", action=argparse.BooleanOptionalAction, default=None,
+                       help="Let whole-kernel CP-SAT choose whether to fold input translations into affine intercepts.")
     group.add_argument("--cpsat-loaded-address-field-choice", action=argparse.BooleanOptionalAction, default=None,
                        help="Let whole-kernel CP-SAT choose proven loaded address fields while retaining arithmetic.")
     group.add_argument("--cpsat-resident-scalar-const", action=argparse.BooleanOptionalAction, default=None,
