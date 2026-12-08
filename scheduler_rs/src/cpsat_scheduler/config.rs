@@ -343,6 +343,8 @@ pub enum IssueHintTarget {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CpsatTuning {
+    /// Let proven scalar literals materialize directly into their vector lanes.
+    pub vector_literal_splats: bool,
     /// `num_workers` (default 8). Ignored (forced to 1) when the solve stops at the first solution.
     pub workers: i32,
     /// `interleave_search` (default true): deterministic round-robin of subsolvers. OR-Tools
@@ -402,6 +404,9 @@ pub struct CpsatTuning {
     pub probing_level: i32,
     /// Extra makespan lower-bound rows (default: none). See [`MakespanRows`].
     pub makespan_rows: MakespanRows,
+    /// Add pooled exact issue work. Zero pools only ALU and VALU.
+    /// A positive price also adds a row with the weighted FLOW work.
+    pub pooled_issue_flow_weight: Option<i64>,
     /// Add redundant guarded pairwise precedence rows for optimized select latency.
     pub select_precedence_pairs: bool,
     /// Discover an unconditional makespan floor from optional unit FLOW pairs.
@@ -416,6 +421,8 @@ pub struct CpsatTuning {
     pub issue_hint_target: Option<IssueHintTarget>,
     /// Offer exact affine FMA alternatives for Boolean selects of broadcasts.
     pub boolean_select_fma: bool,
+    /// Offer a factored inner-bit FMA on the repeated shallow packet visits.
+    pub factored_shallow_addresses: bool,
     /// Offer a FLOW select when both Boolean FMA arms are already supplied.
     pub supplied_affine_select: bool,
     /// Offer per-lane proven conditional masks for paged cursor arithmetic.
@@ -425,20 +432,32 @@ pub struct CpsatTuning {
     /// Offer compact storage of a proved child-only spill.
     #[serde(default)]
     pub compact_child_staging: bool,
+    /// Offer alternating-lane VSELECT carriers for scalar broadcasts.
+    pub alternating_splat: bool,
     /// Offer Boolean affine joins as optional whole-kernel SSA implementations.
     pub affine_bit_join: bool,
+    /// Offer late-first Boolean bias trees with separately priced shared setup.
+    pub packet_full_bias_choices: bool,
+    /// Offer arithmetic implementations for proven common-base select trees.
+    pub affine_select: bool,
+    /// Include proved field pairs of a staged row in the affine select matcher.
+    pub affine_select_loaded: bool,
     /// Let whole-kernel scheduling choose proven loaded address fields.
     pub loaded_address_field_choice: bool,
     /// Offer original and displacement-folded affine FMA implementations.
     pub affine_displacement_choice: bool,
-    /// Let whole-kernel scheduling replace a multiplication by minus one with subtraction.
+    /// Let whole-kernel scheduling replace vector multiply-add by one or minus one with addition or subtraction.
     pub unit_fma_choice: bool,
+    /// Offer one packed vector instruction for eight compatible scalar gather consumers.
+    pub gather_pack_choice: bool,
     /// Factor the common XOR across an eligible packed select at this ordinal.
     pub packed_xor_choice: Option<usize>,
     /// Offer a four-field bank and packed scalar alternatives at the selected reload ordinal.
     pub packet_payload_choice: Option<usize>,
     /// Offer SSA constant materialization through absolute FLOW, LOAD, or a live header lane.
     pub constant_materialization: bool,
+    /// Also offer region-wide shared scalar and vector constant recipes.
+    pub shared_constant_dag: bool,
     /// Offer existing typed scalar words as explicit additive constant operands.
     #[serde(default)]
     pub resident_scalar_const: bool,
@@ -486,8 +505,11 @@ pub struct ChoiceRestrictions {
     pub fix_not: std::collections::BTreeMap<String, Vec<String>>,
     /// `lo <= (number of sites taking enc) <= hi`.
     pub count_rows: Vec<ChoiceCountRow>,
-    /// Certificate scope and digest, recorded with the run; never read by the model.
+    /// Human-readable scope, including the digest for a certified run.
     pub scope: Option<String>,
+    /// The restrictions were proved for one original program and incumbent.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub certified: bool,
 }
 
 /// One count row of [`ChoiceRestrictions`].
@@ -512,6 +534,14 @@ impl ChoiceRestrictions {
     /// True when nothing is restricted (the model is unchanged).
     pub fn is_empty(&self) -> bool {
         self.fix_not.values().all(|v| v.is_empty()) && self.count_rows.is_empty()
+    }
+
+    /// Older count-bounds receipts carry the proof origin only in their scope.
+    pub(crate) fn is_certified(&self) -> bool {
+        self.certified
+            || self.scope.as_deref().is_some_and(|scope| {
+                scope.rsplit_once("; instance sha256 ").is_some_and(|(_, proof)| proof.contains("; U="))
+            })
     }
 
     /// Check names and ranges the types do not express.
@@ -569,6 +599,7 @@ impl ChoiceRestrictions {
 impl Default for CpsatTuning {
     fn default() -> Self {
         Self {
+            vector_literal_splats: false,
             workers: 8,
             interleave_search: true,
             subsolvers: Vec::new(),
@@ -587,6 +618,7 @@ impl Default for CpsatTuning {
             linearization_level: 2,
             probing_level: 2,
             makespan_rows: MakespanRows::None,
+            pooled_issue_flow_weight: None,
             select_precedence_pairs: false,
             flow_pair_bound: false,
             guarded_flow_service: false,
@@ -594,17 +626,24 @@ impl Default for CpsatTuning {
             fork_join_lags: false,
             issue_hint_target: None,
             boolean_select_fma: false,
+            factored_shallow_addresses: false,
             supplied_affine_select: false,
             cursor_mask_choice: false,
             carrier_rebias: false,
             compact_child_staging: false,
+            alternating_splat: false,
             affine_bit_join: false,
+            packet_full_bias_choices: false,
+            affine_select: false,
+            affine_select_loaded: false,
             loaded_address_field_choice: false,
             affine_displacement_choice: false,
             unit_fma_choice: false,
+            gather_pack_choice: false,
             packet_payload_choice: None,
             packed_xor_choice: None,
             constant_materialization: false,
+            shared_constant_dag: false,
             resident_scalar_const: false,
             symmetry_rows: SymmetryRows::None,
             random_seed: None,
@@ -645,6 +684,9 @@ impl CpsatTuning {
     /// # Returns
     /// `Err` naming the offending field when a value cannot be passed to the solver.
     pub fn validate(&self) -> Result<(), String> {
+        if self.pooled_issue_flow_weight.is_some_and(|w| w < 0) {
+            return Err("pooled_issue_flow_weight must be nonnegative".into());
+        }
         if let Some(target) = self.issue_hint_target {
             if matches!(target, IssueHintTarget::Explicit(n) if n < 0) || self.objective != CpsatObjective::Makespan {
                 return Err("issue_hint_target requires a nonnegative target and the makespan objective".into());

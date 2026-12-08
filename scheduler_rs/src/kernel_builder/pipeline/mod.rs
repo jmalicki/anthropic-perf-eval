@@ -128,6 +128,7 @@ pub struct PipelineContext {
     pub early_branch_bit_sites: Vec<(u32, u32)>,
     pub shared_route_report: Option<crate::kernel_builder::transform::shared_route::SharedRouteReport>,
     pub route_lane_report: crate::kernel_builder::transform::route_produced_lanes::RouteReport,
+    pub packet_bank_selection: Option<crate::kernel_builder::transform::packet_grandchild_bank::BankSelectionReport>,
     pub pure_cse: Option<crate::kernel_builder::transform::pure_cse::PureCseReport>,
     /// Input of the `tree-access` transform: the emission options of the program and the
     /// record of the alternatives the emitter built next to each choice site. Set by the
@@ -224,6 +225,7 @@ impl PipelineContext {
             early_branch_bit_sites: Vec::new(),
             shared_route_report: None,
             route_lane_report: Default::default(),
+            packet_bank_selection: None,
             pure_cse: None,
             tree_access: None,
             restored_affine_tree: None,
@@ -353,6 +355,84 @@ impl PipelineContext {
         Ok(())
     }
 
+    /// Apply a whole-program origin witness after `run_unplaced_pipeline`.
+    /// The original context is unchanged on refusal. Dependencies are checked
+    /// against a fresh reconstruction and rebuilt for the selected candidate.
+    pub fn apply_origin_certificate(
+        &mut self,
+        certificate: &crate::kernel_builder::transform::origin_delta::Certificate,
+    ) -> Result<(), String> {
+        if !self.alt_groups.is_empty()
+            || self.subprogram.is_some()
+            || self.bounds.is_some()
+            || self.address_result.is_some()
+            || self.lowered_ops.is_some()
+            || self.ops.iter().any(|op| op.cycle >= 0)
+        {
+            return Err("origin certificate requires an unplaced whole program without alternative groups".into());
+        }
+        #[cfg(feature = "cpsat")]
+        if self.config.cpsat.as_ref().is_some_and(|config| config.tuning.makespan_lower_bound.is_some() || !config.tuning.choice_restrictions.is_empty()) {
+            return Err("origin rewrite cannot use external bounds or choice restrictions for a different model".into());
+        }
+        let shape = self
+            .config
+            .compiler
+            .transform_n_nodes
+            .zip(self.config.compiler.transform_batch_size)
+            .ok_or_else(|| "origin certificate requires the compiler's concrete program shape".to_string())?;
+        let mut ops = self.ops.clone();
+        for op in &mut ops {
+            op.dep_ids.clear();
+            op.mem_deps.clear();
+            op.vselect_only_deps.clear();
+            op.fma_only_deps.clear();
+        }
+        let source = SsaProgram {
+            ops,
+            vreg_def: self.vreg_def.clone(),
+            vreg_count: self.vreg_count,
+            const_alternatives: self.const_alternatives.clone(),
+            zero_vreg: self.zero_vreg,
+            vector_group_lanes: self.vector_group_lanes.clone(),
+        };
+        // A caller may supply explicit edges not derivable from IR metadata.
+        // Refuse rather than silently lose any such ordering constraint.
+        let baseline = SsaProgram {
+            ops: source.ops.clone(),
+            vreg_def: source.vreg_def.clone(),
+            vreg_count: source.vreg_count,
+            const_alternatives: source.const_alternatives.clone(),
+            zero_vreg: source.zero_vreg,
+            vector_group_lanes: source.vector_group_lanes.clone(),
+        };
+        let mut rebuilt = PipelineContext::new(baseline, self.config.clone());
+        rebuilt.memory_contract = self.memory_contract.clone();
+        rebuilt.run_pass(&ComputeDependenciesPass)?;
+        if self.ops.len() != rebuilt.ops.len()
+            || self.ops.iter().zip(&rebuilt.ops).any(|(a, b)| {
+                a.id != b.id
+                    || a.dep_ids != b.dep_ids
+                    || a.mem_deps != b.mem_deps
+                    || a.vselect_only_deps != b.vselect_only_deps
+                    || a.fma_only_deps != b.fma_only_deps
+            })
+        {
+            return Err("source dependencies do not match a fresh reconstruction".into());
+        }
+        let candidate = crate::kernel_builder::transform::origin_apply::propose(&source, shape, certificate)?;
+        let mut rebuilt = PipelineContext::new(candidate, self.config.clone());
+        rebuilt.memory_contract = self.memory_contract.clone();
+        rebuilt.run_pass(&ComputeDependenciesPass)?;
+        self.ops = rebuilt.ops;
+        self.vreg_def = rebuilt.vreg_def;
+        self.vreg_count = rebuilt.vreg_count;
+        self.const_alternatives = rebuilt.const_alternatives;
+        self.zero_vreg = rebuilt.zero_vreg;
+        self.vector_group_lanes = rebuilt.vector_group_lanes;
+        Ok(())
+    }
+
     /// Run the greedy-only scheduling pipeline.
     ///
     /// Pipeline: [Transforms] → Dependencies → [DCE → Dependencies] → Bounds → Greedy(PolicyOnly) → Barriers → Filter → Addresses → Lower
@@ -363,6 +443,11 @@ impl PipelineContext {
     /// clamping (core loop mechanics).
     pub fn run_greedy_pipeline(&mut self, enable_dce: bool) -> Result<(), String> {
         self.run_unplaced_pipeline(enable_dce)?;
+        self.run_greedy_after_unplaced()
+    }
+
+    /// Continue ordinary greedy scheduling after a validated unplaced rewrite.
+    pub fn run_greedy_after_unplaced(&mut self) -> Result<(), String> {
         self.run_pass(&ComputeBoundsPass)?;
         self.run_pass(&GreedySchedulePass)?;
 
@@ -424,14 +509,43 @@ impl PipelineContext {
     ///   → [Per-section feasibility] → Barriers → CP-SAT → Filter → Addresses → Lower
     #[cfg(feature = "cpsat")]
     pub fn run_cpsat_pipeline(&mut self, enable_dce: bool) -> Result<(), String> {
-        if self.config.compiler.has_transforms() {
-            self.run_pass(&TransformPass)?;
+        self.run_unplaced_pipeline(enable_dce)?;
+        self.run_cpsat_after_unplaced()
+    }
+
+    /// Attach gather alternatives after ordinary hint preparation and barrier elision.
+    #[cfg(feature = "cpsat")]
+    pub(crate) fn offer_gather_pack_choices(&mut self, first_free_vreg: u32) -> Result<usize, String> {
+        if self.subprogram.is_some() || self.ops.iter().any(|op| op.cycle >= 0) || !self.alt_groups.is_empty() {
+            return Ok(0);
         }
-        self.run_pass(&ComputeDependenciesPass)?;
-        if enable_dce {
-            self.run_pass(&DcePass)?;
-            self.run_pass(&ComputeDependenciesPass)?;
+        let source = SsaProgram {
+            ops: self.ops.clone(),
+            vreg_def: self.vreg_def.clone(),
+            vreg_count: self.vreg_count.max(first_free_vreg),
+            const_alternatives: self.const_alternatives.clone(),
+            zero_vreg: self.zero_vreg,
+            vector_group_lanes: self.vector_group_lanes.clone(),
+        };
+        let offers = crate::kernel_builder::transform::gather_pack::discover(&source)?;
+        for offer in offers {
+            self.vreg_count = offer.next_vreg_id;
+            self.vector_group_lanes.extend(offer.aliases);
+            self.alt_groups.push(offer.group);
         }
+        Ok(self.alt_groups.len())
+    }
+
+    #[cfg(feature = "cpsat")]
+    pub(crate) fn discard_unused_gather_pack_inputs(&mut self) {
+        crate::kernel_builder::transform::gather_pack::prune_unused_inputs(
+            &self.ops, &self.alt_groups, &mut self.vector_group_lanes,
+        );
+    }
+
+    /// Continue ordinary CP-SAT scheduling after a checked unplaced rewrite.
+    #[cfg(feature = "cpsat")]
+    pub fn run_cpsat_after_unplaced(&mut self) -> Result<(), String> {
         self.run_pass(&ComputeBoundsPass)?;
         self.run_pass(&GreedySchedulePass)?;
 
@@ -573,6 +687,7 @@ impl PipelineContext {
             early_branch_bit_sites: self.early_branch_bit_sites,
             shared_route_report: self.shared_route_report,
             route_lane_report: self.route_lane_report,
+            packet_bank_selection: self.packet_bank_selection,
             pure_cse: self.pure_cse,
             subprogram: self.subprogram,
         })

@@ -8,7 +8,7 @@ from frame import prove
 from scripts.research.scratch_reuse_distance import trace
 
 
-def check_source(code, sites, layout, size):
+def check_source(code, sites, layout, size, *, logical_source=False):
     issues, _, _, _, operands = trace(code, scratch_size=size)
     sources = iter(operands)
     ports = []
@@ -35,8 +35,11 @@ def check_source(code, sites, layout, size):
                     check(
                         arg == 0 and expected_reads.get(issue_id) == writer, "removed intermediate has another reader"
                     )
-    physical = layout.lower(allocate(layout, 1536, repack_one=True))
-    verify_versions(code, physical, size, 1536)
+    if logical_source:
+        physical = code
+    else:
+        physical = layout.lower(allocate(layout, 1536, repack_one=True))
+        verify_versions(code, physical, size, 1536)
 
     def inspect(t, b, scratch):
         for engine, index, roles in checks.get(t, ()):
@@ -46,10 +49,10 @@ def check_source(code, sites, layout, size):
                     check(bool(word.values) and word.values <= allowed, "unproved R9 Boolean or palette operand")
 
     for header in (7, 8):
-        prove(physical, header, before_bundle=inspect)
+        prove(physical, header, before_bundle=inspect, scratch_words=size if logical_source else 1536)
 
 
-def rewrite(code, extra, groups):
+def rewrite(code, extra, groups, *, logical_source=False):
     binds = {}
     for t, b in enumerate(code):
         for e, slots in b.items():
@@ -58,7 +61,7 @@ def rewrite(code, extra, groups):
     sites = [[binds[id(v)] for v in group] for group in groups]
     old_size = extra.next
     layout = ScratchLayout(code, old_size)
-    check_source(code, sites, layout, old_size)
+    check_source(code, sites, layout, old_size, logical_source=logical_source)
     assign = {root: c.origin for root, c in layout.components.items()}
     mids = {id(mid) for _, mid, _ in groups}
     roots = set()

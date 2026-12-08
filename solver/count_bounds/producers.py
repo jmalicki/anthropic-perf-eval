@@ -60,6 +60,7 @@ def to_scheduler(cert):
         out["fix_not"] = out_fix
     if out_rows:
         out["count_rows"] = [{k: row[k] for k in ("name", "sites", "enc", "lo", "hi") if k in row} for row in out_rows]
+    out["certified"] = True
     out["scope"] = (
         f"{cert.get('scope')}; instance sha256 {cert.get('instance_sha256')}; "
         f"U={cert.get('U')} ({cert.get('U_source')})"

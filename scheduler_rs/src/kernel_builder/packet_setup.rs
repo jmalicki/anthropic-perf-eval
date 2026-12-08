@@ -2,7 +2,11 @@
 
 use crate::types::{MemLocation, MemOffset, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
 
+use super::memory_deps::region_contains_access;
+use super::packet_select::PacketSelect;
 use super::tick_tock_ssa::SsaTickTockKernelBuilder;
+use super::transform::graph::op_reads;
+use super::SsaProgram;
 
 #[derive(Clone, Copy)]
 pub(super) struct PacketTable {
@@ -36,6 +40,9 @@ pub(super) struct PacketTable {
 pub struct SignedProductParent {
     pub pitch: usize,
     pub strides: [i64; 2],
+    /// Stage the first prefix tile in disposable Tree instead of Indices.
+    #[serde(default)]
+    pub tree_offset: Option<usize>,
 }
 
 impl SignedProductParent {
@@ -179,6 +186,13 @@ pub struct PacketAnchor {
     /// Store all four target addresses in ordinary child order.
     #[serde(default)]
     pub per_descendant: bool,
+    /// Leading child pair followed by anchors ordered with the earlier bit
+    /// varying first. The child and continuation can then share a bank route.
+    #[serde(default)]
+    pub coupled_child: bool,
+    /// Keep the four scalar fields in each loaded record for a late two-bit select.
+    #[serde(default)]
+    pub scalar_descendant_select: bool,
     /// Store the right child's address for each of the two first-bit arms.
     #[serde(default)]
     pub half_anchors: bool,
@@ -192,7 +206,8 @@ impl PacketAnchor {
     fn target_child(self, field: usize) -> Option<usize> {
         let slot = field.checked_sub(self.field)?;
         (slot < self.width()).then(|| {
-            if self.per_descendant { slot } else if self.half_anchors { 2 * slot + 1 } else { 3 }
+            if self.coupled_child { (slot >> 1) | ((slot & 1) << 1) }
+            else if self.per_descendant { slot } else if self.half_anchors { 2 * slot + 1 } else { 3 }
         })
     }
 }
@@ -202,6 +217,12 @@ impl PacketAnchor {
 pub struct AnchorBank {
     /// Start of three aligned output-value blocks. Their final stores restore the frame.
     pub offset: usize,
+    /// A separate restored bank for the coupled child, if it cannot share the
+    /// continuation's backing. The alignment is translated by the offset difference.
+    pub child_offset: Option<usize>,
+    /// Read the adjacent continuation pair from the original packet in scratch.
+    #[serde(default)]
+    pub demanded_views: bool,
     pub users: Vec<usize>,
 }
 
@@ -377,7 +398,9 @@ pub struct PacketRecord {
     /// Store the whole table in tree memory at this heap offset (`offset` must then be 0),
     /// overwriting tree words that only setup reads. Permanent placement needs a memory
     /// contract that may write the tree. Set tree_resident_restore to borrow the original
-    /// record band and return its words after the final visit.
+    /// record band and return its words after the final visit. A disjoint tree
+    /// offset snapshots its own destination blocks and keeps the original heap
+    /// loads as payload sources.
     pub tree_resident: Option<usize>,
     /// Restore the original contiguous source blocks after the final packet visit.
     #[serde(default)]
@@ -402,9 +425,9 @@ pub struct PacketRecord {
     /// record loads, then one vload, instead of an 8-lane ALU transpose (the 864 form). The
     /// output stores rewrite the value blocks afterwards.
     pub anchor_bank_count: Option<usize>,
-    /// With an anchor lookup from a single anchor: form the digit 2b + b' as
-    /// `select(b, select(b', 3, 2), b')` (the 864 form) instead of a multiply_add. Both selects
-    /// are SelectChoices (flow VSELECT or the multiply_add form), so the scheduler places them.
+    /// Use SelectChoices for digit production. A single-anchor lookup forms 2b + b' as
+    /// `select(b, select(b', 3, 2), b')`. A bilinear lookup forms b' - 2 from its Boolean
+    /// path bit with `select(b', -1, -2)`. The scheduler can use FLOW or VALU.
     #[serde(default)]
     pub digit_flow: bool,
     /// Pack D3, D5 and D7 together, using their two FMA address hops.
@@ -475,6 +498,14 @@ impl PacketRecord {
 }
 
 impl PacketTable {
+    pub(super) fn heap_source_offset(self) -> usize {
+        self.parents() - 1
+    }
+
+    pub(super) fn relocated_restore(self) -> bool {
+        self.tree_resident_restore && self.offset != self.heap_source_offset()
+    }
+
     fn parents(self) -> usize {
         1 << self.depth
     }
@@ -559,6 +590,20 @@ impl PacketTable {
         }
         let placement = self.bilinear?;
         Some((0..self.parents()).map(|parent| placement.start(self.depth, parent)).collect())
+    }
+
+    pub(super) fn signed_split(self) -> Option<(usize, usize)> {
+        let signed = self.signed_product.or_else(|| self.bilinear?.source_signed_product)?;
+        Some((signed.pitch, signed.tree_offset?))
+    }
+
+    /// Map an aligned block in the logical two-tile layout to its real storage.
+    fn scattered_storage(self, offset: usize) -> (MemRegion, usize) {
+        match self.signed_split() {
+            Some((pitch, tree_offset)) if offset < pitch => (MemRegion::Tree, tree_offset + offset),
+            Some((pitch, _)) => (MemRegion::Indices, offset - pitch),
+            None => (self.region, offset),
+        }
     }
 
     pub(super) fn terminal_starts(self) -> impl Iterator<Item = i64> {
@@ -707,6 +752,26 @@ impl PacketTable {
             let hi = self.read_end() as i64 - VLEN as i64 + 1;
             return MemLocation { region: self.region, offset: MemOffset::Range { lo, hi }, width };
         }
+        if let Some((pitch, tree_offset)) = self.signed_split() {
+            let starts = self.scattered_starts().expect("split signed tables have scattered starts");
+            let to_range = |second: bool| {
+                let selected = starts.iter().filter(|&&start| (start >= pitch as i64) == second);
+                let shift = if second { -(pitch as i64) } else { tree_offset as i64 };
+                let lo = selected.clone().min().expect("validated prefix tile") + shift;
+                let hi = selected.max().expect("validated prefix tile") + shift + 1;
+                (lo, hi)
+            };
+            let (tree_start, tree_end) = to_range(false);
+            let (lo, hi) = to_range(true);
+            // The input range is wholly in Indices. The first tile's separate Tree
+            // range lets ordering retain each original reader before its block write.
+            let MemRegion::InputStorage { batch_size } = self.region else { unreachable!() };
+            return MemLocation {
+                region: MemRegion::SplitPacket { batch_size, tree_start, tree_end },
+                offset: MemOffset::Range { lo, hi },
+                width,
+            };
+        }
         if let Some(starts) = self.scattered_starts() {
             return MemLocation {
                 region: self.region,
@@ -761,9 +826,186 @@ impl PacketTable {
     }
 }
 
+/// An absolute Header access has a different Tree-relative range on each supported ABI.
+fn header_tree_ranges(loc: MemLocation) -> [(i64, i64); 2] {
+    let (lo, hi) = loc.word_range();
+    [7, 8].map(|base| (lo.saturating_sub(base), hi.saturating_sub(base)))
+}
+
+/// Rows retain their three live fields under a uniform displacement. A full
+/// VLOAD at the last row can see five different words beyond the staged bank.
+/// Verify that none of those words can escape through a scalar or whole-vector
+/// reader in the actual emitted program, including the packet scratch readout.
+fn check_relocated_packet_readers(program: &SsaProgram, table: PacketTable) -> Result<(), String> {
+    use std::collections::HashSet;
+
+    // Header addresses are absolute on both ABIs. Its first VLOAD may
+    // straddle Tree+0; the general region classifier only bounds Header
+    // against the input slabs, so check the leased Tree interval explicitly.
+    for loc in program.ops.iter().filter_map(|op| op.mem_loc).filter(|loc| loc.region == MemRegion::Header) {
+        if header_tree_ranges(loc).into_iter().any(|(lo, hi)| {
+            lo < (table.offset + table.stored_words()) as i64 && (table.offset as i64) < hi
+        }) {
+            return Err("an absolute header access overlaps the relocated tree packet".into());
+        }
+    }
+    let mut packets = HashSet::new();
+    let mut unused = HashSet::<VReg>::new();
+    let read_location = table.read_location();
+    for op in program.ops.iter().filter(|op| op.mem_loc == Some(read_location)) {
+        let Some(dest) = op.dest.filter(|dest| dest.is_vector()) else {
+            return Err("relocated packet read needs a vector result".into());
+        };
+        let Some(lanes) = program.vector_group_lanes.get(&dest).filter(|lanes| lanes.len() == VLEN) else {
+            return Err("relocated packet read needs explicit word aliases".into());
+        };
+        if op.opcode != Opcode::Vload || op.live_out || op.trace_id.is_some() || !packets.insert(dest) {
+            return Err("relocated packet footprint needs private full-vector loads".into());
+        }
+        unused.extend(&lanes[table.stride()..]);
+    }
+    if packets.is_empty() {
+        return Err("relocated packet has no emitted reads".into());
+    }
+    if program.vector_group_lanes.iter().any(|(dest, lanes)| {
+        !packets.contains(dest) && lanes.iter().any(|lane| unused.contains(lane))
+    }) {
+        return Err("a relocated packet's trailing words escape through another vector alias".into());
+    }
+    for op in &program.ops {
+        if op_reads(op).any(|reg| unused.contains(&reg)) {
+            return Err(format!("op {} reads an unstaged trailing packet word", op.id));
+        }
+        if op_reads(op).any(|reg| packets.contains(&reg)) {
+            if op.opcode != Opcode::DemandedPacketSelect {
+                return Err(format!("op {} reads a whole relocated packet outside a demanded packet select", op.id));
+            }
+            let select = PacketSelect::parse(op)?;
+            if select.tail || packets.contains(&select.predicate)
+                || op.delta_vreg.is_some_and(|reg| packets.contains(&reg))
+            {
+                return Err(format!("op {} reads unstaged words from a relocated packet vector", op.id));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[derive(serde::Serialize)]
+pub(crate) struct RestoredPlacementWindows {
+    depth: usize,
+    source: usize,
+    staged_words: usize,
+    read_words: usize,
+    first_stage_id: usize,
+    /// Half-open intervals of possible Tree-relative starting addresses.
+    starts: Vec<[usize; 2]>,
+}
+
+fn placement_observer(index: usize, first_save: usize, first_stage: usize, last_restore: usize, writes: bool) -> bool {
+    (first_stage..=last_restore).contains(&index) || (writes && first_save < index && index < first_stage)
+}
+
+fn available_starts(
+    capacity: usize, staged_words: usize, read_words: usize, source: usize,
+    observers: impl Iterator<Item = (i64, i64)>,
+) -> Vec<[usize; 2]> {
+    let Some(last) = capacity.checked_sub(read_words) else { return Vec::new() };
+    let end = last as i64 + 1;
+    // A staged interval [start, start + width) touches a foreign [lo, hi)
+    // exactly when start is in [lo - width + 1, hi).
+    let mut blocked: Vec<_> = observers.map(|(lo, hi)| (lo - staged_words as i64 + 1, hi)).collect();
+    blocked.push((source as i64 - read_words as i64 + 1, (source + read_words) as i64));
+    blocked.sort_unstable();
+    let mut cursor = 0;
+    let mut free = Vec::new();
+    for (lo, hi) in blocked {
+        let (lo, hi) = (lo.clamp(0, end), hi.clamp(0, end));
+        if lo > cursor {
+            free.push([cursor as usize, lo as usize]);
+        }
+        cursor = cursor.max(hi);
+    }
+    if cursor < end {
+        free.push([cursor as usize, end as usize]);
+    }
+    free
+}
+
 impl SsaTickTockKernelBuilder {
+    /// Scan the actual checked source SSA for conservative destination families.
+    /// Each proposed start still goes through ordinary config and emitter checks
+    /// when its arm is built. Separate reports do not certify simultaneous moves.
+    pub(crate) fn restored_packet_placement_windows(&self, program: &SsaProgram) -> Vec<RestoredPlacementWindows> {
+        use std::collections::HashSet;
+
+        let spec = &self.config.spec;
+        let mut windows = Vec::new();
+        for record in &spec.packet_records {
+            let table = spec.packet_table(record);
+            if !table.tree_resident_restore || table.relocated_restore() || record.lookup != RecordLookup::Mirrored
+                || check_relocated_packet_readers(program, table).is_err()
+            {
+                continue;
+            }
+            let blocks: HashSet<_> = (0..table.stored_words()).step_by(VLEN)
+                .map(|delta| MemLocation::block(MemRegion::Tree, (table.offset + delta) as i64, VLEN as u32))
+                .collect();
+            let table_store = |op: &SsaOp| op.opcode == Opcode::Vstore
+                && op.mem_loc.is_some_and(|loc| blocks.contains(&loc));
+            let (Some(first), Some(last)) = (
+                program.ops.iter().position(table_store),
+                program.ops.iter().rposition(table_store),
+            ) else { continue };
+            // Identify the original saved blocks by the actual covering restore's payload.
+            // Their earliest snapshot is a conservative lower endpoint for all blocks.
+            let saves: Option<Vec<_>> = blocks.iter().map(|&block| {
+                let restore = program.ops.iter().rfind(|op| op.opcode == Opcode::Vstore && op.mem_loc == Some(block))?;
+                let [Operand::VReg(address), Operand::VReg(saved)] = restore.srcs.as_slice() else { return None };
+                program.ops[..first].iter().position(|op| op.opcode == Opcode::Vload
+                    && op.dest == Some(*saved) && op.mem_loc == Some(block)
+                    && op.srcs.as_slice() == [Operand::VReg(*address)])
+            }).collect();
+            let Some(first_save) = saves.and_then(|values| values.into_iter().min()) else { continue };
+            let mut observers: Vec<_> = program.ops.iter().filter_map(|op| op.mem_loc)
+                .filter(|loc| loc.region == MemRegion::Header).flat_map(header_tree_ranges).collect();
+            for (index, op) in program.ops.iter().enumerate() {
+                if !op.is_memory_op() {
+                    continue;
+                }
+                let Some(loc) = op.mem_loc.filter(|&loc| {
+                    region_contains_access(op.opcode, loc, spec.n_nodes, spec.batch_size)
+                }) else {
+                    observers.push((0, spec.n_nodes as i64));
+                    break;
+                };
+                if !placement_observer(index, first_save, first, last, op.writes_memory())
+                    || table_store(op) || (op.opcode == Opcode::Vload && loc == table.read_location())
+                {
+                    continue;
+                }
+                match loc.region {
+                    MemRegion::Tree => observers.push(loc.word_range()),
+                    MemRegion::SplitPacket { tree_start: lo, tree_end: hi, .. } => {
+                        observers.push(MemLocation { offset: MemOffset::Range { lo, hi }, ..loc }.word_range());
+                    }
+                    MemRegion::TreeAndIndexTail => observers.push((0, spec.n_nodes as i64)),
+                    _ => {}
+                }
+            }
+            let read_words = table.read_end() - table.offset;
+            let starts = available_starts(spec.n_nodes, table.stored_words(), read_words, table.offset, observers.into_iter());
+            windows.push(RestoredPlacementWindows {
+                depth: table.depth, source: table.offset, staged_words: table.stored_words(), read_words,
+                first_stage_id: program.ops[first].id, starts,
+            });
+        }
+        windows
+    }
+
     /// Audit the actual original observers, including setup loads and full windows.
-    pub(super) fn check_tree_packet_observers(&self, ops: &[SsaOp]) -> Result<(), String> {
+    pub(super) fn check_tree_packet_observers(&self, program: &SsaProgram) -> Result<(), String> {
+        let ops = &program.ops;
         let mut borrows = Vec::new();
         for record in &self.config.spec.packet_records {
             let table = self.config.spec.packet_table(record);
@@ -771,6 +1013,15 @@ impl SsaTickTockKernelBuilder {
                 borrows.push((vec![table.read_location()], lease.offset, lease.offset + table.tree_words()));
             } else if record.tree_resident_restore {
                 borrows.push((vec![table.read_location()], table.offset, table.offset + table.stored_words()));
+                if table.relocated_restore() {
+                    let spec = &self.config.spec;
+                    if let Some(op) = ops.iter().find(|op| op.is_memory_op() && !op.mem_loc.is_some_and(|loc| {
+                        region_contains_access(op.opcode, loc, spec.n_nodes, spec.batch_size)
+                    })) {
+                        return Err(format!("relocated packet has an unproved memory region at op {}", op.id));
+                    }
+                    check_relocated_packet_readers(program, table)?;
+                }
             }
         }
         if self.config.spec.two_hop_stored_prefix() {
@@ -815,6 +1066,43 @@ impl SsaTickTockKernelBuilder {
                 }
             }
         }
+        let signed_tables: Vec<_> = self.config.spec.packet_records.iter()
+            .map(|record| self.config.spec.packet_table(record))
+            .filter(|table| table.signed_split().is_some())
+            .collect();
+        let packet_reads: Vec<_> = signed_tables.iter().map(|table| table.read_location()).collect();
+        for table in signed_tables {
+            let starts = table.scattered_starts().expect("validated split signed geometry");
+            let blocks: std::collections::BTreeSet<_> = starts.iter()
+                .flat_map(|&start| (0..table.stride()).map(move |field| (start as usize + field) / VLEN * VLEN))
+                .map(|block| table.scattered_storage(block))
+                .filter(|(region, _)| *region == MemRegion::Tree)
+                .collect();
+            for (_, offset) in blocks {
+                let block = MemLocation::block(MemRegion::Tree, offset as i64, VLEN as u32);
+                let covering: Vec<_> = memory_ops.iter().filter(|(op, loc)| {
+                    op.writes_memory() && loc.may_alias(&block)
+                }).collect();
+                let [(store, location)] = covering.as_slice() else {
+                    return Err(format!("split signed Tree block {offset} has competing stores"));
+                };
+                if *location != block || store.opcode != Opcode::Vstore {
+                    return Err(format!("split signed Tree block {offset} has no exact covering VSTORE"));
+                }
+                for &(op, location) in &memory_ops {
+                    if op.reads_memory() && location.may_alias(&block) {
+                        let packet_read = op.opcode == Opcode::Vload && packet_reads.contains(&location);
+                        if packet_read != (op.id > store.id) {
+                            let round = op.source_info.as_ref().and_then(|source| source.round);
+                            return Err(format!(
+                                "split signed Tree block {offset} overlaps observer {} ({}, round {round:?}, {location:?})",
+                                op.id, op.opcode.as_str(),
+                            ));
+                        }
+                    }
+                }
+            }
+        }
         Ok(())
     }
 
@@ -835,9 +1123,10 @@ impl SsaTickTockKernelBuilder {
         // Nodes at the packet depths form a contiguous band in heap order.
         // Each batch vector already materializes its offset. Reuse those scalars
         // for the packet addresses so only the band origin needs a flow slot.
-        let band = self.emit.emit_add_imm(forest, (parents - 1) as i64);
+        let band_start = table.heap_source_offset();
+        let band = self.emit.emit_add_imm(forest, band_start as i64);
         for offset in (0..words).step_by(VLEN) {
-            let tree_offset = (parents - 1 + offset) as i64;
+            let tree_offset = (band_start + offset) as i64;
             let address = if offset == 0 {
                 band
             } else {
@@ -850,7 +1139,7 @@ impl SsaTickTockKernelBuilder {
         }
     }
 
-    fn packet_heap_words(&mut self, table: PacketTable) -> Vec<VReg> {
+    pub(super) fn packet_heap_words(&mut self, table: PacketTable) -> Vec<VReg> {
         let mut words = Vec::with_capacity(table.record_words() * table.parents());
         self.read_packet_heap(table, |builder, _, _, block| {
             words.extend(builder.emit.decompose_vector(block));
@@ -973,17 +1262,26 @@ impl SsaTickTockKernelBuilder {
     /// Emit after the input index loads. Fixed index-region stores acquire the
     /// necessary WAR/RAW/WAW edges against input reads, packet reads and final stores.
     pub(super) fn emit_packet_setup(&mut self, table: PacketTable) -> Vec<(usize, VReg, VReg)> {
-        self.emit_packet_blocks(table, None)
+        self.emit_packet_blocks(table, None, None)
     }
 
     /// The reread bank copies the fields already staged for the first visit.
     pub(super) fn emit_signed_revisit_setup(&mut self, table: PacketTable) -> Vec<(usize, VReg, VReg)> {
         let words = std::mem::take(&mut self.ctx.shallow_packet_words);
         debug_assert_eq!(words.len(), 24);
-        self.emit_packet_blocks(table, Some(&words))
+        self.emit_packet_blocks(table, Some(&words), None)
     }
 
-    fn emit_packet_blocks(&mut self, table: PacketTable, copied_fields: Option<&[VReg]>) -> Vec<(usize, VReg, VReg)> {
+    pub(super) fn emit_split_signed_setup(&mut self, table: PacketTable, captured_heap: &[VReg]) {
+        self.emit_packet_blocks(table, None, Some(captured_heap));
+    }
+
+    fn emit_packet_blocks(
+        &mut self,
+        table: PacketTable,
+        copied_fields: Option<&[VReg]>,
+        captured_heap: Option<&[VReg]>,
+    ) -> Vec<(usize, VReg, VReg)> {
         let forest = self.ctx.forest_p.unwrap();
         let mask = self.ctx.stage5_xor_s.unwrap();
         let target = table.anchor.filter(|anchor| !anchor.raw_tree).map(|anchor| {
@@ -991,9 +1289,11 @@ impl SsaTickTockKernelBuilder {
         });
 
         let mut saved = Vec::with_capacity(table.tree_words() / VLEN);
-        let heap_words = if copied_fields.is_some() {
+        let heap_words = if let Some(captured) = captured_heap {
+            captured.to_vec()
+        } else if copied_fields.is_some() {
             Vec::new()
-        } else if table.tree_resident_restore {
+        } else if table.tree_resident_restore && !table.relocated_restore() {
             let mut words = Vec::with_capacity(table.stored_words());
             self.read_packet_heap(table, |builder, offset, address, block| {
                 words.extend(builder.emit.decompose_vector(block));
@@ -1091,12 +1391,12 @@ impl SsaTickTockKernelBuilder {
                 || self.config.spec.signed_revisit_table().is_some()) {
                 self.ctx.shallow_packet_words.extend(lanes);
             }
-            let (region, offset) = if table.is_scattered() { (table.region, offset) } else { table.storage_at(offset) };
+            let (region, offset) = if table.is_scattered() { table.scattered_storage(offset) } else { table.storage_at(offset) };
             let base = self.packet_storage_base(region);
             // A split tree block's scalar address also serves a late restore.
             // Keep that lifetime off a lane of the source payload vector.
             let needs_snapshot = region == MemRegion::Tree
-                && (table.tree_lease.is_some() || copied_fields.is_some());
+                && (table.tree_lease.is_some() || table.relocated_restore() || copied_fields.is_some());
             let supplied = if needs_snapshot {
                 None
             } else {
@@ -1111,8 +1411,8 @@ impl SsaTickTockKernelBuilder {
                 self.emit.emit_alu(Opcode::Add, base, off)
             };
             let location = MemLocation::block(region, offset as i64, VLEN as u32);
-            // Split leases and the signed revisit bank need a separate save.
-            // A restored source-band table already saved its original blocks above.
+            // The original source band has already been saved. Other borrowed
+            // destination blocks keep their entry contents until restoration.
             if needs_snapshot {
                 self.emit.set_next_mem_loc(location);
                 let original = self.emit.emit_vload(address);
@@ -1135,27 +1435,14 @@ impl SsaTickTockKernelBuilder {
     /// at lane or lane-1, which picks source word zero or one. Later wide
     /// writes cannot hit that lane. Repair the odd lanes after the wide stores.
     pub(super) fn emit_packet_anchor_bank(&mut self, offset: usize, bit: VReg, rows: &[VReg]) -> VReg {
+        self.emit_packet_child_bank(offset, bit, rows).0
+    }
+
+    pub(super) fn emit_packet_child_bank(&mut self, offset: usize, bit: VReg, rows: &[VReg]) -> (VReg, VReg) {
         let first = offset as i64 + 1;
-        let (read_address, on, off) = if let Some(&setup) = self.ctx.packet_anchor_bank_setup.get(&offset) {
-            setup
-        } else {
-            let base = self.ctx.val_p.unwrap();
-            let off = self.emit.emit_const_choice(first);
-            let read_address = self.emit.emit_alu(Opcode::Add, base, off);
-            let (on, true_lanes) = self.emit.fresh_vector_group();
-            let (off, false_lanes) = self.emit.fresh_vector_group();
-            for (lane, (on, off)) in true_lanes.into_iter().zip(false_lanes).enumerate() {
-                let yes = self.emit.emit_const_choice(lane as i64);
-                let no = self.emit.emit_const_choice(Self::anchor_bank_false_offset(lane));
-                self.emit.emit_alu_into(Opcode::Add, read_address, yes, on);
-                self.emit.emit_alu_into(Opcode::Add, read_address, no, off);
-            }
-            let setup = (read_address, on, off);
-            self.ctx.packet_anchor_bank_setup.insert(offset, setup);
-            setup
-        };
-        let chosen = self.emit.emit_vselect(bit, on, off);
-        let chosen = self.emit.decompose_vector(chosen);
+        let (read_address, on, off) = self.packet_anchor_bank_addresses(offset);
+        let route = self.emit.emit_vselect(bit, on, off);
+        let chosen = self.emit.decompose_vector(route);
         let output = self.emit.vector_group_lanes[&on].clone();
         for lane in (0..VLEN).step_by(2) {
             self.emit.set_next_mem_loc(Self::anchor_bank_write(first, lane, VLEN as u32));
@@ -1172,7 +1459,102 @@ impl SsaTickTockKernelBuilder {
             self.emit.emit_store(chosen[lane], source);
         }
         self.emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, first, VLEN as u32));
+        (self.emit.emit_vload(read_address), route)
+    }
+
+    /// Transfer the ordinary four-field record through two aligned source
+    /// views. The second path bit chooses the shift; the first bit gates the
+    /// view starting at field 2. The even rows must finish in ascending order
+    /// before the odd home words are repaired.
+    pub(super) fn emit_paired_packet_anchor_bank(
+        &mut self, offset: usize, first_bit: VReg, second_bit: VReg, rows: &[VReg], views: &[VReg],
+        child_route: Option<(VReg, usize)>, demanded_views: bool,
+    ) -> VReg {
+        assert_eq!(rows.len(), VLEN);
+        assert_eq!(views.len(), if demanded_views { 0 } else if child_route.is_some() { VLEN } else { VLEN / 2 });
+        let first = offset as i64 + 1;
+        let sink_offset = offset as i64 + 2 * VLEN as i64;
+        let (read_address, on, off) = self.packet_anchor_bank_addresses(offset);
+        let sink = self.emit.emit_add_imm(read_address, sink_offset - first);
+        let sinks = self.emit.emit_vbroadcast(sink);
+        let (route, original_lanes) = match child_route {
+            Some((route, source)) if source == offset => (route, true),
+            Some((route, source)) => {
+                let delta = self.v_constant(offset as i64 - source as i64);
+                (self.emit.emit_valu(Opcode::Add, route, delta), false)
+            }
+            None => (self.emit.emit_vselect(second_bit, on, off), false),
+        };
+        let alternate = self.emit.emit_vselect(first_bit, sinks, route);
+        let alternate_home = self.emit.emit_vselect(first_bit, sinks, on);
+        let chosen = if original_lanes {
+            self.emit.vector_group_lanes[&route].clone()
+        } else {
+            self.emit.decompose_vector(route)
+        };
+        let alternate = self.emit.decompose_vector(alternate);
+        let alternate_home = self.emit.decompose_vector(alternate_home);
+        let homes = self.emit.vector_group_lanes[&on].clone();
+        for lane in (0..VLEN).step_by(2) {
+            let (primary, view) = if demanded_views {
+                (rows[lane], rows[lane])
+            } else if child_route.is_some() {
+                (views[lane], views[lane + 1])
+            } else {
+                (rows[lane], views[lane / 2])
+            };
+            self.emit.set_next_mem_loc(Self::anchor_bank_write(first, lane, VLEN as u32));
+            self.emit.emit_vstore_source(chosen[lane], primary, demanded_views.then_some(2));
+            // The two bank starts and the separate eight-word sink fit within
+            // this conservative footprint. Positive WAW edges preserve order.
+            self.emit.set_next_mem_loc(MemLocation {
+                region: MemRegion::Values,
+                offset: MemOffset::Range { lo: first + lane as i64 - 1, hi: sink_offset + 1 },
+                width: VLEN as u32,
+            });
+            self.emit.emit_vstore_source(alternate[lane], view, demanded_views.then_some(4));
+        }
+        for lane in (1..VLEN).step_by(2) {
+            let fields = self.emit.vector_group_lanes[&rows[lane]].clone();
+            let fields = &fields[if child_route.is_some() { 2 } else { 0 }..];
+            let home = first + lane as i64;
+            self.emit.set_next_mem_loc(MemLocation::word(MemRegion::Values, home));
+            self.emit.emit_store(homes[lane], fields[1]);
+            self.emit.set_next_mem_loc(Self::anchor_bank_write(first, lane, 1));
+            self.emit.emit_store(chosen[lane], fields[0]);
+            self.emit.set_next_mem_loc(MemLocation {
+                region: MemRegion::Values,
+                offset: MemOffset::Pair { first: home, second: sink_offset },
+                width: 1,
+            });
+            self.emit.emit_store(alternate_home[lane], fields[3]);
+            self.emit.set_next_mem_loc(MemLocation::word_in(
+                MemRegion::Values, home, sink_offset.max(first + Self::anchor_bank_false_offset(lane)) + 1,
+            ));
+            self.emit.emit_store(alternate[lane], fields[2]);
+        }
+        self.emit.set_next_mem_loc(MemLocation::block(MemRegion::Values, first, VLEN as u32));
         self.emit.emit_vload(read_address)
+    }
+
+    fn packet_anchor_bank_addresses(&mut self, offset: usize) -> (VReg, VReg, VReg) {
+        if let Some(&setup) = self.ctx.packet_anchor_bank_setup.get(&offset) {
+            return setup;
+        }
+        let base = self.ctx.val_p.unwrap();
+        let first = self.emit.emit_const_choice(offset as i64 + 1);
+        let read_address = self.emit.emit_alu(Opcode::Add, base, first);
+        let (on, true_lanes) = self.emit.fresh_vector_group();
+        let (off, false_lanes) = self.emit.fresh_vector_group();
+        for (lane, (on, off)) in true_lanes.into_iter().zip(false_lanes).enumerate() {
+            let yes = self.emit.emit_const_choice(lane as i64);
+            let no = self.emit.emit_const_choice(Self::anchor_bank_false_offset(lane));
+            self.emit.emit_alu_into(Opcode::Add, read_address, yes, on);
+            self.emit.emit_alu_into(Opcode::Add, read_address, no, off);
+        }
+        let setup = (read_address, on, off);
+        self.ctx.packet_anchor_bank_setup.insert(offset, setup);
+        setup
     }
 
     fn anchor_bank_false_offset(lane: usize) -> i64 {
@@ -1191,6 +1573,130 @@ impl SsaTickTockKernelBuilder {
 #[cfg(test)]
 mod tree_span_tests {
     use super::*;
+
+    #[test]
+    fn packet_start_windows_respect_staged_lifetimes_and_full_read_extent() {
+        let source = 7;
+        let windows = available_starts(2047, 24, 29, source, [(511, 1023), (1023, 2047)].into_iter());
+        assert_eq!(windows, vec![[36, 488]]);
+        let observers = [(31, 127), (127, 511), (511, 2047)];
+        assert!(available_starts(2047, 24, 29, source, observers.into_iter()).is_empty());
+        assert_eq!(available_starts(127, 24, 29, source, std::iter::empty()), vec![[36, 99]]);
+    }
+
+    #[test]
+    fn placement_windows_respect_both_headers_and_snapshot_writes() {
+        // Absolute word 49 is Tree+42 or Tree+41. A one-word lease at either start conflicts.
+        let absolute = MemLocation::block(MemRegion::Header, 49, 1);
+        let starts = available_starts(80, 1, 1, 0, header_tree_ranges(absolute).into_iter());
+        assert_eq!(starts, vec![[1, 41], [43, 80]]);
+        assert!(placement_observer(5, 3, 7, 12, true));
+        assert!(!placement_observer(5, 3, 7, 12, false));
+        assert!(!placement_observer(2, 3, 7, 12, true));
+        assert!(placement_observer(8, 3, 7, 12, false));
+    }
+
+    #[test]
+    fn discovery_excludes_global_header_and_early_write_on_emitted_memory_ops() {
+        use crate::kernel_builder::{KernelConfig, SsaEmitContext};
+
+        let mut config = KernelConfig::new(9, 1023, 256, 5);
+        config.spec.index_form = crate::kernel_builder::config::IndexForm::Mirrored;
+        config.spec.cached_select = crate::kernel_builder::config::CachedSelect::Bits;
+        config.spec.tree_reduce_max_depth = 2;
+        let record: PacketRecord = serde_json::from_value(serde_json::json!({
+            "depth": 3, "offset": 0, "fields": [2, 0, 1], "tree_resident": 7, "tree_resident_restore": true,
+        })).unwrap();
+        let table = config.spec.packet_table(&record);
+        config.spec.packet_records.push(record);
+        let builder = SsaTickTockKernelBuilder::new(config);
+        let mut emit = SsaEmitContext::new();
+        let zero = emit.reserve_zero_vreg();
+        let saved: Vec<_> = (0..table.stored_words()).step_by(VLEN).map(|delta| {
+            let offset = (table.offset + delta) as i64;
+            let address = emit.emit_add_imm(zero, offset);
+            let loc = MemLocation::block(MemRegion::Tree, offset, VLEN as u32);
+            emit.set_next_mem_loc(loc);
+            let value = emit.emit_vload(address);
+            (loc, address, value)
+        }).collect();
+        let early = MemLocation::word(MemRegion::Tree, 200);
+        emit.set_next_mem_loc(early);
+        emit.emit_store(zero, zero);
+        for &(loc, addr, value) in &saved {
+            emit.set_next_mem_loc(loc);
+            emit.emit_vstore(addr, value);
+        }
+        emit.set_next_mem_loc(table.read_location());
+        let packet = emit.emit_vload(zero);
+        emit.decompose_vector(packet);
+        for &(loc, addr, value) in &saved {
+            emit.set_next_mem_loc(loc);
+            emit.emit_vstore(addr, value);
+        }
+        emit.set_next_mem_loc(MemLocation::word(MemRegion::Header, 108));
+        emit.emit_load(zero);
+        let program = SsaProgram {
+            ops: emit.ops, vreg_def: emit.vreg_def, vreg_count: emit.next_vreg_id,
+            const_alternatives: emit.const_alternatives, zero_vreg: Some(zero), vector_group_lanes: emit.vector_group_lanes,
+        };
+        let windows = builder.restored_packet_placement_windows(&program);
+        assert_eq!(windows.len(), 1);
+        let admits = |start| windows[0].starts.iter().any(|&[lo, hi]| lo <= start && start < hi);
+        // Header word 108 is Tree+100 or Tree+101. At either extreme only one ABI collides.
+        assert!(admits(76) && admits(102));
+        assert!(!admits(77) && !admits(101));
+        // A foreign write between the source saves and first stage blocks a 24-word lease.
+        assert!(admits(176) && admits(201));
+        assert!(!admits(177) && !admits(200));
+    }
+
+    #[test]
+    fn relocated_packet_checks_scalar_and_full_vector_tail_reads() {
+        use crate::kernel_builder::SsaEmitContext;
+
+        let table = PacketTable {
+            depth: 3,
+            tree_resident_restore: true,
+            ..table(600, MemRegion::Tree, None)
+        };
+        let mut emit = SsaEmitContext::new();
+        let zero = emit.reserve_zero_vreg();
+        let address = emit.emit_add_imm(zero, 600);
+        let packets: [VReg; VLEN / 2] = std::array::from_fn(|_| {
+            emit.set_next_mem_loc(table.read_location());
+            let packet = emit.emit_vload(address);
+            emit.decompose_vector(packet);
+            packet
+        });
+        let [first, ..] = packets;
+        let fields = emit.vector_group_lanes[&first].clone();
+        let predicate = emit.emit_vbroadcast(zero);
+        emit.emit_alu(Opcode::Xor, fields[2], zero);
+        emit.emit_demanded_packet_select(predicate, packets, 0, false);
+        let mut program = SsaProgram {
+            ops: emit.ops,
+            vreg_def: emit.vreg_def,
+            vreg_count: emit.next_vreg_id,
+            const_alternatives: emit.const_alternatives,
+            zero_vreg: Some(zero),
+            vector_group_lanes: emit.vector_group_lanes,
+        };
+        check_relocated_packet_readers(&program, table).unwrap();
+        let location = program.ops[0].mem_loc;
+        program.ops[0].mem_loc = Some(MemLocation::word(MemRegion::Header, 7 + table.offset as i64));
+        assert!(check_relocated_packet_readers(&program, table).unwrap_err().contains("header access"));
+        program.ops[0].mem_loc = location;
+
+        let consumer = program.ops.len() - 2;
+        program.ops[consumer].srcs[0] = Operand::VReg(fields[3]);
+        assert!(check_relocated_packet_readers(&program, table).unwrap_err().contains("trailing packet word"));
+        program.ops[consumer].srcs[0] = Operand::VReg(fields[2]);
+        *program.ops.last_mut().unwrap().srcs.last_mut().unwrap() = Operand::Imm(2);
+        assert!(check_relocated_packet_readers(&program, table).unwrap_err().contains("unstaged words"));
+        program.ops.last_mut().unwrap().opcode = Opcode::Vselect;
+        assert!(check_relocated_packet_readers(&program, table).unwrap_err().contains("packet select"));
+    }
 
     #[test]
     fn signed_revisit_places_every_payload_in_four_saved_blocks() {

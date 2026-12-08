@@ -76,3 +76,5 @@ PYTHONPATH=. python "$study/pure_replay.py" "$out/packed-retimed.json" --grader
 PYTHONPATH=. python "$study/pure_replay.py" "$out/d14-retimed.json"
 PYTHONPATH=. python "$study/pure_replay.py" "$out/d14-retimed.json" --grader
 ```
+
+The [signed-parent study](signed-parent.md) follows the packed result through an address-layout transformation and a first-use scheduling experiment, with a verified 886-cycle tape.

@@ -261,6 +261,7 @@ pub(crate) fn offer(ctx: &mut PipelineContext, greedy_cycles: &[i32]) -> Result<
         sum.dep_ids.extend([a.op, b.op]);
         next_id += 2;
         groups.push(AltGroup {
+            conditional_scratch_input: None,
             inline_ops: vec![original.id],
             outputs: vec![dest],
             address_bindings: Vec::new(),

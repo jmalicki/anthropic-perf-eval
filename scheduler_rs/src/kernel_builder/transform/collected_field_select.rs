@@ -1,9 +1,9 @@
 //! Lower a Boolean selector with a proved displacement between packet columns or parallel mux arms.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::kernel_builder::SsaProgram;
-use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VLEN};
+use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VecConstEncoding, VLEN};
 
 use super::address_bounds::{valid_operand_kinds, AddressBounds};
 use super::boolean_select_fma::boolean_definition;
@@ -150,7 +150,7 @@ pub(crate) fn apply_collected_field_select(
     layout: MemoryLayout,
     force_fma: bool,
 ) -> Result<(SsaProgram, RuleReport), String> {
-    apply_select_delta(program, layout, force_fma, false)
+    apply_select_delta(program, layout, force_fma, false, None)
 }
 
 pub(crate) fn apply_parallel_mux(
@@ -158,10 +158,24 @@ pub(crate) fn apply_parallel_mux(
     layout: MemoryLayout,
     force_fma: bool,
 ) -> Result<(SsaProgram, RuleReport), String> {
-    apply_select_delta(program, layout, force_fma, true)
+    apply_select_delta(program, layout, force_fma, true, None)
 }
 
-fn plain_parallel_word(op: &SsaOp) -> bool {
+pub(crate) fn apply_parallel_mux_displacements(
+    program: SsaProgram,
+    displacements: &[i32],
+    cohorts: &mut BTreeMap<i32, usize>,
+) -> Result<(SsaProgram, RuleReport), String> {
+    apply_select_delta(program, MemoryLayout::problem(0), true, true, Some((displacements, cohorts)))
+}
+
+pub(super) fn plain_vector_constant(op: &SsaOp) -> bool {
+    op.vector_const_alternatives.as_deref().is_none_or(|menu| {
+        op.opcode == Opcode::Vbroadcast && !menu.is_empty() && menu.iter().all(|e| *e == VecConstEncoding::Broadcast)
+    })
+}
+
+pub(super) fn plain_parallel_word(op: &SsaOp) -> bool {
     op.trace_id.is_none()
         && op.keep_live.is_none()
         && op.mem_loc.is_none()
@@ -173,6 +187,7 @@ fn plain_parallel_word(op: &SsaOp) -> bool {
         && !op.packet_address_alternative
         && op.vselect_only_deps.is_empty()
         && op.fma_only_deps.is_empty()
+        && plain_vector_constant(op)
 }
 
 /// Peel one total scalar address operation with an authenticated constant.
@@ -196,7 +211,13 @@ fn scalar_offset(graph: &SsaGraph, literals: &HashMap<VReg, u32>, reg: VReg) -> 
 
 // Prove a uniform lane displacement for two branches. Shared arbitrary
 // words cancel by register identity. Recurse through only total operations.
-fn displacement(graph: &SsaGraph, literals: &HashMap<VReg, u32>, a: VReg, b: VReg, depth: u8) -> Option<u32> {
+pub(super) fn displacement(
+    graph: &SsaGraph,
+    literals: &HashMap<VReg, u32>,
+    a: VReg,
+    b: VReg,
+    depth: u8,
+) -> Option<u32> {
     if a == b {
         return Some(0);
     }
@@ -256,6 +277,7 @@ fn apply_select_delta(
     layout: MemoryLayout,
     force_fma: bool,
     parallel: bool,
+    selection: Option<(&[i32], &mut BTreeMap<i32, usize>)>,
 ) -> Result<(SsaProgram, RuleReport), String> {
     let rule = if parallel {
         if force_fma {
@@ -297,10 +319,19 @@ fn apply_select_delta(
         return Ok((program, report));
     }
     let bounds = (!parallel).then(|| AddressBounds::compute(&graph, &facts, &layout));
-    let sites: Vec<_> = candidates(&graph, &facts, bounds.as_ref(), program.zero_vreg, parallel)
+    let mut sites: Vec<_> = candidates(&graph, &facts, bounds.as_ref(), program.zero_vreg, parallel)
         .into_iter()
         .map(|(index, delta)| (index, program.ops[index].clone(), delta))
         .collect();
+    if let Some((selected, cohorts)) = selection {
+        for &(_, _, displacement) in &sites {
+            *cohorts.entry(displacement).or_default() += 1;
+        }
+        if selected.iter().any(|displacement| !cohorts.contains_key(displacement)) {
+            return Err("selected parallel mux displacement has no proved cohort".into());
+        }
+        sites.retain(|(_, _, displacement)| selected.contains(displacement));
+    }
     if sites.is_empty() {
         return Ok((program, report));
     }
@@ -424,6 +455,7 @@ pub(crate) fn offer_groups(ctx: &mut crate::kernel_builder::pipeline::PipelineCo
             eprintln!("parallel mux group {} inline {} FMA {}", ctx.alt_groups.len(), op.id, fma.id);
         }
         ctx.alt_groups.push(AltGroup {
+            conditional_scratch_input: None,
             inline_ops: vec![op.id],
             outputs: vec![dest],
             address_bindings: vec![],
@@ -571,6 +603,32 @@ mod tests {
             const_alternatives: emit.const_alternatives,
             zero_vreg: emit.zero_vreg,
             vector_group_lanes: emit.vector_group_lanes,
+        }
+    }
+
+    #[test]
+    fn filtered_mux_census_keeps_the_original_and_materializes_proved_displacements() {
+        let original = parallel_fixture(false, false, 0, true);
+        let mut cohorts = BTreeMap::new();
+        let (unchanged, report) =
+            apply_parallel_mux_displacements(clone_program(&original), &[], &mut cohorts).unwrap();
+        assert_eq!(report.n_sites(), 0);
+        assert_eq!(cohorts.values().sum::<usize>(), 1);
+        let delta = *cohorts.keys().next().unwrap();
+        let mut found = BTreeMap::new();
+        assert!(apply_parallel_mux_displacements(clone_program(&original), &[0], &mut found).is_err());
+        assert_eq!(cohorts, found);
+        let (forced, report) =
+            apply_parallel_mux_displacements(clone_program(&original), &[delta], &mut BTreeMap::new()).unwrap();
+        assert_eq!(report.n_sites(), 1);
+        for input in images() {
+            let mut expected = input.clone();
+            interp::run(&original, &mut expected).unwrap();
+            for program in [&unchanged, &forced] {
+                let mut actual = input.clone();
+                interp::run(program, &mut actual).unwrap();
+                assert_eq!(actual, expected);
+            }
         }
     }
 

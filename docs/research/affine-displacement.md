@@ -54,3 +54,14 @@ time columns include the final solver batch. The native guards also
 exercise a disagreeing constant menu, a faulting first named supplier,
 unsafe replacement-literal reuse, invalid vector operand widths, and
 conditional issue edges outside the matched expression.
+
+The subsequent reconciliation with main `25d012717` reproduced all nine
+native comparison rows, including their deterministic work to the shown
+precision. Existing structural providers run first. A native solve with
+a broadcast-reload group keeps that group's exclusive selector layout.
+The affine displacement offer uses no synthetic scratch input.
+On the existing H5/B16/R3 forced broadcast-reload control, enabling
+affine displacement leaves both forced reloads active and records zero
+displacement offers. The model and physical tape are byte-identical
+with the displacement option off and on. Both runs prove 57 cycles
+at 1.854523846 deterministic units and pass both-layout replay.

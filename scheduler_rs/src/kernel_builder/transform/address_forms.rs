@@ -22,6 +22,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::kernel_builder::pipeline::passes::transform::TransformOutcome;
 use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VLEN};
 
 use super::super::SsaProgram;
@@ -29,6 +30,7 @@ use super::graph::SsaGraph;
 use super::select_bits::{BitForm, BitPaths};
 use super::supplied_affine_select::{constant_producers, valid_constant_menus};
 use super::surgery::{Finished, Stamp, Surgery};
+use super::temporary_memory::TemporaryMemory;
 use super::values::{MemoryLayout, ValueFacts};
 
 /// Key of an address-form choice.
@@ -283,10 +285,17 @@ fn existing_offset(
         if got != word {
             continue;
         }
+        let Some(sum) = op.dest.filter(|dest| dest.is_scalar()) else { continue };
         for &r in graph.readers(i) {
             let rop = &program.ops[r];
-            if r < before && rop.engine == Engine::Valu && rop.opcode == Opcode::Vbroadcast {
-                return rop.dest;
+            if r < before
+                && rop.engine == Engine::Valu
+                && rop.opcode == Opcode::Vbroadcast
+                && rop.srcs.as_slice() == [Operand::VReg(sum)]
+            {
+                if let Some(dest) = rop.dest.filter(|dest| dest.is_vector()) {
+                    return Some(dest);
+                }
             }
         }
     }
@@ -485,10 +494,90 @@ fn emit_rank_carry(surgery: &mut Surgery, carry: RankCarry, offsets: &mut BTreeM
     surgery.remove(carry.consumer);
 }
 
+/// Run the mixed arithmetic/select cover only where its bias already has a
+/// live producer. Native layout screening can keep the ordinary cover when
+/// the extra FLOW issue lengthens the paid physical schedule.
+pub(crate) fn apply_automatic_mixed(
+    program: SsaProgram,
+    layout: MemoryLayout,
+) -> Result<(SsaProgram, TransformOutcome), String> {
+    let unchanged = |program, reason: String| {
+        let summary = format!("packet-address-mixed: {reason}");
+        (program, TransformOutcome { sites: 0, summary, refused: Some(reason) })
+    };
+    if let Err(reason) = Surgery::check(&program) {
+        return Ok(unchanged(program, reason));
+    }
+    if let Some(op) = program.ops.iter().find(|op| {
+        op.trace_id.is_some()
+            || op.earliest_issue.is_some()
+            || op.live_out
+            || !op.vselect_only_deps.is_empty()
+            || !op.fma_only_deps.is_empty()
+            || op.engine == Engine::Debug
+            || (op.opcode == Opcode::Vselect && op.srcs.len() != 3)
+    }) {
+        let reason = format!(
+            "op {} ({:?}) has explicit observations, conditional dependencies or an invalid select",
+            op.id, op.opcode,
+        );
+        return Ok(unchanged(program, reason));
+    }
+    let Some(nodes) = layout.n_nodes else {
+        return Ok(unchanged(program, "needs the logical memory shape".into()));
+    };
+    if let Err(reason) = TemporaryMemory::check_totality(
+        &program.ops,
+        &program.vector_group_lanes,
+        program.zero_vreg,
+        nodes as usize,
+        layout.batch_size as usize,
+    ) {
+        return Ok(unchanged(program, reason.0));
+    }
+    let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+    let values = ValueFacts::compute(&graph, program.zero_vreg, &layout, &[]);
+    let live = graph.live();
+    let choices: BTreeMap<_, _> = discover(&program, &layout)
+        .into_iter()
+        .filter_map(|site| {
+            if graph.ops[site.address].keep_live.is_some() {
+                return None;
+            }
+            let bias = existing_offset(
+                &program,
+                &graph,
+                &values,
+                site.base_scalar,
+                site.stride_value.wrapping_mul(4),
+                site.address,
+            )?;
+            if !live[graph.def_index(bias)?] {
+                return None;
+            }
+            Some((AddressFormKey::Vreg(graph.ops[site.address].dest?.id), 'c'))
+        })
+        .collect();
+    if choices.is_empty() {
+        return Ok(unchanged(program, "no exclusive path with a live high-bit bias".into()));
+    }
+    let (program, summary, sites) = apply_forms(program, layout, &choices, true)?;
+    Ok((program, TransformOutcome { sites, summary, refused: None }))
+}
+
 pub(crate) fn apply_address_forms(
     program: SsaProgram,
     layout: MemoryLayout,
     choices: &BTreeMap<AddressFormKey, char>,
+) -> Result<(SsaProgram, String, usize), String> {
+    apply_forms(program, layout, choices, false)
+}
+
+fn apply_forms(
+    program: SsaProgram,
+    layout: MemoryLayout,
+    choices: &BTreeMap<AddressFormKey, char>,
+    automatic: bool,
 ) -> Result<(SsaProgram, String, usize), String> {
     if let Some((k, c)) = choices.iter().find(|(_, c)| !"abcde".contains(**c)) {
         return Err(format!("address_forms: site {k}: unknown form {c:?} (expected a, b, c, d or e)"));
@@ -685,7 +774,7 @@ pub(crate) fn apply_address_forms(
         counts,
         created_offsets
     );
-    let result = if choices.values().any(|&form| form == 'e') {
+    let result = if automatic || choices.values().any(|&form| form == 'e') {
         surgery.finish_preserving_faults()
     } else {
         surgery.finish_or_refuse()
@@ -695,6 +784,7 @@ pub(crate) fn apply_address_forms(
             let applied = counts.iter().filter(|(&form, _)| form != 'a').map(|(_, &n)| n).sum();
             Ok((program, summary, applied))
         }
+        Finished::Refused(original, why) if automatic => Ok((original, format!("packet-address-mixed: {why}"), 0)),
         Finished::Refused(_, why) => Err(format!("joint packet address refused: {why}")),
     }
 }
@@ -716,6 +806,34 @@ mod key_tests {
         for bad in ["r7", "r7.g", "g12", "x1", "-1", "r-1.g0", "r+7.g0", "r٧.g0", "v4294967296"] {
             assert!(bad.parse::<AddressFormKey>().is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn existing_offset_requires_the_physical_broadcast_input() {
+        use super::{existing_offset, MemoryLayout, Operand, SsaProgram, ValueFacts};
+        let base = VReg::scalar(0);
+        let distance = VReg::scalar(1);
+        let bias = VReg::scalar(2);
+        let decoy = VReg::vector(3);
+        let actual = VReg::vector(4);
+        let mut constant = SsaOp::new(0, Engine::Load, Opcode::Const, Some(distance), vec![Operand::Imm(12)]);
+        constant.produces_constant = Some(12);
+        let sum = mk(Engine::Alu, Opcode::Sub, bias, &[base, distance]);
+        let mut unrelated = mk(Engine::Valu, Opcode::Vbroadcast, decoy, &[distance]);
+        unrelated.delta_vreg = Some(bias);
+        let supply = mk(Engine::Valu, Opcode::Vbroadcast, actual, &[bias]);
+        let program = SsaProgram {
+            ops: vec![constant, sum, unrelated, supply],
+            vreg_def: Default::default(),
+            vreg_count: 5,
+            const_alternatives: Vec::new(),
+            zero_vreg: Some(base),
+            vector_group_lanes: Default::default(),
+        };
+        let graph = SsaGraph::new(&program.ops, &program.vector_group_lanes);
+        let values = ValueFacts::compute(&graph, Some(base), &MemoryLayout::problem(8), &[]);
+        assert_eq!(existing_offset(&program, &graph, &values, base, (-12i32) as u32, 3), None);
+        assert_eq!(existing_offset(&program, &graph, &values, base, (-12i32) as u32, 4), Some(actual));
     }
 
     #[test]

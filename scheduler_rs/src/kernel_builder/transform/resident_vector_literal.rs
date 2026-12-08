@@ -422,6 +422,7 @@ mod tests {
         );
         assert!(template.iter().all(|op| !op.dep_ids.contains(&literal)));
         AltGroup {
+            conditional_scratch_input: None,
             inline_ops: inline,
             outputs: outputs.clone(),
             implementations: vec![

@@ -222,6 +222,9 @@ pub enum Opcode {
     /// SSA-only FLOW operation with four live lanes from overlapping packet loads.
     /// Operands are predicate, four packet vectors in lane order, and lane parity.
     DemandedPacketSelect = 36,
+
+    /// SSA-only FLOW slot reading an alternating mask and four copies of one scalar.
+    AlternatingSplat = 37,
 }
 
 impl Opcode {
@@ -308,6 +311,7 @@ impl Opcode {
             Opcode::SelectChoice => "select_choice",
             Opcode::Pause => "pause",
             Opcode::DemandedPacketSelect => "demanded_packet_select",
+            Opcode::AlternatingSplat => "alternating_splat",
         }
     }
 
@@ -350,6 +354,14 @@ pub enum VecConstEncoding {
     /// One VALU op on other constant vectors, named by value (resolved to the broadcasts of
     /// those values, as scalar `ConstEncoding`s name theirs): `d = op(values...)`.
     Derive { opcode: Opcode, operands: Vec<i64> },
+}
+
+/// Native schedule for a vector literal materialized into its contiguous lanes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VectorLiteralSplat {
+    pub value: i64,
+    /// Physical lane order, each with its actual LOAD or FLOW issue cycle.
+    pub lanes: Vec<(Engine, i32)>,
 }
 
 // ============================================================================
@@ -1391,6 +1403,8 @@ pub struct SsaOp {
     /// other op and on broadcasts nothing is offered for (then the broadcast lowers as today).
     /// The scheduler picks one per op (CP-SAT); until that model exists, `Broadcast` is used.
     pub vector_const_alternatives: Option<Vec<VecConstEncoding>>,
+    /// Selected by CP-SAT. Its logical SSA issue cycle is the last lane write.
+    pub vector_literal_splat: Option<VectorLiteralSplat>,
 
     /// Source location for debugging (file:line where this op was emitted)
     pub source: Option<&'static std::panic::Location<'static>>,
@@ -1458,6 +1472,10 @@ pub struct SsaOp {
     /// op. A memory op without a location is an error in `compute_memory_dependencies`: memory
     /// edges are exact, never conservative. See [`MemLocation`].
     pub mem_loc: Option<MemLocation>,
+    /// VSTORE source view starting at this lane of its loaded source vector.
+    /// Only the first two view words are observed. The instruction still reads
+    /// and writes eight words; the emitter proves the other writes dead.
+    pub(crate) vstore_view: Option<u8>,
 
     /// VSTORE-only read-lane mask whose values were proved unobservable. The full physical
     /// store and contiguous eight-word scratch source remain required.
@@ -1811,6 +1829,7 @@ impl SsaOp {
             cycle: -1,
             produces_constant: None,
             vector_const_alternatives: None,
+            vector_literal_splat: None,
             source: None,
             var_type: None,
             source_info: None,
@@ -1827,6 +1846,7 @@ impl SsaOp {
             packet_bank_predicates: None,
             vstore_padding: 0,
             mem_loc: None,
+            vstore_view: None,
             mem_deps: Vec::new(),
             region: None,
             earliest_issue: None,

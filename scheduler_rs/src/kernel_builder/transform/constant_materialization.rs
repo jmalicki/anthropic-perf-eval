@@ -1,15 +1,16 @@
 //! Experimental SSA producer choices for constants and already-paid header lanes.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl, Expansion};
-use crate::cpsat_scheduler::CseGroup;
+use crate::cpsat_scheduler::{ConstChoiceMode, CseGroup, ValuShiftMode};
 use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
 use crate::kernel_builder::pipeline::PipelineContext;
 use crate::kernel_builder::round_budget::ScratchAliases;
-use crate::types::{ConstEncoding, Engine, MemLocation, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
+use crate::types::{ConstEncoding, EmissionPhase, Engine, MemLocation, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
 
 use super::address_bounds::{valid_operand_kinds, AddressBounds};
+use super::constant_dag;
 use super::graph::SsaGraph;
 use super::pure_cse::supported;
 use super::supplied_affine_select::{constant_producers, valid_constant_menus};
@@ -24,6 +25,30 @@ pub(crate) fn offer(
     cse_groups: &[CseGroup],
     shift_hints: Option<&HashSet<usize>>,
 ) -> Result<usize, String> {
+    offer_impl(ctx, header, layout, cse_groups, shift_hints, None, false)
+}
+
+pub(crate) fn offer_shared(
+    ctx: &mut PipelineContext,
+    header: &[Option<u32>; VLEN],
+    layout: MemoryLayout,
+    cse_groups: &[CseGroup],
+    shift_hints: Option<&HashSet<usize>>,
+    const_add_imm_hints: Option<&HashSet<usize>>,
+) -> Result<usize, String> {
+    offer_impl(ctx, header, layout, cse_groups, shift_hints, const_add_imm_hints, true)
+}
+
+fn offer_impl(
+    ctx: &mut PipelineContext,
+    header: &[Option<u32>; VLEN],
+    layout: MemoryLayout,
+    cse_groups: &[CseGroup],
+    shift_hints: Option<&HashSet<usize>>,
+    const_add_imm_hints: Option<&HashSet<usize>>,
+    shared: bool,
+) -> Result<usize, String> {
+    let trace = shared && std::env::var_os("CPSAT_CONSTANT_DAG_TRACE").is_some();
     if ctx.subprogram.is_some()
         || !ctx.alt_groups.is_empty()
         || ctx
@@ -43,7 +68,10 @@ pub(crate) fn offer(
             && op.dest.is_some_and(|dest| dest.is_vector())
             && op.srcs == [Operand::VReg(zero), Operand::VReg(zero)]
     };
-    if ctx.ops.iter().any(|op| !valid_operand_kinds(op) && !zero_self_comparison(op)) {
+    if let Some(op) = ctx.ops.iter().find(|op| !valid_operand_kinds(op) && !zero_self_comparison(op)) {
+        if trace {
+            eprintln!("constant DAG: role refusal id={} {:?} {:?} {:?}", op.id, op.engine, op.opcode, op.srcs);
+        }
         return Ok(0);
     }
     let graph = SsaGraph::new(&ctx.ops, &ctx.vector_group_lanes);
@@ -67,7 +95,13 @@ pub(crate) fn offer(
                 op.dest.and_then(|dest| facts.value(&graph, dest)).map(|word| word as u32) == Some(tag as u32)
             })
     });
-    if !canonical_literals || !valid_constant_menus(&graph, Some(zero), &facts, &constant_producers(&graph), true) {
+    if !canonical_literals
+        || !valid_constant_menus(&graph, Some(zero), &facts, &constant_producers(&graph), true)
+        || (shared && !constant_dag::valid_literal_menus(&graph, &facts))
+    {
+        if trace {
+            eprintln!("constant DAG: an input const choice does not prove all of its encodings");
+        }
         return Ok(0);
     }
     let memory_facts = ValueFacts::compute(&graph, Some(zero), &layout, &[]);
@@ -109,6 +143,26 @@ pub(crate) fn offer(
         }
     }
     let mut implicit = HashSet::new();
+    // Scalar constant encodings also name operands by value rather than SSA
+    // register. Match the scheduler's first-producer lookup and keep those
+    // producers mandatory before exposing any tagged vector broadcast.
+    if shared {
+        let mut named = BTreeMap::new();
+        for op in &ctx.ops {
+            if let Some(word) = op.produces_constant {
+                named.entry(word).or_insert(op.id);
+            }
+        }
+        for op in &ctx.ops {
+            for encoding in op.const_alternatives.iter().flatten() {
+                for word in encoding.dependencies() {
+                    if let Some(&producer) = named.get(&word) {
+                        ordered.insert(producer);
+                    }
+                }
+            }
+        }
+    }
     for op in &ctx.ops {
         let data: HashSet<_> = op
             .reads()
@@ -149,6 +203,17 @@ pub(crate) fn offer(
             ordered_targets.push(op.id);
         }
         implicit.extend([op.delta_vreg, op.sub_temp_vreg].into_iter().flatten());
+        if shared && op.opcode == Opcode::Shl {
+            let safe_shift = op
+                .srcs
+                .get(1)
+                .and_then(Operand::as_vreg)
+                .and_then(|v| facts.value(&graph, v))
+                .is_some_and(|word| (0..32).contains(&word));
+            if !safe_shift {
+                ordered.insert(op.id);
+            }
+        }
     }
     // A replacement can drop a transitive ordering path even when every
     // explicitly ordered producer is retained for another consumer.
@@ -161,6 +226,27 @@ pub(crate) fn offer(
     ordered.extend(inherited_order);
     let hinted_shift =
         |id| ctx.greedy_decisions.shifted_ops.contains(&id) || shift_hints.is_some_and(|ids| ids.contains(&id));
+    let protect_elision = ctx.config.compiler.enable_valu_shift
+        && ctx.config.cpsat.as_ref().is_some_and(|config| config.enable_vbroadcast_elimination);
+    let force_vector_to_alu = ctx.config.compiler.enable_valu_shift
+        && ctx.config.cpsat.as_ref().is_some_and(|config| config.valu_shift_mode == ValuShiftMode::ForceAlu);
+    let maybe_elided = |i: usize, op: &SsaOp| {
+        shared
+            && protect_elision
+            && op.opcode == Opcode::Vbroadcast
+            && graph.readers(i).iter().all(|&reader| {
+                let op = &ctx.ops[reader];
+                op.engine == Engine::Valu && op.opcode.can_shift_to_alu()
+            })
+    };
+    for (i, op) in ctx.ops.iter().enumerate() {
+        if maybe_elided(i, op) {
+            ordered.insert(op.id);
+            if let Some(source) = op.srcs.first().and_then(Operand::as_vreg).and_then(|reg| graph.def_op(reg)) {
+                ordered.insert(source.id);
+            }
+        }
+    }
     let mut providers = BTreeMap::new();
     let ordinary = |op: &SsaOp, dest: VReg| {
         supported(op, dest)
@@ -174,7 +260,11 @@ pub(crate) fn offer(
             && op.mem_deps.is_empty()
             && op.vector_const_alternatives.is_none()
             && !op.packet_address_alternative
-            && op.produces_constant.is_none()
+            && op.produces_constant.is_none_or(|word| {
+                shared
+                    && op.opcode == Opcode::Vbroadcast
+                    && facts.value(&graph, dest).is_some_and(|proved| proved as u32 == word as u32)
+            })
     };
     let mut next_id = ctx.ops.iter().map(|op| op.id).max().map_or(0, |id| id + 1);
     let first_vreg = cse_groups.iter().map(|group| group.sub_temp_vreg.id + 1).max().unwrap_or(0);
@@ -194,6 +284,13 @@ pub(crate) fn offer(
     };
 
     let mut groups = Vec::new();
+    let mut targets = Vec::new();
+    let users = shared.then(|| graph.users());
+    let observed = |i: usize| {
+        users.as_ref().is_some_and(|users| {
+            users[i].iter().any(|&reader| ctx.ops[reader].dest.and_then(|value| facts.value(&graph, value)).is_none())
+        })
+    };
     let mut paired = None;
     for (i, op) in ctx.ops.iter().enumerate() {
         let Some(dest) = op.dest else { continue };
@@ -222,7 +319,7 @@ pub(crate) fn offer(
             }
         }
         let Some(word) = facts.value(&graph, dest) else { continue };
-        if !ordinary(op, dest) {
+        if !ordinary(op, dest) || (shared && (!observed(i) || maybe_elided(i, op))) {
             continue;
         }
         let mut inline = vec![op.id];
@@ -261,35 +358,267 @@ pub(crate) fn offer(
             && op.opcode != Opcode::Vbroadcast
             && !(ctx.config.compiler.enable_valu_shift && op.opcode.can_shift_to_alu())
         {
-            let Some(&provider) = providers.get(&word) else { continue };
-            let template = make(op, Engine::Valu, Opcode::Vbroadcast, vec![Operand::VReg(provider)]);
-            alternatives.push(AltImpl {
-                name: "header-broadcast".into(),
-                outputs: vec![template.dest.unwrap()],
-                ops: vec![template],
-            });
+            if let Some(&provider) = providers.get(&word) {
+                let template = make(op, Engine::Valu, Opcode::Vbroadcast, vec![Operand::VReg(provider)]);
+                alternatives.push(AltImpl {
+                    name: "header-broadcast".into(),
+                    outputs: vec![template.dest.unwrap()],
+                    ops: vec![template],
+                });
+            }
         }
-        if !alternatives.is_empty() {
+        let synthesize = outputs.len() == 1
+            && matches!(op.engine, Engine::Alu | Engine::Valu | Engine::Flow)
+            && op.source_info.as_ref().is_none_or(|src| src.phase == EmissionPhase::Init)
+            && !(dest.is_vector() && force_vector_to_alu)
+            && !(op.engine == Engine::Valu && ctx.config.compiler.enable_valu_shift && op.opcode.can_shift_to_alu())
+            && observed(i);
+        if synthesize {
+            targets.push((groups.len(), i, word as u32, dest.is_vector()));
+        }
+        if synthesize || !alternatives.is_empty() {
             let mut implementations = vec![AltImpl { name: "original".into(), ops: vec![], outputs: outputs.clone() }];
             implementations.extend(alternatives);
-            groups.push(AltGroup { inline_ops: inline, outputs, implementations, address_bindings: vec![] });
+            groups.push(AltGroup {
+                conditional_scratch_input: None,
+                inline_ops: inline,
+                outputs,
+                implementations,
+                address_bindings: vec![],
+            });
         }
     }
 
+    let mut setup = Vec::new();
+    let reserved: HashSet<_> = groups.iter().flat_map(|g| g.outputs.iter().copied()).collect();
+    for vector in [false, true] {
+        let selected: Vec<_> = targets.iter().filter(|target| target.3 == vector).collect();
+        let Some(first) = selected.first() else { continue };
+        let first = &ctx.ops[first.1];
+        let first_index = graph.def_index(first.dest.unwrap()).unwrap();
+        let engine = if vector { Engine::Valu } else { Engine::Alu };
+        let mut anchors = BTreeMap::new();
+        if !vector {
+            anchors.insert(0, zero);
+        }
+        for (i, op) in ctx.ops[..first_index].iter().enumerate() {
+            let Some(dest) = op.dest.filter(|v| v.is_vector() == vector && !reserved.contains(v)) else { continue };
+            if graph.is_live(i) && !maybe_elided(i, op) {
+                if let Some(word) = facts.value(&graph, dest) {
+                    anchors.entry(word as u32).or_insert(dest);
+                }
+            }
+        }
+        let mut words: BTreeSet<_> = anchors.keys().copied().collect();
+        // Register one is itself a paid, optional root when the region does
+        // not already compute it. It is shared exactly like any other helper.
+        words.insert(1);
+        let values = selected.iter().map(|target| target.2).collect();
+        let offers = constant_dag::synthesize(&words, &values);
+        let needs_one = offers.iter().any(|offer| {
+            offer.recipe.operands.contains(&1) || offer.helper.is_some_and(|(_, recipe)| recipe.operands.contains(&1))
+        });
+        if needs_one && !anchors.contains_key(&1) {
+            let one = make(first, engine, Opcode::Eq, vec![Operand::VReg(zero); 2]);
+            anchors.insert(1, one.dest.unwrap());
+            setup.push(one);
+        }
+        let mut helpers = BTreeMap::new();
+        for offer in offers {
+            let helper = offer.helper.map(|(word, recipe)| {
+                let reg = *helpers.entry(word).or_insert_with(|| {
+                    let srcs = recipe.operands.map(|word| Operand::VReg(anchors[&word]));
+                    let op = make(first, engine, recipe.opcode, srcs.to_vec());
+                    let dst = op.dest.unwrap();
+                    setup.push(op);
+                    dst
+                });
+                (word, reg)
+            });
+            let srcs = offer.recipe.operands.map(|word| {
+                Operand::VReg(
+                    helper.filter(|(helper_word, _)| *helper_word == word).map_or_else(|| anchors[&word], |(_, v)| v),
+                )
+            });
+            for &&(group, index, _, _) in selected.iter().filter(|target| target.2 == offer.output) {
+                let mut op = make(&ctx.ops[index], engine, offer.recipe.opcode, srcs.to_vec());
+                op.produces_constant = ctx.ops[index].produces_constant;
+                groups[group].implementations.push(AltImpl {
+                    name: if let Some((word, _)) = helper {
+                        format!("shared-{word}-{}", offer.recipe.opcode.as_str())
+                    } else {
+                        format!("direct-{}", offer.recipe.opcode.as_str())
+                    },
+                    outputs: vec![op.dest.unwrap()],
+                    ops: vec![op],
+                });
+            }
+        }
+        let mut earlier = BTreeSet::new();
+        let mut inspected = first_index;
+        for &(group, index, word, _) in selected {
+            for (before, op) in ctx.ops.iter().enumerate().take(index).skip(inspected) {
+                let Some(dest) = op.dest.filter(|v| v.is_vector() == vector && !reserved.contains(v)) else { continue };
+                if graph.is_live(before) && !maybe_elided(before, op) {
+                    if let Some(value) = facts.value(&graph, dest).map(|v| v as u32) {
+                        if let std::collections::btree_map::Entry::Vacant(entry) = anchors.entry(value) {
+                            entry.insert(dest);
+                            earlier.insert(value);
+                        }
+                    }
+                }
+            }
+            inspected = index;
+            let op = &ctx.ops[index];
+            let words = anchors.keys().copied().collect();
+            for recipe in constant_dag::from_earlier(&words, &earlier, word) {
+                let srcs = recipe.operands.map(|word| Operand::VReg(anchors[&word]));
+                if op.engine == engine && op.opcode == recipe.opcode && op.srcs == srcs {
+                    continue;
+                }
+                let mut alt = make(op, engine, recipe.opcode, srcs.to_vec());
+                alt.produces_constant = op.produces_constant;
+                groups[group].implementations.push(AltImpl {
+                    name: format!("earlier-{}", recipe.opcode.as_str()),
+                    outputs: vec![alt.dest.unwrap()],
+                    ops: vec![alt],
+                });
+            }
+            if !anchors.contains_key(&word) {
+                earlier.insert(word);
+                anchors.insert(word, op.dest.unwrap());
+            }
+        }
+    }
+    groups.retain(|group| group.implementations.len() > 1);
+    if trace {
+        eprintln!(
+            "constant DAG: {} candidate groups, {} unique setup instructions, targets={targets:?}",
+            groups.len(),
+            setup.len()
+        );
+    }
     if groups.is_empty() {
         return Ok(0);
+    }
+    let mut staged = ctx.ops.clone();
+    if shared && ctx.config.cpsat.as_ref().is_some_and(|cfg| cfg.const_choice_mode == ConstChoiceMode::Optimize) {
+        let restrictions = &ctx.config.cpsat.as_ref().unwrap().tuning.choice_restrictions;
+        let restricted: HashSet<usize> = restrictions
+            .fix_not
+            .iter()
+            .filter(|(_, encodings)| !encodings.is_empty())
+            .map(|(site, _)| site)
+            .chain(restrictions.count_rows.iter().flat_map(|row| &row.sites))
+            .filter_map(|site| site.parse().ok())
+            .collect();
+        let new_reads: HashSet<_> = groups
+            .iter()
+            .flat_map(|g| &g.implementations)
+            .flat_map(|imp| &imp.ops)
+            .chain(&setup)
+            .flat_map(SsaOp::reads)
+            .collect();
+        for group in &mut groups {
+            let [output] = group.outputs.as_slice() else { continue };
+            let Some(index) = graph.def_index(*output) else { continue };
+            let broadcast = &ctx.ops[index];
+            let [Operand::VReg(input)] = broadcast.srcs.as_slice() else { continue };
+            if broadcast.opcode != Opcode::Vbroadcast
+                || alias_regs.contains(input)
+                || implicit.contains(input)
+                || new_reads.contains(input)
+                || graph.is_kept_live(*input)
+            {
+                continue;
+            }
+            let Some(owner) = graph.def_index(*input) else { continue };
+            let literal = &ctx.ops[owner];
+            if literal.opcode != Opcode::ConstChoice
+                || graph.readers(owner) != [index]
+                || ordered.contains(&literal.id)
+                || restricted.contains(&literal.id)
+                || literal.symmetry_hint.is_some()
+                || literal.earliest_issue.is_some()
+                || literal.trace_id.is_some()
+                || literal.keep_live.is_some()
+                || literal.live_out
+            {
+                continue;
+            }
+            let Some(encodings) = literal.const_alternatives.as_deref() else { continue };
+            let Some(value) = facts.value(&graph, *input) else { continue };
+            if encodings.iter().any(|encoding| match encoding {
+                ConstEncoding::Load => false,
+                ConstEncoding::AddImm { value: addend } => *addend as u32 != value as u32,
+                _ => true,
+            }) {
+                continue;
+            }
+            let load = encodings.iter().any(|e| matches!(e, ConstEncoding::Load));
+            let flow = encodings.iter().any(|e| matches!(e, ConstEncoding::AddImm { .. }));
+            if !(load && flow) {
+                continue;
+            }
+            let use_flow = const_add_imm_hints.is_some_and(|ids| ids.contains(&literal.id));
+            let materialize = |as_flow| {
+                if as_flow {
+                    (Engine::Flow, Opcode::AddImm, vec![Operand::VReg(zero), Operand::Imm(value)])
+                } else {
+                    (Engine::Load, Opcode::Const, vec![Operand::Imm(value)])
+                }
+            };
+            let (engine, opcode, srcs) = materialize(use_flow);
+            staged[owner].engine = engine;
+            staged[owner].opcode = opcode;
+            staged[owner].srcs = srcs;
+            staged[owner].const_alternatives = None;
+            group.inline_ops.insert(0, literal.id);
+            if load && flow {
+                let (engine, opcode, srcs) = materialize(!use_flow);
+                let scalar = make(literal, engine, opcode, srcs);
+                let mut vector =
+                    make(broadcast, Engine::Valu, Opcode::Vbroadcast, vec![Operand::VReg(scalar.dest.unwrap())]);
+                vector.produces_constant = broadcast.produces_constant;
+                group.implementations.push(AltImpl {
+                    name: if use_flow { "original-literal-load".into() } else { "original-literal-flow".into() },
+                    outputs: vec![vector.dest.unwrap()],
+                    ops: vec![scalar, vector],
+                });
+            }
+            if trace {
+                eprintln!(
+                    "constant DAG: exclusive literal {} / broadcast {} word {}: load={load} flow={flow}",
+                    literal.id, broadcast.id, value
+                );
+            }
+        }
     }
     for template in groups.iter_mut().flat_map(|group| &mut group.implementations) {
         compute_ssa_dependencies(&mut template.ops, &defs, Some(zero), Some(&ctx.vector_group_lanes));
     }
+    compute_ssa_dependencies(&mut setup, &defs, Some(zero), Some(&ctx.vector_group_lanes));
+    staged.extend(setup);
     let roots = |op: &SsaOp| op.engine == Engine::Store || op.trace_id.is_some();
-    let Ok(expanded) = Expansion::build(&ctx.ops, &groups, &roots, Some(&ctx.vector_group_lanes)) else {
-        return Ok(0);
+    let expanded = match Expansion::build(&staged, &groups, &roots, Some(&ctx.vector_group_lanes)) {
+        Ok(expanded) => expanded,
+        Err(error) => {
+            if trace {
+                eprintln!("constant DAG: expansion refusal: {error}");
+            }
+            return Ok(0);
+        }
     };
-    if expanded.check_shared_subtractions(cse_groups, Some(&ctx.vector_group_lanes)).is_err() {
+    if expanded.optional[ctx.ops.len()..staged.len()].iter().any(Option::is_none) {
         return Ok(0);
     }
-    if expanded.optional.iter().zip(&expanded.ops).any(|(presence, op)| {
+    if let Err(error) = expanded.check_shared_subtractions(cse_groups, Some(&ctx.vector_group_lanes)) {
+        if trace {
+            eprintln!("constant DAG: shared CSE refusal: {error}");
+        }
+        return Ok(0);
+    }
+    if let Some((_, op)) = expanded.optional.iter().zip(&ctx.ops).find(|(presence, op)| {
         presence.is_some()
             && (op.is_memory_op()
                 || op.live_out
@@ -304,8 +633,19 @@ pub(crate) fn offer(
                 || ordered.contains(&op.id)
                 || hinted_shift(op.id))
     }) {
+        if trace {
+            eprintln!(
+                "constant DAG: unsafe optional op {} {:?} {:?}, shift hint={} ordered={}",
+                op.id,
+                op.engine,
+                op.opcode,
+                hinted_shift(op.id),
+                ordered.contains(&op.id)
+            );
+        }
         return Ok(0);
     }
+    ctx.ops = staged;
     ctx.vreg_def = defs;
     ctx.vreg_count = next_reg;
     let count = groups.len();
@@ -461,13 +801,16 @@ mod tests {
 
     #[test]
     fn preserves_order_through_retained_constant_ancestors() {
-        for (explicit, release, named_recipe) in [
+        let cases = [
             (false, false, false),
             (true, false, false),
             (false, true, false),
             (false, false, true),
             (true, false, true),
-        ] {
+        ];
+        for (shared, (explicit, release, named_recipe)) in
+            [false, true].into_iter().flat_map(|shared| cases.into_iter().map(move |case| (shared, case)))
+        {
             let mut emit = SsaEmitContext::new();
             emit.reserve_zero_vreg();
             let ten = emit.emit_const_choice(10);
@@ -514,11 +857,18 @@ mod tests {
             if release {
                 ancestor.earliest_issue = Some(8);
             }
-            offer(&mut ctx, &[None; VLEN], MemoryLayout::problem_with_tree(31, 8), &[], None).unwrap();
+            let layout = MemoryLayout::problem_with_tree(31, 8);
+            if shared {
+                offer_shared(&mut ctx, &[None; VLEN], layout, &[], None, None).unwrap();
+            } else {
+                offer(&mut ctx, &[None; VLEN], layout, &[], None).unwrap();
+            }
             let offered = |reg| ctx.alt_groups.iter().any(|group| group.outputs.contains(&reg));
             assert!(offered(independent), "unrelated pure arithmetic remains eligible");
             assert_eq!(offered(descendant), !explicit && !release);
-            assert_eq!(offered(middle), !named_recipe && !explicit && !release);
+            if !shared || named_recipe || explicit || release {
+                assert_eq!(offered(middle), !named_recipe && !explicit && !release);
+            }
         }
     }
 

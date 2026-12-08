@@ -112,7 +112,7 @@ pub fn apply_transform_with(
             batch_size.ok_or("compact-child-staging requires the batch size")?,
             &crate::kernel_builder::memory_contract::benchmark::frame_preserving(),
         )?,
-        TransformKind::PointerIncrements => rule_outcome(apply_pointer_increments(program, layout()?)?),
+        TransformKind::PointerIncrements => rule_outcome(apply_pointer_increments(program, layout()?, 0)?),
         TransformKind::LoadedAddressField => rule_outcome(
             crate::kernel_builder::transform::loaded_address_field::apply_loaded_address_field(program, layout()?)?,
         ),
@@ -144,11 +144,15 @@ pub fn apply_transform_with(
             &[],
             &[],
         )?,
+        TransformKind::CancelXorMasks => crate::kernel_builder::transform::xor_masks::apply(program, layout()?)?,
+        TransformKind::PacketAddressMixed => crate::kernel_builder::transform::address_forms::apply_automatic_mixed(program, layout()?)?,
+        TransformKind::PackXorStrided => crate::kernel_builder::transform::pack_xor::apply_strided_pack_xor(program, layout()?)?,
         TransformKind::PackXor => apply_pack_xor(program, layout()?, None)?,
         TransformKind::SharedRoute => return Err("shared-route requires the transform pipeline".into()),
         TransformKind::LatePureCse => return Err("late-pure-cse requires the transform pipeline".into()),
         TransformKind::ResidentVectorLiteral => rule_outcome(crate::kernel_builder::transform::resident_vector_literal::apply(program)?),
         TransformKind::AddressCse => rule_outcome(apply_address_cse(program, layout()?)?),
+        TransformKind::UnitScaleFma => rule_outcome(crate::kernel_builder::transform::unit_fma::lower(program)?),
         TransformKind::ObservedVloadLanes => return Err("observed-vload-lanes runs in ComputeDependencies".into()),
         TransformKind::VectorConstants => rule_outcome(apply_vector_constants(program)?),
         TransformKind::VectorConstantsChoice => rule_outcome(apply_vector_constant_offers(program)?),
@@ -221,6 +225,7 @@ pub fn apply_transform_with(
             let (program, report, _) = apply_two_bit_path(program, layout()?, None)?;
             rule_outcome((program, report))
         }
+        TransformKind::AffineBitJoin => rule_outcome(crate::kernel_builder::transform::affine_bit_join::force(program)?),
         TransformKind::AffinePacketAddress => rule_outcome(apply_affine_packet_address(program, layout()?, None, false, None)?),
         TransformKind::AffineDisplacement => rule_outcome(
             crate::kernel_builder::transform::affine_displacement::apply(program)?,
@@ -287,7 +292,7 @@ impl Pass for TransformPass {
         let late_cse = transforms.contains(&TransformKind::LatePureCse);
         // These consumers need the live addresses selected by the deferred packet pass.
         let after_addresses = |kind: &TransformKind| matches!(
-            kind, TransformKind::ParallelMuxFma | TransformKind::ParallelMuxDelta | TransformKind::AddressCse | TransformKind::ResidentVectorLiteral
+            kind, TransformKind::ParallelMuxFma | TransformKind::ParallelMuxDelta | TransformKind::AddressCse | TransformKind::ResidentVectorLiteral | TransformKind::PacketAddressMixed | TransformKind::UnitScaleFma | TransformKind::AffineBitJoin
         );
         if transforms.contains(&TransformKind::ResidentVectorLiteral) {
             if !ctx.config.forced_shift_ids().is_empty() {
@@ -298,6 +303,42 @@ impl Pass for TransformPass {
                 !config.tuning.choice_restrictions.is_empty() || config.tuning.makespan_lower_bound.is_some()
             }) {
                 return Err("resident-vector-literal requires scheduling certificates for the transformed graph".into());
+            }
+        }
+        if transforms.contains(&TransformKind::AffineBitJoin) {
+            if !ctx.config.forced_shift_ids().is_empty() {
+                return Err("affine-bit-join cannot reuse forced shift IDs from the original graph".into());
+            }
+            #[cfg(feature = "cpsat")]
+            if ctx.config.cpsat.as_ref().is_some_and(|config| {
+                !config.tuning.choice_restrictions.is_empty() || config.tuning.makespan_lower_bound.is_some()
+            }) {
+                return Err("affine-bit-join requires scheduling certificates for the transformed graph".into());
+            }
+        }
+        if transforms.contains(&TransformKind::PacketAddressMixed) {
+            if !ctx.config.forced_shift_ids().is_empty() || !ctx.config.compiler.address_forms.is_empty() {
+                return Err("packet-address-mixed requires scheduling choices for the discovered graph".into());
+            }
+            #[cfg(feature = "cpsat")]
+            if ctx.config.cpsat.as_ref().is_some_and(|config| {
+                !config.tuning.choice_restrictions.is_empty() || config.tuning.makespan_lower_bound.is_some()
+            }) {
+                return Err("packet-address-mixed requires scheduling certificates for the transformed graph".into());
+            }
+        }
+        if transforms.contains(&TransformKind::UnitScaleFma) {
+            if !ctx.config.forced_shift_ids().is_empty() {
+                return Err("unit-scale-fma requires shift IDs from the transformed graph".into());
+            }
+            #[cfg(feature = "cpsat")]
+            if let Some(config) = &ctx.config.cpsat {
+                if config.tuning.unit_fma_choice {
+                    return Err("choose unit-scale-fma for eager lowering or cpsat-unit-fma-choice for an open choice".into());
+                }
+                if !config.tuning.choice_restrictions.is_empty() || config.tuning.makespan_lower_bound.is_some() {
+                    return Err("unit-scale-fma requires scheduling certificates for the transformed graph".into());
+                }
             }
         }
         let late: Vec<_> = transforms.iter().copied().filter(after_addresses).collect();
@@ -381,7 +422,7 @@ impl Pass for TransformPass {
                 ctx.route_lane_report = report;
                 (program, outcome)
             } else if t == TransformKind::PacketGrandchildBank {
-                packet_grandchild_bank::apply(
+                let (program, outcome, choice) = packet_grandchild_bank::apply_with_choice(
                     program,
                     n_nodes.ok_or("packet-grandchild-bank needs the tree size")?,
                     batch_size.ok_or("packet-grandchild-bank needs the batch size")?,
@@ -391,15 +432,32 @@ impl Pass for TransformPass {
                     ctx.config.compiler.packet_grandchild_reload_banks,
                     &ctx.config.compiler.packet_child_shared_bank_sites,
                     ctx.config.compiler.packet_child_dedicated_bank,
+                    &ctx.config.compiler.packet_child_exchanged_bank_sites,
                     &ctx.config.compiler.packet_bank_payload_select_groups,
                     &ctx.config.compiler.packet_bank_register_select_groups,
-                )?
+                    ctx.config.compiler.packet_grandchild_cpsat_choice,
+                    ctx.config.compiler.packet_grandchild_cpsat_seed_bounded,
+                )?;
+                ctx.packet_bank_selection = choice;
+                (program, outcome)
             } else if t == TransformKind::PackXor {
                 let b = batch_size.ok_or("pack-xor needs the batch size")?;
                 let layout = n_nodes.map_or_else(|| MemoryLayout::problem(b), |n| MemoryLayout::problem_with_tree(n, b));
                 apply_pack_xor_banks(
                     program, layout, ctx.config.compiler.pack_xor_prefix.as_deref(),
                     &ctx.config.compiler.child_arm_banks)?
+            } else if matches!(t, TransformKind::HeaderRead | TransformKind::PointerIncrements) {
+                let batch = batch_size.ok_or("address rewrites require the batch size")?;
+                let layout = n_nodes.map_or_else(|| MemoryLayout::problem(batch),
+                    |nodes| MemoryLayout::problem_with_tree(nodes, batch));
+                let compiler = &ctx.config.compiler;
+                rule_outcome(if t == TransformKind::HeaderRead {
+                    crate::kernel_builder::transform::header_read::apply_header_read_with_index_lane(
+                        program, layout, compiler.retain_index_header_lane,
+                    )?
+                } else {
+                    apply_pointer_increments(program, layout, compiler.pointer_immediate_limit)?
+                })
             } else if t == TransformKind::AffinePacketAddress {
                 let batch = batch_size.ok_or("affine packet address requires the batch size")?;
                 let layout = n_nodes.map_or_else(|| MemoryLayout::problem(batch),
@@ -514,11 +572,16 @@ impl Pass for TransformPass {
                         ) => String::new(),
                         (None, TransformKind::TwoBitPath) => " (no live proven two-bit index update)".into(),
                         (None, TransformKind::AffinePacketAddress) => " (no exclusive three-bit packet address)".into(),
+                        (None, TransformKind::AffineBitJoin) => " (no private Boolean join with a live palette)".into(),
                         (None, TransformKind::AffineDisplacement) => " (no affine FMA with a translated input and a shiftable intercept)".into(),
                         (None, TransformKind::FusedLoadWindow) => " (needs a proved depth 8–10 mirrored gather feeding an XOR)".into(),
                         (None, TransformKind::EarlyBranchBit) => " (no qualifying branch bit for a selected load address)".into(),
                         (None, TransformKind::EarlySelectBit) => " (no qualifying branch bit for a live cached select predicate)".into(),
                         (None, TransformKind::PacketGrandchildBank) => format!(" ({})", outcome.summary),
+                        (None, TransformKind::UnitScaleFma) => " (no proven unit multiplier)".into(),
+                        (None, TransformKind::CancelXorMasks) => " (no exclusive common-mask intermediate)".into(),
+                        (None, TransformKind::PacketAddressMixed) => " (no exclusive three-bit packet address)".into(),
+                        (None, TransformKind::PackXorStrided) => " (no legal overlapping packet fields)".into(),
                         (None, TransformKind::PackXor) => " (no selected exclusive lane packs feeding vector XOR)".into(),
                         (None, TransformKind::SharedRoute) => String::new(),
                         (None, TransformKind::VectorConstants) => " (no live broadcast of 1, 2, 3, 9, 16, 19, 33, -3 or -7)".into(),
@@ -637,7 +700,23 @@ impl Pass for TransformPass {
                 zero_vreg: ctx.zero_vreg,
                 vector_group_lanes: std::mem::take(&mut ctx.vector_group_lanes),
             };
-            let (p, outcome) = apply_transform_with(program, kind, batch_size, n_nodes)?;
+            let (p, outcome) =
+                if let (TransformKind::ParallelMuxFma, Some(displacements)) =
+                    (kind, &ctx.config.compiler.parallel_mux_displacements)
+                {
+                    let mut cohorts = std::collections::BTreeMap::new();
+                    let outcome = rule_outcome(
+                        crate::kernel_builder::transform::collected_field_select::apply_parallel_mux_displacements(
+                            program, displacements, &mut cohorts,
+                        )?,
+                    );
+                    ctx.transform_sites.extend(
+                        cohorts.into_iter().map(|(delta, count)| (format!("parallel-mux-displacement:{delta}"), count)),
+                    );
+                    outcome
+                } else {
+                    apply_transform_with(program, kind, batch_size, n_nodes)?
+                };
             if matches!(kind, TransformKind::AddressCse | TransformKind::ResidentVectorLiteral) {
                 if let Some(reason) = &outcome.refused {
                     return Err(format!("{} refused: {reason}",kind.as_str()));

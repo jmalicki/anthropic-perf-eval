@@ -10,6 +10,7 @@ use super::temporary_memory::TemporaryMemory;
 use super::values::{Address, MemoryLayout, ValueFacts};
 use crate::types::{Engine, MemLocation, MemOffset, MemRegion, Opcode, Operand, SsaOp, VReg, VLEN};
 
+#[derive(Clone, Copy)]
 pub(super) struct Site {
     pub index: usize,
     pub dest: VReg,

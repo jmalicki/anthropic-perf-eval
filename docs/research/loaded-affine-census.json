@@ -1,0 +1,127 @@
+{
+  "arm_shapes": {
+    "(('valu', 'vbroadcast'), ('valu', 'vbroadcast'), ('valu', 'vbroadcast'), ('valu', 'vbroadcast'))": 70
+  },
+  "by_round": {
+    "14": 32,
+    "3": 30,
+    "5": 8
+  },
+  "nested_vselects": 70,
+  "op_count": 12027,
+  "scalar_sub_palettes": [
+    {
+      "common_subtrahend": [
+        8008,
+        "scalar"
+      ],
+      "offsets": [
+        33,
+        30,
+        27,
+        24
+      ],
+      "root_id": 3875,
+      "round": 5
+    },
+    {
+      "common_subtrahend": [
+        8008,
+        "scalar"
+      ],
+      "offsets": [
+        33,
+        30,
+        27,
+        24
+      ],
+      "root_id": 3895,
+      "round": 5
+    },
+    {
+      "common_subtrahend": [
+        8008,
+        "scalar"
+      ],
+      "offsets": [
+        33,
+        30,
+        27,
+        24
+      ],
+      "root_id": 3915,
+      "round": 5
+    },
+    {
+      "common_subtrahend": [
+        8008,
+        "scalar"
+      ],
+      "offsets": [
+        33,
+        30,
+        27,
+        24
+      ],
+      "root_id": 3935,
+      "round": 5
+    },
+    {
+      "common_subtrahend": [
+        8008,
+        "scalar"
+      ],
+      "offsets": [
+        33,
+        30,
+        27,
+        24
+      ],
+      "root_id": 3955,
+      "round": 5
+    },
+    {
+      "common_subtrahend": [
+        8008,
+        "scalar"
+      ],
+      "offsets": [
+        33,
+        30,
+        27,
+        24
+      ],
+      "root_id": 3975,
+      "round": 5
+    },
+    {
+      "common_subtrahend": [
+        8008,
+        "scalar"
+      ],
+      "offsets": [
+        33,
+        30,
+        27,
+        24
+      ],
+      "root_id": 3995,
+      "round": 5
+    },
+    {
+      "common_subtrahend": [
+        8008,
+        "scalar"
+      ],
+      "offsets": [
+        33,
+        30,
+        27,
+        24
+      ],
+      "root_id": 4015,
+      "round": 5
+    }
+  ],
+  "source_sha256": "84b67184f2f5983588e585be863c43c7d9969cec7283f91088943a5c341cf43b"
+}

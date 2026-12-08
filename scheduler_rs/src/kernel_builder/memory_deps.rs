@@ -138,7 +138,7 @@ fn capped_path_latency_to(
 /// Verify that the alias classifier accounts for every possible overlap with
 /// indices and values on both supported layouts. Otherwise a read
 /// outside the interval could move across its boundary using a missing ordering edge.
-fn region_contains_access(opcode: Opcode, loc: MemLocation, nodes: usize, batch: usize) -> bool {
+pub(super) fn region_contains_access(opcode: Opcode, loc: MemLocation, nodes: usize, batch: usize) -> bool {
     let width = match opcode {
         Opcode::Vload | Opcode::Vstore => crate::types::VLEN as u32,
         Opcode::Load | Opcode::LoadOffset | Opcode::Store => 1,

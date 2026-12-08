@@ -734,6 +734,8 @@ def well_formed(sched: dict, name: str) -> dict:
     live = _live_ops(sched["ssa_ops"])
     first: dict[int, dict] = {}
     for op in live:
+        if "vstore_view" in op:
+            raise EquivalenceError(f"{name}: demanded VSTORE padding requires physical dataflow replay")
         dest = op.get("dest")
         if not dest:
             if op["opcode"] == "pause":

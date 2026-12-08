@@ -389,6 +389,7 @@ pub(crate) fn offer(
             inline_ops: vec![op.id],
             outputs: vec![dest],
             address_bindings: Vec::new(),
+            conditional_scratch_input: None,
             implementations: vec![
                 AltImpl { name: "original".into(), ops: Vec::new(), outputs: vec![dest] },
                 AltImpl { name: "folded-displacement".into(), ops: replacement, outputs: vec![new_dest] },
