@@ -14,6 +14,51 @@ class IssueGraph:
     latest: tuple[tuple[int, int], ...] = ()
 
 
+@dataclass(frozen=True)
+class ScheduleHint:
+    """Issue coordinates from a feasible solve of one arm and the shared graph."""
+
+    implementation: str
+    cycles: int
+    shared_ticks: tuple[int, ...]
+    implementation_ticks: tuple[int, ...]
+
+    @classmethod
+    def from_result(cls, result):
+        if result["implementation"] is None:
+            raise ValueError("a schedule hint requires a feasible solver result")
+        return cls(
+            result["implementation"],
+            result["cycles"],
+            tuple(result["shared_ticks"]),
+            tuple(result["implementation_ticks"]),
+        )
+
+    def validate(self, implementations, common, capacities, horizon):
+        if (
+            self.implementation not in implementations
+            or type(self.cycles) is not int
+            or not 1 <= self.cycles <= horizon
+        ):
+            raise ValueError("schedule hint requires an admitted implementation and finish tick")
+        usage = defaultdict(int)
+        for graph, ticks in (
+            (common, self.shared_ticks),
+            (implementations[self.implementation], self.implementation_ticks),
+        ):
+            if len(ticks) != len(graph.demands) or any(type(t) is not int or not 0 <= t < self.cycles for t in ticks):
+                raise ValueError("schedule hint has invalid issue coordinates")
+            if any(ticks[b] < ticks[a] + lag for a, b, lag in graph.edges):
+                raise ValueError("schedule hint violates an issue dependency")
+            if any(ticks[i] > latest for i, latest in graph.latest):
+                raise ValueError("schedule hint violates an absolute deadline")
+            for t, demands in zip(ticks, graph.demands, strict=True):
+                for engine, units in demands:
+                    usage[t, engine] += units
+                    if usage[t, engine] > capacities[engine]:
+                        raise ValueError("schedule hint violates engine capacity")
+
+
 class PositiveCycle(ValueError):
     """The selected graph contains a cycle whose total minimum lag is positive."""
 
@@ -76,12 +121,14 @@ def choose_schedule(
     resource_groups=False,
     prefer_floor=False,
     trace=False,
+    start_hint: ScheduleHint | None = None,
 ):
     """Minimize the finish of one selected graph and independent compulsory work.
 
     The caller supplies a feasible horizon (or explicit target) in ticks.
     A choice can be selected as a whole. Shared issues use the same clock in
-    every implementation. No clocks from a donor calendar are fixed.
+    every implementation. A feasible forced or open solve can supply a
+    complete hint. Every alternative and issue clock remains free.
     """
     from ortools.sat.python import cp_model
 
@@ -150,7 +197,19 @@ def choose_schedule(
         except PositiveCycle:
             # This arm cannot fit any finite horizon. Other arms still compete.
             floors[name] = horizon + 1
-    if prefer_floor:
+    if start_hint is not None:
+        start_hint.validate(choices, common, capacities, horizon)
+        model.add_hint(finish, start_hint.cycles)
+        for t, tick in zip(shared, start_hint.shared_ticks, strict=True):
+            model.add_hint(t, tick)
+        for name, clock in arms.items():
+            active = name == start_hint.implementation
+            model.add_hint(selected[name], int(active))
+            # The inactive intervals and all their precedence rows are guarded.
+            ticks = start_hint.implementation_ticks if active else (0,) * len(clock)
+            for t, tick in zip(clock, ticks, strict=True):
+                model.add_hint(t, tick)
+    elif prefer_floor:
         preferred = min(floors, key=floors.__getitem__)
         for name, guard in selected.items():
             model.add_hint(guard, int(name == preferred))
