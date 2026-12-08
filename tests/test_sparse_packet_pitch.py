@@ -79,3 +79,26 @@ def test_sparse_packet_rejects_bad_width_and_write_footprints(d3, d5, reason, tm
     kwargs = args_to_build_kwargs(**options, output_json=str(tmp_path / "ssa.json"))
     with pytest.raises(ValueError, match=reason):
         build_tick_tock_kernel_ssa(**(kwargs | {"emit_only": True, "verbose": False}))
+
+
+def test_sparse_packet_rejects_shallow_scratch_readout(tmp_path):
+    # The terminal scratch readout indexes the setup lanes as dense rows; a
+    # sparse table's setup blocks carry padding lanes between rows.
+    options = {
+        "forest_height": 4,
+        "batch_size": 256,
+        "rounds": 10,
+        "index_form": "mirrored",
+        "values_only": True,
+        "select_bit_source": "path",
+        "use_greedy": True,
+        "execution_contract": "graded",
+        "packet_records": [{"depth": 3, "offset": 0, "fields": [2, 0, 1], "pitch": 20}],
+    }
+    kwargs = args_to_build_kwargs(**options, output_json=str(tmp_path / "ssa.json"), use_git_sha=False)
+    with pytest.raises(ValueError, match="shallow scratch selection needs"):
+        build_tick_tock_kernel_ssa(
+            **(kwargs | {"emit_only": True, "verbose": False}),
+            _shallow_scratch_groups=[0],
+            _shallow_scratch_fma_leaves=2,
+        )

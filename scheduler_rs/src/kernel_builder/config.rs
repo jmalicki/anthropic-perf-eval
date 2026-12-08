@@ -797,8 +797,10 @@ impl ProblemSpec {
             && table.region == crate::types::MemRegion::Indices
             && table.shared.is_none()
             && table.anchor.is_none()
-            // The retained setup lanes use dense physical row indexing.
+            // The retained setup lanes use dense physical row indexing. Sparse
+            // setup blocks carry padding lanes between rows.
             && !table.is_scattered()
+            && table.sparse_pitch.is_none()
             && table.tree_lease.is_none()
             && !table.terminal_two_hop
             && !(record && self.family_active()))
