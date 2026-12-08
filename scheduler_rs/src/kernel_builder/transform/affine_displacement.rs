@@ -825,81 +825,101 @@ mod tests {
         assert!(expansion.optional[ordered].is_none());
     }
 
+    /// Schedule one arm with CP-SAT and replay the lowered kernel at physical addresses.
     #[cfg(feature = "cpsat")]
-    #[test]
-    fn original_forced_and_open_schedule_and_physically_replay() {
+    fn schedule_and_replay(dynamic_factor: bool, coordinate_tail: usize, mode: &str) {
         use crate::cpsat_scheduler::{ConstChoiceMode, CpsatObjective, CpsatTuning};
         use crate::kernel_builder::config::TransformKind;
         use crate::kernel_builder::pipeline::{CpSatPipelineConfig, PipelineConfig, PipelineContext};
         use crate::kernel_builder::transform::tests_lowered_fixture::replay_lowered_fixture;
 
+        let (forced, open) = match mode {
+            "original" => (false, false),
+            "forced" => (true, false),
+            "open" => (false, true),
+            other => panic!("unknown mode {other}"),
+        };
+        let mut cfg = PipelineConfig::default();
+        cfg.compiler.enable_valu_shift = false;
+        if forced {
+            cfg.compiler.transforms.push(TransformKind::AffineDisplacement);
+        }
+        cfg.cpsat = Some(CpSatPipelineConfig {
+            const_choice_mode: ConstChoiceMode::ForceLoad,
+            deterministic_time_limit: Some(0.5),
+            force_zero_gap: true,
+            verbose: false,
+            tuning: CpsatTuning {
+                affine_displacement_choice: open,
+                workers: 1,
+                random_seed: Some(0),
+                objective: CpsatObjective::Makespan,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        let program = fixture(dynamic_factor, true, coordinate_tail);
+        let discovery = Discovery::new(&program.ops, &program.vector_group_lanes, program.zero_vreg);
+        let expected_inputs: Vec<_> = discovery
+            .sites
+            .iter()
+            .map(|site| {
+                let operation = &program.ops[site.index];
+                (operation.dest, site.input_slot, operation.srcs[site.input_slot].clone(), site.base)
+            })
+            .collect();
+        let mut ctx = PipelineContext::new(program, cfg);
+        ctx.run_cpsat_pipeline(true).unwrap();
+        if forced || open {
+            let rule = if forced { "affine-displacement" } else { "affine-displacement-choice" };
+            let sites = if dynamic_factor { 0 } else { GROUPS };
+            assert!(ctx.transform_sites.iter().any(|(name, count)| name == rule && *count == sites));
+        }
+        let lowered = ctx.lowered_ops.as_ref().unwrap();
+        for mut input in memories() {
+            let mut expected = input.clone();
+            interp::run(&fixture(dynamic_factor, true, coordinate_tail), &mut expected).unwrap();
+            replay_lowered_fixture(lowered, &mut input);
+            assert_eq!(
+                input, expected,
+                "{mode} with dynamic_factor={dynamic_factor}, coordinate_tail={coordinate_tail}"
+            );
+        }
+        let mut folded = 0;
+        for (dest, slot, original, base) in expected_inputs {
+            let operation = ctx.ops.iter().find(|op| op.dest == dest).unwrap();
+            let actual = &operation.srcs[slot];
+            if *actual == Operand::VReg(base) {
+                folded += 1;
+            } else {
+                assert_eq!(actual, &original);
+            }
+        }
+        if !open {
+            assert_eq!(folded, if forced && !dynamic_factor { GROUPS } else { 0 });
+        }
+        let metrics = ctx.cpsat_extra.as_ref().unwrap();
+        let (stats, status) = metrics.solve.as_ref().unwrap();
+        eprintln!(
+            "affine displacement {mode} dynamic_factor={dynamic_factor} coordinate_tail={coordinate_tail} folded={folded} cycles={} bound={:?} status={status:?} deterministic_time={:.9}",
+            ctx.final_metrics.cycles, metrics.lb_cycles, stats.deterministic_time
+        );
+    }
+
+    /// One cheap arm in the shallow tier: the open choice on the plain fixture.
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn open_choice_schedules_and_physically_replays() {
+        schedule_and_replay(false, 0, "open");
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    #[cfg_attr(not(feature = "deep-tests"), ignore = "deep tier (CP-SAT solves): --features deep-tests")]
+    fn original_forced_and_open_schedule_and_physically_replay() {
         for (dynamic_factor, coordinate_tail) in [(false, 0), (false, 8), (true, 0)] {
-            for (mode, forced, open) in [("original", false, false), ("forced", true, false), ("open", false, true)] {
-                let mut cfg = PipelineConfig::default();
-                cfg.compiler.enable_valu_shift = false;
-                if forced {
-                    cfg.compiler.transforms.push(TransformKind::AffineDisplacement);
-                }
-                cfg.cpsat = Some(CpSatPipelineConfig {
-                    const_choice_mode: ConstChoiceMode::ForceLoad,
-                    deterministic_time_limit: Some(0.5),
-                    force_zero_gap: true,
-                    verbose: false,
-                    tuning: CpsatTuning {
-                        affine_displacement_choice: open,
-                        workers: 1,
-                        random_seed: Some(0),
-                        objective: CpsatObjective::Makespan,
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                });
-                let program = fixture(dynamic_factor, true, coordinate_tail);
-                let discovery = Discovery::new(&program.ops, &program.vector_group_lanes, program.zero_vreg);
-                let expected_inputs: Vec<_> = discovery
-                    .sites
-                    .iter()
-                    .map(|site| {
-                        let operation = &program.ops[site.index];
-                        (operation.dest, site.input_slot, operation.srcs[site.input_slot].clone(), site.base)
-                    })
-                    .collect();
-                let mut ctx = PipelineContext::new(program, cfg);
-                ctx.run_cpsat_pipeline(true).unwrap();
-                if forced || open {
-                    let rule = if forced { "affine-displacement" } else { "affine-displacement-choice" };
-                    let sites = if dynamic_factor { 0 } else { GROUPS };
-                    assert!(ctx.transform_sites.iter().any(|(name, count)| name == rule && *count == sites));
-                }
-                let lowered = ctx.lowered_ops.as_ref().unwrap();
-                for mut input in memories() {
-                    let mut expected = input.clone();
-                    interp::run(&fixture(dynamic_factor, true, coordinate_tail), &mut expected).unwrap();
-                    replay_lowered_fixture(lowered, &mut input);
-                    assert_eq!(
-                        input, expected,
-                        "{mode} with dynamic_factor={dynamic_factor}, coordinate_tail={coordinate_tail}"
-                    );
-                }
-                let mut folded = 0;
-                for (dest, slot, original, base) in expected_inputs {
-                    let operation = ctx.ops.iter().find(|op| op.dest == dest).unwrap();
-                    let actual = &operation.srcs[slot];
-                    if *actual == Operand::VReg(base) {
-                        folded += 1;
-                    } else {
-                        assert_eq!(actual, &original);
-                    }
-                }
-                if !open {
-                    assert_eq!(folded, if forced && !dynamic_factor { GROUPS } else { 0 });
-                }
-                let metrics = ctx.cpsat_extra.as_ref().unwrap();
-                let (stats, status) = metrics.solve.as_ref().unwrap();
-                eprintln!(
-                    "affine displacement {mode} dynamic_factor={dynamic_factor} coordinate_tail={coordinate_tail} folded={folded} cycles={} bound={:?} status={status:?} deterministic_time={:.9}",
-                    ctx.final_metrics.cycles, metrics.lb_cycles, stats.deterministic_time
-                );
+            for mode in ["original", "forced", "open"] {
+                schedule_and_replay(dynamic_factor, coordinate_tail, mode);
             }
         }
     }
