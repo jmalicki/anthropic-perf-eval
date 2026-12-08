@@ -23,6 +23,7 @@ from .choice_windows import choice_window_bound
 from .clock_lags import ClockLag, project_bounded_lags
 from .count_envelope import CountBound, count_bound_envelope
 from .domains import compare_domains
+from .endpoint_windows import diagnose_endpoint_windows, replay_endpoint_certificate
 from .issue_hint import HintPreparation, prepare_issue_hint
 from .linear_aggregation import LinearAggregation, LinearRowSide, add_linear_aggregation
 from .optional_lags import OptionalWindow, find_optional_windows
@@ -87,6 +88,7 @@ __all__ = [
     "compare_proof_effort",
     "count_bound_envelope",
     "diagnose_boolean_lp",
+    "diagnose_endpoint_windows",
     "discover_resource_lags",
     "explain_boolean_lp_bound",
     "factor_choice_readiness",
@@ -97,6 +99,7 @@ __all__ = [
     "probe_value",
     "project_boolean_separator",
     "project_bounded_lags",
+    "replay_endpoint_certificate",
     "replay_resource_lags",
     "resource_lag_bound",
     "run_suite",

@@ -187,18 +187,12 @@ def test_single_anchor_bank_replays(overlap):
     _replay_values(instructions, options)
 
 
-@pytest.mark.parametrize("anchored", [False, True])
-def test_restored_tree_record_retains_frame_and_real_d7_packet(anchored, tmp_path):
-    import json
-
-    from tests.test_packet_records import _replay
-    from verification.kernel_dataflow import check, format_report
-
+def restored_record_options(anchored, tree_offset):
     d3 = {
         "depth": 3,
         "offset": 0,
         "fields": [2, 0, 1],
-        "tree_resident": 7,
+        "tree_resident": tree_offset,
         "tree_resident_restore": True,
     }
     d5 = {
@@ -212,7 +206,7 @@ def test_restored_tree_record_retains_frame_and_real_d7_packet(anchored, tmp_pat
     d7 = {"depth": 7, "offset": 0, "fields": [2, 0, 1], "lease_values": True}
     if anchored:
         d7["lookup"] = "anchor"
-    options = _graded_options() | {
+    return _graded_options() | {
         "memory_contract": "frame-preserving",
         "forest_height": 9,
         "batch_size": 256,
@@ -221,6 +215,53 @@ def test_restored_tree_record_retains_frame_and_real_d7_packet(anchored, tmp_pat
         "packet_address_reuse_prefix": [32 if r == 5 or r == 7 and not anchored else 0 for r in range(9)],
         "packet_strided_selects": [[r, g, 2] for r in (4, 6, 8) for g in range(32)],
     }
+
+
+def full_restored_record_options(tree_offset, *, late_stage):
+    options = restored_record_options(False, tree_offset)
+    records = options["packet_records"]
+    return options | {
+        "forest_height": 10,
+        "rounds": 16,
+        "packet_records": records[1:] + records[:1] if late_stage else records,
+        "packet_address_reuse_prefix": [32 if r in (5, 7) else 0 for r in range(16)],
+        "packet_strided_selects": [[r, g, 2] for r in (4, 6, 8, 15) for g in range(32)],
+    }
+
+
+@pytest.mark.parametrize(("late_stage", "starts"), [(False, []), (True, [[36, 488]])])
+def test_native_restored_packet_windows_follow_setup_and_raw_readers(late_stage, starts, tmp_path):
+    import json
+
+    output = tmp_path / "ssa.json"
+    options = full_restored_record_options(7, late_stage=late_stage)
+    kwargs = args_to_build_kwargs(**options, output_json=str(output))
+    build_tick_tock_kernel_ssa(**(kwargs | {"emit_only": True, "verbose": False}))
+    [placement] = json.loads(output.read_bytes())["restored_packet_placement_windows"]
+    assert placement["depth"] == 3
+    assert placement["source"] == 7
+    assert placement["staged_words"] == 24
+    assert placement["read_words"] == 29
+    assert placement["starts"] == starts
+
+
+@pytest.mark.parametrize(("start", "reason"), [(35, "original packet window"), (488, "overlaps observer")])
+def test_full_native_restored_packet_refuses_just_outside_discovered_window(start, reason, tmp_path):
+    options = full_restored_record_options(start, late_stage=True)
+    kwargs = args_to_build_kwargs(**options, output_json=str(tmp_path / "ssa.json"))
+    with pytest.raises(ValueError, match=reason):
+        build_tick_tock_kernel_ssa(**(kwargs | {"emit_only": True, "verbose": False}))
+
+
+@pytest.mark.parametrize("anchored", [False, True])
+@pytest.mark.parametrize("tree_offset", [7, 600])
+def test_restored_tree_record_retains_frame_and_real_d7_packet(anchored, tree_offset, tmp_path):
+    import json
+
+    from tests.test_packet_records import _replay
+    from verification.kernel_dataflow import check, format_report
+
+    options = restored_record_options(anchored, tree_offset)
     out = tmp_path / "sched.json"
     instructions, stats = build_tick_tock_kernel_ssa(
         **(args_to_build_kwargs(output_json=str(out), **options) | {"verbose": False})
@@ -263,3 +304,83 @@ def test_affine_carry_through_plain_tree_resident_records(resident_depth, tmp_pa
     protected = options | {"memory_contract": "frame-preserving"}
     with pytest.raises(ValueError, match="memory contract does not allow it"):
         build_tick_tock_kernel_ssa(**args_to_build_kwargs(**protected))
+
+
+def _split_signed_recipe(tree_offset):
+    signed = {"pitch": 88, "strides": [9, 6], "tree_offset": tree_offset}
+    return [
+        {"depth": 3, "offset": 51, "fields": [0, 1, 2], "signed_product": signed},
+        {
+            "depth": 5,
+            "offset": 0,
+            "fields": [0, 1, 2],
+            "bilinear": {
+                "strides": [16, -15],
+                "source_offset": 51,
+                "source_stride": 3,
+                "source_signed_product": signed,
+            },
+        },
+    ]
+
+
+def _split_signed_options(tree_offset=8):
+    return {
+        "forest_height": 6,
+        "batch_size": 88,
+        "rounds": 7,
+        "execution_contract": "graded",
+        "memory_contract": "frame-preserving,tree=may-overwrite",
+        "index_form": "mirrored",
+        "values_only": True,
+        "merge_hash_stages": True,
+        "cached_select": "bits-flow",
+        "greedy_priority": "wavefront",
+        "greedy_barriers": "none",
+        "greedy_groups_in_flight": 8,
+        "use_greedy": True,
+        "select_bit_source": "path",
+        "packet_records": _split_signed_recipe(tree_offset),
+    }
+
+
+def test_split_signed_tiles_replay(tmp_path):
+    import json
+
+    from verification.kernel_dataflow import check
+
+    options = _split_signed_options()
+    out = tmp_path / "schedule.json"
+    tape, stats = build_tick_tock_kernel_ssa(
+        **(args_to_build_kwargs(output_json=str(out), **options) | {"verbose": False})
+    )
+    assert not stats["budget_exceeded"]
+    assert check(tape, json.loads(out.read_bytes())).ok
+    _replay_values(tape, options)
+
+
+def test_split_signed_tiles_require_disposable_tree():
+    options = _split_signed_options() | {"memory_contract": "frame-preserving"}
+    with pytest.raises(ValueError, match="disposable Tree and Indices"):
+        build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options))
+
+
+def test_split_signed_tiles_refuse_late_raw_observer():
+    options = _split_signed_options(tree_offset=80) | {"forest_height": 8, "rounds": 9}
+    with pytest.raises((RuntimeError, ValueError), match=r"overlaps observer .*round Some\(7\)"):
+        build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options))
+
+
+@pytest.mark.parametrize(
+    ("offset", "message"),
+    [
+        (30, "overlaps the original packet window"),
+        (384, "overlaps observer"),
+        (1000, "reads past the tree"),
+    ],
+)
+def test_relocated_tree_record_refuses_conflicting_footprints(offset, message, tmp_path):
+    options = restored_record_options(False, offset)
+    kwargs = args_to_build_kwargs(**options, output_json=str(tmp_path / "ssa.json"))
+    with pytest.raises(ValueError, match=message):
+        build_tick_tock_kernel_ssa(**(kwargs | {"emit_only": True, "verbose": False}))

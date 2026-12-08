@@ -12,7 +12,8 @@ elimination changes that lookup. An incorrect ALU encoding for either signed
 or unsigned offsets can collapse two nominally distinct table rows and is
 rejected.
 
-The typed site and its alternate offsets are caller inputs. Finding and certifying the bank's full 64-field region, including its packet readers and lease lifetime, belongs to the separate full-kernel integration.
+The offer takes a typed site and alternate offsets. The
+[scalar discovery helper](joint-table-discovery.md) can supply candidates. Finding and certifying the bank's full 64-field region, including its packet readers and lease lifetime, belongs to the separate full-kernel integration.
 
 ## Reduced comparison
 

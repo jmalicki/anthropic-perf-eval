@@ -203,7 +203,13 @@ impl BankPair {
 struct Addresses {
     bank: VReg,
     bank_lanes: VReg,
+    sink: VReg,
     sink_lanes: VReg,
+}
+
+enum ChildRoute {
+    Shared(VReg),
+    Exchanged(VReg),
 }
 
 fn addresses(edit: &mut Surgery, window: Window, at: usize, stamp: &Stamp) -> (VReg, VReg) {
@@ -346,10 +352,10 @@ fn lower_register_select(edit: &mut Surgery, site: PacketChoice) {
 
 fn lower(
     edit: &mut Surgery,
-    site: PacketChoice,
+    mut site: PacketChoice,
     pair: BankPair,
     shared: &Addresses,
-    child_route: Option<VReg>,
+    child_route: Option<ChildRoute>,
     select_payload: bool,
 ) {
     let at = site.at;
@@ -395,7 +401,18 @@ fn lower(
     }
     // The bank receives default FF, TF on the first predicate, FT on the second
     // predicate, and TT only on both. Every other write goes to the lane's sink.
-    let first = child_route.unwrap_or_else(|| choose(site.first, shared.bank_lanes));
+    let (first, predicates) = match child_route {
+        Some(ChildRoute::Exchanged(route)) => {
+            // In this route false writes to the descendant bank. Swap each
+            // first-bit pair so the last writer still carries F,F / T,F / F,T / T,T.
+            site.payloads.swap(0, 1);
+            site.payloads.swap(2, 3);
+            // The ordinary late bank matcher assumes true routes to home.
+            (route, None)
+        }
+        Some(ChildRoute::Shared(route)) => (route, Some((site.first, site.second))),
+        None => (choose(site.first, shared.bank_lanes), Some((site.first, site.second))),
+    };
     let second = choose(site.second, shared.bank_lanes);
     let both = choose(site.second, first);
     write_and_reload(
@@ -407,7 +424,7 @@ fn lower(
         [shared.bank_lanes, first, second, both],
         site.payloads,
         Some(site.dest),
-        Some((site.first, site.second)),
+        predicates,
     );
     for index in site.removed {
         edit.remove(index);
@@ -777,6 +794,7 @@ pub(crate) fn apply(
         reload_banks,
         child_sites,
         dedicated,
+        &[],
         payload_select_groups,
         register_select_groups,
         false,
@@ -795,11 +813,24 @@ pub(crate) fn apply_with_choice(
     reload_banks: Option<usize>,
     configured_child_sites: &[(usize, usize)],
     dedicated: bool,
+    exchanged_sites: &[(usize, usize)],
     payload_select_groups: &[usize],
     register_select_groups: &[usize],
     choose_with_cpsat: bool,
     seed_bounded: bool,
 ) -> Result<(SsaProgram, TransformOutcome, Option<BankSelectionReport>), String> {
+    let exchanged: HashSet<_> = exchanged_sites.iter().copied().collect();
+    if exchanged.len() != exchanged_sites.len() || exchanged.iter().any(|key| !configured_child_sites.contains(key)) {
+        return Err("exchanged child banks require distinct selected child sites".into());
+    }
+    if !exchanged.is_empty()
+        && (choose_with_cpsat
+            || seed_bounded
+            || !payload_select_groups.is_empty()
+            || !register_select_groups.is_empty())
+    {
+        return Err("exchanged child banks require fixed ordinary store routing".into());
+    }
     if dedicated && choose_with_cpsat {
         return Err("CP-SAT packet bank selection models shared child routing".into());
     }
@@ -959,9 +990,16 @@ pub(crate) fn apply_with_choice(
                         .is_some_and(|key| remaining.remove(&key))
                 })
         };
+        let exchange = child.as_ref().is_some_and(|c| {
+            graph.ops[c.select.index]
+                .region
+                .and_then(|r| Some((r.round? as usize, r.group? as usize)))
+                .is_some_and(|key| exchanged.contains(&key))
+        });
+        let private = dedicated && !exchange;
         if let Some(c) = &child {
             let start = c.select.index;
-            let (child_bank, end) = if dedicated {
+            let (child_bank, end) = if private {
                 let bank = match private_window {
                     Some(bank) => bank,
                     None => {
@@ -998,11 +1036,11 @@ pub(crate) fn apply_with_choice(
             }
         }
         let start = child.as_ref().map_or(at, |c| c.select.index);
-        let bank_start = if dedicated { at } else { start };
+        let bank_start = if private { at } else { start };
         bank_earliest.entry(i).and_modify(|a| *a = (*a).min(bank_start)).or_insert(bank_start);
         let sink = (pair.sink.base, pair.sink.location.word_range().0);
         sink_earliest.entry(sink).and_modify(|a| *a = (*a).min(start)).or_insert(start);
-        joint.push((site, i, child));
+        joint.push((site, i, child, private, exchange));
     }
     if !remaining.is_empty() {
         let mut missing: Vec<_> = remaining.into_iter().collect();
@@ -1015,7 +1053,7 @@ pub(crate) fn apply_with_choice(
     let mut shared = BTreeMap::new();
     let mut sinks = BTreeMap::new();
     let mut private_addresses = None;
-    for (ordinal, (mut site, i, mut child)) in joint.into_iter().enumerate() {
+    for (ordinal, (mut site, i, mut child, private, exchange)) in joint.into_iter().enumerate() {
         captures.preserve(&mut edit, site.at, &mut site.payloads);
         if let Some(c) = &mut child {
             captures.preserve(&mut edit, c.select.index, &mut c.payloads);
@@ -1026,24 +1064,35 @@ pub(crate) fn apply_with_choice(
             let stamp = Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[at]) };
             let (bank, bank_lanes) = addresses(&mut edit, pair.bank, at, &stamp);
             let key = (pair.sink.base, pair.sink.location.word_range().0);
-            let sink_lanes = *sinks.entry(key).or_insert_with(|| {
+            let (sink, sink_lanes) = *sinks.entry(key).or_insert_with(|| {
                 let at = sink_earliest[&key];
                 let stamp = Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[at]) };
-                addresses(&mut edit, pair.sink, at, &stamp).1
+                addresses(&mut edit, pair.sink, at, &stamp)
             });
-            Addresses { bank, bank_lanes, sink_lanes }
+            Addresses { bank, bank_lanes, sink, sink_lanes }
         });
-        let child_route = match (child, private_window) {
+        let child_route = match (child, private_window.filter(|_| private)) {
             (Some(c), Some(bank)) => {
                 let (bank_pointer, bank_lanes) = *private_addresses.get_or_insert_with(|| {
                     let stamp = Stamp { symmetry_hint: None, ..Stamp::of(&edit.ops()[private_first]) };
                     addresses(&mut edit, bank, private_first, &stamp)
                 });
-                let addresses = Addresses { bank: bank_pointer, bank_lanes, sink_lanes: pointers.sink_lanes };
+                let addresses =
+                    Addresses { bank: bank_pointer, bank_lanes, sink: pointers.sink, sink_lanes: pointers.sink_lanes };
                 lower_child(&mut edit, c, BankPair { bank, sink: pair.sink }, &addresses);
                 None
             }
-            (Some(c), None) => Some(lower_child(&mut edit, c, pair, pointers)),
+            (Some(c), None) if exchange => {
+                let reversed = BankPair { bank: pair.sink, sink: pair.bank };
+                let addresses = Addresses {
+                    bank: pointers.sink,
+                    bank_lanes: pointers.sink_lanes,
+                    sink: pointers.bank,
+                    sink_lanes: pointers.bank_lanes,
+                };
+                Some(ChildRoute::Exchanged(lower_child(&mut edit, c, reversed, &addresses)))
+            }
+            (Some(c), None) => Some(ChildRoute::Shared(lower_child(&mut edit, c, pair, pointers))),
             (None, _) => None,
         };
         if register_select_groups.contains(&ordinal) {

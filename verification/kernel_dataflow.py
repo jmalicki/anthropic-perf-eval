@@ -108,8 +108,13 @@ class Terms:
                 return aterm[2] if aterm[1] == b else aterm[1]
         # x == x is 1 whatever x holds: the ones vector `z == z` (rule vector-constants) reads
         # scratch words 0..8, which hold any values; each lane compares a word with itself.
-        if op == "==" and a == b:
-            return self.const(1)
+        if a == b:
+            if op == "==":
+                return self.const(1)
+            if op == "^":
+                return self.const(0)
+            if op == "&":
+                return a
         if op in COMMUTATIVE and b < a:
             a, b = b, a
         return self._intern((op, a, b))
@@ -129,6 +134,9 @@ class Terms:
         return False
 
     def select(self, cond: int, if_true: int, if_false: int) -> int:
+        value = self.const_value(cond)
+        if value is not None:
+            return if_true if value != 0 else if_false
         return self._intern(("sel", cond, if_true, if_false))
 
     def store_lane_address(self, base: int, lane: int) -> int:
@@ -340,6 +348,8 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None,
         width = VLEN if op["dest"].endswith("_v") else 1
         if opcode in ("const_choice", "const"):
             return [terms.const(srcs[0]["Imm"])]
+        if opcode == "vector_literal_splat":
+            return [terms.const(srcs[0]["Imm"])] * VLEN
         if opcode == "vbroadcast":
             return operand(srcs[0]) * VLEN
         if opcode == "load":
@@ -352,6 +362,17 @@ def ssa_values(sched: dict, terms: Terms, memory: _WrittenMemory | None = None,
         if opcode == "multiply_add":
             a, b, c = (lanes_of(s, width) for s in srcs)
             return [terms.fma(a[k], b[k], c[k]) for k in range(width)]
+        if opcode == "alternating_splat":
+            words = [operand(src) for src in srcs]
+            if width != VLEN or len(words) != VLEN + VLEN // 2 or any(len(word) != 1 for word in words):
+                raise ValueError(f"invalid alternating splat layout at op {op['id']}")
+            mask = [terms.const_value(word[0]) for word in words[:VLEN]]
+            carrier = [word[0] for word in words[VLEN:]]
+            if any(bit is None or (bit != 0) != (lane % 2 == 0) for lane, bit in enumerate(mask)):
+                raise ValueError(f"invalid alternating splat predicate at op {op['id']}")
+            if any(word != carrier[0] for word in carrier):
+                raise ValueError(f"alternating splat uses unequal carrier words at op {op['id']}")
+            return [carrier[0]] * VLEN
         if opcode == "demanded_packet_select":
             cond = operand(srcs[0])
             encoded = srcs[-1]["Imm"]

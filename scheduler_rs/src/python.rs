@@ -10,9 +10,9 @@ use std::str::FromStr;
 use crate::schedule_output::{write_ssa_schedule_json, LivenessDetail};
 use crate::types::{Engine, Op, SlotVal, VLEN};
 
-// =============================================================================
+// ======================================================================        }
 // Emission: Rust -> Python
-// =============================================================================
+// ======================================================================        }
 
 /// Emit scheduled ops back to Python instruction list
 pub fn emit_scheduled<'py>(
@@ -108,9 +108,9 @@ fn empty_cycles(
         .collect()
 }
 
-// =============================================================================
+// ======================================================================        }
 // Kernel Building Functions
-// =============================================================================
+// ======================================================================        }
 
 /// Check if CP-SAT scheduler is available (compiled with --features cpsat)
 #[pyfunction]
@@ -118,9 +118,9 @@ pub fn cpsat_available() -> bool {
     crate::cpsat_scheduler::cpsat_available()
 }
 
-// =============================================================================
+// ======================================================================        }
 // Optional constraint group (Python wrapper for Rust enum)
-// =============================================================================
+// ======================================================================        }
 
 use crate::cpsat_scheduler::OptionalConstraintGroup;
 
@@ -178,9 +178,9 @@ pub fn optional_constraint_group_names() -> Vec<String> {
     .collect()
 }
 
-// =============================================================================
+// ======================================================================        }
 // SSA Kernel Building Functions
-// =============================================================================
+// ======================================================================        }
 
 use crate::kernel_builder::{KernelConfig, SsaTickTockKernelBuilder};
 use crate::kernel_builder::tick_tock_ssa::KernelBuilderError;
@@ -307,9 +307,9 @@ fn kernel_build_error_to_py(prefix: &str, e: KernelBuilderError) -> PyErr {
 #[pyfunction]
 #[pyo3(signature = (forest_height, n_nodes, batch_size, rounds, enable_valu_shift=true, verbose=true, use_cpsat=false, cpsat_time_limit=600.0, per_section_optimize_secs=None, output_json=None, tree_reduce_max_depth=3, const_choice="optimize", select_choice="optimize", valu_shift="optimize", *,
     pointer_immediate_limit=0, retain_index_header_lane=false,
-    merge_hash_stages=false, index_form="zero-based", prune_dead_index=false, values_only=None, cached_select="standard", select_bit_source="index", depth4_select_rounds="all", emission_plan=None, packet_groups=0, packet_levels=2, packet_records=None, emit_only=false, packet_third_level_groups=None, packet_layout="packed", packet_strided_select=None, packet_strided_selects=None, raw_root_groups=0, shallow_packet_groups=None, packet_family_exclude=None, _shallow_scratch_groups=None, _shallow_scratch_fma_leaves=0, _shallow_scratch_polynomial_bits=0, _shallow_scratch_polynomial_early=true, _select_choice_forms=false, transform=None, transform_plan=None, early_branch_bit_groups=None, affine_packet_limit=None, two_bit_path_prefix=None, route_lane_site=None, pack_xor_prefix=None, packet_grandchild_bank_limit=None, packet_grandchild_bank_sites=None, packet_grandchild_shared_sink=false, packet_bank_payload_select_groups=None, packet_bank_register_select_groups=None, packet_child_shared_bank_sites=None, packet_child_dedicated_bank=false, relax_dead_sink_waw=false, allow_ordered_store_ties=false, shared_route=None, deep_pointer_mode="off", deep_pointer_prefix=None, deep_pointer_scalar_payload=None, packet_address_reuse_prefix=None, packet_address_flow_bias=false, packet_address_full_bias_sites=None, _deep_pointer_research_header=None, pure_cse_classes=None, pure_cse_signature=None, reassociate_gather_xor=false, cached_pair_high="sum", index_early_terms="none", select_xor_pushdown="none",
-    cpsat_tuning_json=None, liveness_detail=None, forced_shifts=None, force_zero_gap=None, enable_vbroadcast_elimination=None, run_options_json=None, git_sha=None, comment=None, asap_alap_tightening="energetic", enable_scratch_tightening=None, symmetry_precedence_integrated=false, precedence_neutral_horizon=false, scheduling_pressure_policy="adaptive", optional_constraint_groups_to_disable=None, enable_cse_groups=None, enable_trace_ids=None, verify_same_cycle_scratch=true, export_error_json=true, enable_bulk_move=false, greedy_use_full_bounds=false, enable_const_choice_hint_pass=false, enable_select_choice_hint_pass=false, enable_valu_shift_hint_pass=false, enable_schedule_with_fixed_choices=false, cpsat_deterministic_time=None, greedy_barriers="round", greedy_priority="fifo", greedy_stagger_cycles=None, greedy_groups_in_flight=None, greedy_split_shift=false, greedy_justify=0, pressure_soft_threshold=None, pressure_critical_threshold=None, pressure_inflation_threshold=None, greedy_budget_headroom=0, scratch_size=None, scratch_constraint=true, scratch_model="words", cpsat_split_shift_hint=false, cpsat_greedy_policy_bounds=false, cpsat_scratch_time="phase", greedy_shift_policy="when-full", greedy_shift_target=None, greedy_load_priority="key", greedy_flow_priority="key", greedy_select_overflow="never", greedy_select_overflow_limit=None, greedy_budget_force="same-cycle", greedy_alu_priority="key", greedy_const_policy="default", greedy_early_stagger=None, route_lane_sites=None, address_forms=None, emit_pauses=true, execution_contract=None, memory_contract=None, encoded_gather_depth=None, encoded_gather_in_place=false, child_arm_banks=None, greedy_store_fanout_first=false,
-    packet_grandchild_reload_banks=None, subprogram_json=None, packet_grandchild_cpsat_choice=false, packet_grandchild_cpsat_seed_bounded=false, speculative_build=false))]
+    merge_hash_stages=false, index_form="zero-based", prune_dead_index=false, values_only=None, cached_select="standard", select_bit_source="index", depth4_select_rounds="all", emission_plan=None, packet_groups=0, packet_levels=2, packet_records=None, emit_only=false, packet_third_level_groups=None, packet_layout="packed", packet_strided_select=None, packet_strided_selects=None, raw_root_groups=0, shallow_packet_groups=None, packet_family_exclude=None, _shallow_scratch_groups=None, _shallow_scratch_fma_leaves=0, _shallow_scratch_polynomial_bits=0, _shallow_scratch_polynomial_early=true, _select_choice_forms=false, transform=None, transform_plan=None, early_branch_bit_groups=None, affine_packet_limit=None, two_bit_path_prefix=None, route_lane_site=None, pack_xor_prefix=None, packet_grandchild_bank_limit=None, packet_grandchild_bank_sites=None, packet_grandchild_shared_sink=false, packet_bank_payload_select_groups=None, packet_bank_register_select_groups=None, packet_child_shared_bank_sites=None, packet_child_dedicated_bank=false, packet_child_exchanged_bank_sites=None, relax_dead_sink_waw=false, broadcast_reload_limit=0, force_broadcast_reload=false, allow_ordered_store_ties=false, shared_route=None, deep_pointer_mode="off", deep_pointer_prefix=None, deep_pointer_scalar_payload=None, packet_address_reuse_prefix=None, packet_address_flow_bias=false, packet_address_full_bias_sites=None, _deep_pointer_research_header=None, pure_cse_classes=None, pure_cse_signature=None, reassociate_gather_xor=false, cached_pair_high="sum", index_early_terms="none", select_xor_pushdown="none",
+    cpsat_tuning_json=None, liveness_detail=None, forced_shifts=None, force_zero_gap=None, enable_vbroadcast_elimination=None, run_options_json=None, git_sha=None, comment=None, asap_alap_tightening="energetic", enable_scratch_tightening=None, symmetry_precedence_integrated=false, precedence_neutral_horizon=false, scheduling_pressure_policy="adaptive", optional_constraint_groups_to_disable=None, enable_cse_groups=None, enable_trace_ids=None, verify_same_cycle_scratch=true, export_error_json=true, enable_bulk_move=false, greedy_use_full_bounds=false, enable_const_choice_hint_pass=false, enable_select_choice_hint_pass=false, enable_valu_shift_hint_pass=false, enable_schedule_with_fixed_choices=false, cpsat_deterministic_time=None, greedy_barriers="round", greedy_priority="fifo", greedy_stagger_cycles=None, greedy_groups_in_flight=None, greedy_split_shift=false, greedy_split_justify_only=false, parallel_mux_displacements=None, greedy_justify=0, pressure_soft_threshold=None, pressure_critical_threshold=None, pressure_inflation_threshold=None, greedy_budget_headroom=0, scratch_size=None, scratch_constraint=true, scratch_model="words", cpsat_split_shift_hint=false, cpsat_greedy_policy_bounds=false, cpsat_scratch_time="phase", greedy_shift_policy="when-full", greedy_shift_target=None, greedy_load_priority="key", greedy_flow_priority="key", greedy_select_overflow="never", greedy_select_overflow_limit=None, greedy_budget_force="same-cycle", greedy_alu_priority="key", greedy_const_policy="default", greedy_early_stagger=None, route_lane_sites=None, address_forms=None, emit_pauses=true, execution_contract=None, memory_contract=None, encoded_gather_depth=None, encoded_gather_in_place=false, child_arm_banks=None, greedy_store_fanout_first=false,
+    packet_grandchild_reload_banks=None, subprogram_json=None, packet_grandchild_cpsat_choice=false, packet_grandchild_cpsat_seed_bounded=false, speculative_build=false, origin_certificate_json=None, origin_speculative=false))]
 pub fn build_tick_tock_kernel_ssa<'py>(
     py: Python<'py>,
     forest_height: usize,
@@ -367,7 +367,10 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     packet_bank_register_select_groups: Option<Vec<usize>>,
     packet_child_shared_bank_sites: Option<Vec<(usize, usize)>>,
     packet_child_dedicated_bank: bool,
+    packet_child_exchanged_bank_sites: Option<Vec<(usize, usize)>>,
     relax_dead_sink_waw: bool,
+    broadcast_reload_limit: usize,
+    force_broadcast_reload: bool,
     allow_ordered_store_ties: bool,
     shared_route: Option<[usize; 3]>,
     deep_pointer_mode: &str,
@@ -414,6 +417,8 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     greedy_stagger_cycles: Option<u32>,
     greedy_groups_in_flight: Option<usize>,
     greedy_split_shift: bool,
+    greedy_split_justify_only: bool,
+    parallel_mux_displacements: Option<Vec<i32>>,
     greedy_justify: usize,
     pressure_soft_threshold: Option<f64>,
     pressure_critical_threshold: Option<f64>,
@@ -449,8 +454,17 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     packet_grandchild_cpsat_choice: bool,
     packet_grandchild_cpsat_seed_bounded: bool,
     speculative_build: bool,
+    origin_certificate_json: Option<&str>,
+    origin_speculative: bool,
 ) -> PyResult<(Bound<'py, PyList>, Bound<'py, PyDict>)> {
     use crate::kernel_builder::transform::address_forms::AddressFormKey;
+    if force_broadcast_reload && broadcast_reload_limit == 0 {
+        return Err(pyo3::exceptions::PyValueError::new_err("forced broadcast reload requires a positive offer limit"));
+    }
+    if broadcast_reload_limit != 0 && (!use_cpsat || emit_only || subprogram_json.is_some()) {
+        return Err(pyo3::exceptions::PyValueError::new_err("broadcast reload requires whole-kernel CP-SAT"));
+    }
+    let speculative_build = speculative_build || (origin_speculative && origin_certificate_json.is_some());
     let _trial = speculative_build.then(crate::speculative_build::SpeculativeBuild::enter);
     // Ordinary layout screening only issues greedy trials. The selected CP model can
     // still serve the caller's diagnostics. A speculative CP model has no such identity.
@@ -764,6 +778,8 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             greedy_groups_in_flight: greedy_groups_in_flight
                 .unwrap_or(crate::kernel_builder::config::DEFAULT_GREEDY_GROUPS_IN_FLIGHT),
             greedy_split_shift,
+            greedy_split_justify_only,
+            parallel_mux_displacements,
             greedy_justify_iterations: greedy_justify,
             pressure_thresholds,
             greedy_budget_headroom,
@@ -795,7 +811,10 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             packet_grandchild_cpsat_choice,
             packet_grandchild_cpsat_seed_bounded,
             packet_child_dedicated_bank,
+            packet_child_exchanged_bank_sites: packet_child_exchanged_bank_sites.unwrap_or_default(),
             relax_dead_sink_waw,
+            broadcast_reload_limit,
+            force_broadcast_reload,
             allow_ordered_store_ties,
             packet_child_shared_bank_sites: packet_child_shared_bank_sites.unwrap_or_default(),
             shared_route,
@@ -950,6 +969,9 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             .map_err(|e| pyo3::exceptions::PyValueError::new_err(format!("subprogram_json: {}", e)))?;
         builder.subprogram = Some(spec);
     }
+    builder.origin_certificate = origin_certificate_json.map(
+        crate::kernel_builder::transform::origin_delta::Certificate::from_json
+    ).transpose().map_err(pyo3::exceptions::PyValueError::new_err)?;
     builder.cpsat_deterministic_time = cpsat_deterministic_time;
     builder.cpsat_tuning = cpsat_tuning;
     builder.cpsat_scratch_time = cpsat_scratch_time
@@ -965,6 +987,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
         let compiler = builder.config.compiler.clone();
         let program = builder.build_checked()
             .map_err(|err| pyo3::exceptions::PyValueError::new_err(err.to_string()))?;
+        let restored_placements = builder.restored_packet_placement_windows(&program);
         let mut ctx = PipelineContext::new(program, PipelineConfig {
             compiler: crate::kernel_builder::config::CompilerConfig {
                 transform_batch_size: Some(batch_size),
@@ -977,6 +1000,10 @@ pub fn build_tick_tock_kernel_ssa<'py>(
         ctx.restored_affine_tree = builder.restored_affine_tree();
         ctx.run_unplaced_pipeline(compiler.enable_ssa_dce)
             .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        if let Some(certificate) = &builder.origin_certificate {
+            ctx.apply_origin_certificate(certificate)
+                .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        }
         let mut graph = crate::schedule_output::unplaced_ssa_json(
             &ctx.ops, forest_height, n_nodes, batch_size, rounds,
         );
@@ -984,8 +1011,14 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             .map(|(vector, lanes)| (vector.id, lanes.iter().map(|lane| lane.id).collect()))
             .collect();
         graph["vector_group_lanes"] = serde_json::json!(aliases);
+        if compiler.parallel_mux_displacements.is_some() {
+            graph["transform_sites"] = serde_json::json!(ctx.transform_sites);
+        }
         if let Some(choice) = &ctx.packet_bank_selection {
             graph["packet_bank_selection"] = serde_json::json!(choice);
+        }
+        if !restored_placements.is_empty() {
+            graph["restored_packet_placement_windows"] = serde_json::json!(restored_placements);
         }
         let spec = &builder.config.spec;
         let mut consumers = Vec::new();
@@ -1438,9 +1471,9 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     Ok((instrs, stats))
 }
 
-// =============================================================================
+// ======================================================================        }
 // Bulk-move simulator (load from JSON, run Rust simulator, return result)
-// =============================================================================
+// ======================================================================        }
 
 #[derive(serde::Deserialize)]
 struct BulkMoveJsonInput {

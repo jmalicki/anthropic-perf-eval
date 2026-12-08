@@ -56,6 +56,7 @@ PLAN_KEYS = (
     "packet_grandchild_cpsat_seed_bounded",
     "packet_child_shared_bank_sites",
     "packet_child_dedicated_bank",
+    "packet_child_exchanged_bank_sites",
     "relax_dead_sink_waw",
     "allow_ordered_store_ties",
     "deep_pointer_mode",

@@ -106,7 +106,9 @@ def test_unplaceable_packet_window_keeps_original(options, monkeypatch):
     assert selected["packet_groups"] == base["packet_groups"]
 
 
-@pytest.mark.parametrize("policy", ["auto_packet_band", "auto_xor_masks"])
+@pytest.mark.parametrize(
+    "policy", ["auto_packet_band", "auto_xor_masks", "auto_cached_pair_high", "auto_joint_packet_portfolio"]
+)
 def test_automatic_layout_rejects_external_bound(options, policy):
     with pytest.raises(ValueError, match="makespan certificate from another emission"):
         args_to_build_kwargs(
@@ -129,3 +131,162 @@ def test_xor_mask_selector_keeps_an_already_raw_input(options, tmp_path):
     assert receipt["selected"] == "original"
     assert receipt["trials"][1]["transform_sites"]["cancel-xor-masks"] == 0
     assert chosen == original
+
+
+def test_address_cover_without_a_live_bias_keeps_original(options):
+    import scheduler_rs
+
+    from solver.ordinary_packet_layout import choose_address_cover
+
+    base = args_to_build_kwargs(None, use_git_sha=False, forest_height=4, batch_size=32, rounds=5, **options)
+    selected, receipt = choose_address_cover(base)
+    assert receipt["selected"] == "original"
+    assert receipt["trials"][0]["cycles"] == receipt["trials"][1]["cycles"]
+    assert receipt["trials"][1]["transform_sites"].get("packet-address-mixed", 0) == 0
+    original, _ = scheduler_rs.build_tick_tock_kernel_ssa(**base)
+    emitted, _ = scheduler_rs.build_tick_tock_kernel_ssa(**selected)
+    assert emitted == original
+
+
+def test_cached_high_retains_original_on_tie(options, tmp_path):
+    settings = dict(options, forest_height=5, batch_size=32, rounds=5)
+    control, _ = build_kernel_with_args(**settings, verbose=False, use_git_sha=False)
+    path = tmp_path / "selected.json"
+    chosen, _ = build_kernel_with_args(
+        **settings, auto_cached_pair_high=True, verbose=False, use_git_sha=False, output_json=str(path)
+    )
+    saved = json.loads(path.read_text())["run_options"]
+    receipt = saved["auto_cached_pair_high"]
+    original, alternate = receipt["trials"]
+    assert original["name"] == saved["cached_pair_high"] == receipt["selected"] == "sum"
+    assert alternate["name"] == "broadcast"
+    assert alternate["arithmetic_lanes"] < original["arithmetic_lanes"]
+    assert alternate["cycles"] == original["cycles"]
+    assert chosen == control
+
+
+def test_cached_high_keeps_original_when_alternate_is_unplaceable(options, monkeypatch):
+    import scheduler_rs
+
+    from solver.ordinary_packet_layout import choose_cached_pair_high
+
+    base = args_to_build_kwargs(None, use_git_sha=False, forest_height=5, batch_size=32, rounds=5, **options)
+    native = scheduler_rs.build_tick_tock_kernel_ssa
+
+    def build(**kwargs):
+        assert kwargs["speculative_build"] is True
+        assert kwargs["export_error_json"] is False
+        if kwargs["cached_pair_high"] == "broadcast":
+            raise scheduler_rs.ScratchAllocationFailed("no contiguous value window")
+        return native(**kwargs)
+
+    monkeypatch.setattr(scheduler_rs, "build_tick_tock_kernel_ssa", build)
+    selected, receipt = choose_cached_pair_high(base)
+    assert receipt["selected"] == selected["cached_pair_high"] == base["cached_pair_high"]
+    assert receipt["trials"][1]["allocation_failed"]
+
+
+def test_cached_high_can_select_broadcast_on_an_independent_shape(options, tmp_path):
+    settings = dict(
+        options,
+        forest_height=6,
+        batch_size=96,
+        rounds=9,
+        greedy_priority="wavefront",
+        greedy_barriers="none",
+        enable_valu_shift=False,
+    )
+    path = tmp_path / "selected.json"
+    _, stats = build_kernel_with_args(
+        **settings, auto_cached_pair_high=True, verbose=False, use_git_sha=False, output_json=str(path)
+    )
+    saved = json.loads(path.read_text())["run_options"]
+    receipt = saved["auto_cached_pair_high"]
+    original, alternate = receipt["trials"]
+    assert original["cycles"] == 290
+    assert saved["cached_pair_high"] == receipt["selected"] == "broadcast"
+    assert alternate["cycles"] == stats["cycles"] == 289
+    assert alternate["peak_live_words"] < original["peak_live_words"]
+
+
+def test_cached_high_auto_requires_stable_address_form_keys(options):
+    with pytest.raises(ValueError, match="round/group address-form keys"):
+        args_to_build_kwargs(**options, auto_cached_pair_high=True, address_forms={"v9": "b"})
+    named = {"r3.g0": "b"}
+    kwargs = args_to_build_kwargs(**options, auto_cached_pair_high=True, address_forms=named)
+    assert kwargs["address_forms"] == named
+
+
+def test_cached_high_physical_score_uses_occupied_bundles(monkeypatch):
+    import generate_ssa_kernel as compiler
+
+    issue = {"alu": [["+", 4, 0, 0]]}
+    original = [issue] * 10
+    alternate = [*([issue] * 6), {}, {}, {}]
+
+    def retime(tape, _):
+        if tape is original:
+            return [issue] * 8, {"before": 10, "after": 8}
+        return tape, None
+
+    monkeypatch.setattr(compiler, "retime_physical_scratch", retime)
+    assert compiler.cached_pair_high_physical_score(original, None) == 8
+    assert compiler.cached_pair_high_physical_score(alternate, None) == 6
+
+
+def test_joint_packets_retains_ordinary_without_a_linked_three_level_band(options, tmp_path):
+    settings = dict(
+        options,
+        forest_height=6,
+        batch_size=104,
+        rounds=7,
+        greedy_priority="wavefront",
+        greedy_barriers="none",
+        greedy_groups_in_flight=32,
+        greedy_stagger_cycles=9,
+        greedy_load_priority="final-last",
+        pressure_inflation_threshold=0.95,
+        greedy_split_shift=True,
+    )
+    original, _ = build_kernel_with_args(
+        **settings, auto_packet_band=True, auto_cached_pair_high=True, verbose=False, use_git_sha=False
+    )
+    path = tmp_path / "joint.json"
+    selected, _ = build_kernel_with_args(
+        **settings, auto_joint_packet_portfolio=True, verbose=False, use_git_sha=False, output_json=str(path)
+    )
+    metadata = json.loads(path.read_text())["run_options"]
+    assert metadata["auto_joint_packet_portfolio"]["selected"] == "ordinary"
+    assert selected == original
+
+
+def test_joint_packets_derive_its_own_address_choices(options):
+    with pytest.raises(ValueError, match="independent discovery"):
+        args_to_build_kwargs(**options, auto_joint_packet_portfolio=True, address_forms={"r3.g0": "b"})
+
+
+def test_joint_packets_keeps_valid_ordinary_when_the_calibration_does_not_allocate(monkeypatch):
+    import scheduler_rs
+    import solver.joint_packet_portfolio as portfolio
+
+    options = {
+        "packet_levels": 3,
+        "packet_address_reuse_prefix": [1],
+        "shallow_packet_groups": [1],
+        "cached_pair_high": "sum",
+        "transform": [],
+        "run_options_json": "{}",
+    }
+    fallback = options | {"cached_pair_high": "broadcast"}
+
+    def place(config, folder):
+        if config["cached_pair_high"] == "sum":
+            raise scheduler_rs.ScratchAllocationFailed("no contiguous packet window")
+        return {"instrs": []}, {}, {"cycles": 9}
+
+    monkeypatch.setattr(portfolio, "place", place)
+    selected, report = portfolio.choose_joint(options, fallback)
+    assert selected["cached_pair_high"] == fallback["cached_pair_high"]
+    assert report["selected"] == "ordinary"
+    assert report["ordinary"] == 9
+    assert "no contiguous packet window" in report["refused"][0]["reason"]

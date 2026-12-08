@@ -89,7 +89,23 @@ def choose(options):
                         ]
                     )
 
-    return _screen(options, candidates, metadata, "auto_packet_band", {"legal_layouts": len(layouts)})
+    selected, receipt = _screen(options, candidates, metadata, "auto_packet_band", {"legal_layouts": len(layouts)})
+    if (
+        receipt["selected"] != "original"
+        and selected.get("packet_levels") == 3
+        and selected.get("packet_address_reuse_prefix")
+        and selected.get("select_choice") in {"optimize", "vselect"}
+        and not selected.get("address_forms")
+    ):
+        selected, receipt["address_cover"] = choose_address_cover(selected)
+    return selected, receipt
+
+
+def choose_address_cover(options):
+    """Price the discovered mixed form against the same already selected layout."""
+    mixed = [*(options.get("transform") or ()), "packet-address-mixed"]
+    candidates = [({}, [], "original"), ({}, mixed, "mixed")]
+    return _screen(options, candidates, json.loads(options["run_options_json"]), "auto_packet_address_cover", {})
 
 
 def choose_xor_masks(options):
@@ -102,7 +118,23 @@ def choose_xor_masks(options):
     return _screen(options, candidates, json.loads(options["run_options_json"]), "auto_xor_masks", {})
 
 
-def _screen(options, candidates, metadata, receipt_key, fields):
+def choose_cached_pair_high(options, *, score=None):
+    """Place both native ways to supply a cached pair's high value."""
+    original = options["cached_pair_high"]
+    alternates = {"sum": "broadcast", "broadcast": "sum"}
+    if original not in alternates:
+        raise ValueError("cached pair-high mode must be sum or broadcast")
+    alternate = alternates[original]
+    candidates = [
+        ({}, [], original),
+        ({"cached_pair_high": alternate}, list(options.get("transform") or ()), alternate),
+    ]
+    return _screen(
+        options, candidates, json.loads(options["run_options_json"]), "auto_cached_pair_high", {}, score=score
+    )
+
+
+def _screen(options, candidates, metadata, receipt_key, fields, *, score=None):
     import scheduler_rs
 
     trials = []
@@ -111,7 +143,10 @@ def _screen(options, candidates, metadata, receipt_key, fields):
         updates = dict(layout, transform=rules) if layout or rules else {}
         variant = dict(options, **updates)
         variant_metadata = dict(metadata, **updates)
-        trial = dict(variant, use_cpsat=False)
+        trial = dict(variant, use_cpsat=False, broadcast_reload_limit=0, force_broadcast_reload=False)
+        trial_metadata = {
+            k: v for k, v in variant_metadata.items() if k not in ("broadcast_reload_limit", "force_broadcast_reload")
+        }
         if options["use_cpsat"]:
             trial["greedy_const_policy"] = "default"
             if not options["cpsat_split_shift_hint"]:
@@ -126,7 +161,7 @@ def _screen(options, candidates, metadata, receipt_key, fields):
                     output_json=None,
                     export_error_json=False,
                     speculative_build=True,
-                    run_options_json=json.dumps(variant_metadata),
+                    run_options_json=json.dumps(trial_metadata),
                     verbose=False,
                 )
             )
@@ -144,22 +179,30 @@ def _screen(options, candidates, metadata, receipt_key, fields):
         issues = Counter()
         for bundle in tape:
             issues.update({engine: len(slots) for engine, slots in bundle.items()})
-        trials.append(
-            {
-                "name": name,
-                "cycles": stats["cycles"],
-                "peak_live_words": stats["peak_live"],
-                "budget_exceeded": stats["budget_exceeded"],
-                "issues": dict(issues),
-                "arithmetic_lanes": issues["alu"] + VLEN * issues["valu"],
-                "fixed_issue_floor": fixed_issue_floor(issues),
-                "transform_sites": dict(stats["transform_sites"]),
-            }
-        )
-    admitted = [i for i, trial in enumerate(trials) if trial["cycles"] is not None and not trial["budget_exceeded"]]
+        result = {
+            "name": name,
+            "cycles": stats["cycles"],
+            "peak_live_words": stats["peak_live"],
+            "budget_exceeded": stats["budget_exceeded"],
+            "issues": dict(issues),
+            "arithmetic_lanes": issues["alu"] + VLEN * issues["valu"],
+            "fixed_issue_floor": fixed_issue_floor(issues),
+            "transform_sites": dict(stats["transform_sites"]),
+        }
+        if score is not None and not stats["budget_exceeded"]:
+            try:
+                result["selection_cycles"] = score(tape)
+            except (OSError, ValueError) as error:
+                result["selection_refused"] = str(error)
+        trials.append(result)
+    admitted = [
+        i
+        for i, trial in enumerate(trials)
+        if trial["cycles"] is not None and not trial["budget_exceeded"] and "selection_refused" not in trial
+    ]
     # A failed allocation rejects this trial only. If there is no physical
     # witness, let the caller's ordinary native pipeline handle the original.
-    winner = min(admitted, key=lambda i: (trials[i]["cycles"], i)) if admitted else 0
+    winner = min(admitted, key=lambda i: (trials[i].get("selection_cycles", trials[i]["cycles"]), i)) if admitted else 0
     picked, picked_metadata = variants[winner]
     receipt = dict(fields, selected=trials[winner]["name"], trials=trials)
     picked_metadata[receipt_key] = receipt
