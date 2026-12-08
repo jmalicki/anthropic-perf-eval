@@ -883,6 +883,9 @@ impl SsaTickTockKernelBuilder {
     }
 
     pub(crate) fn build_checked(&mut self) -> Result<SsaProgram, KernelBuilderError> {
+        if self.config.spec.packet_records.iter().any(|record| record.pitch.is_some()) {
+            self.config.spec.check_access_plan().map_err(KernelBuilderError::Other)?;
+        }
         #[cfg(feature = "cpsat")]
         if !self.config.compiler.packet_child_exchanged_bank_sites.is_empty()
             && self.cpsat_tuning.packet_payload_choice.is_some()
