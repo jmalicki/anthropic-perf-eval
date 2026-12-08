@@ -119,6 +119,26 @@ CP-SAT arms produced replayed schedules.
 | Reconstructed rank | 1,089 / 1,017 | 2.160564 | 6,704 / 40 |
 | Carried pointer | 1,095 / 1,021 | 2.184520 | 13,112 / 56 |
 
+## Sparse and split setup addressing
+
+The merge with main at `25d012717` uses one setup-block address calculation.
+Sparse rows supply an aligned offset in their physical region. Split signed
+tables map that offset through the Tree and Indices tiles. Dense tables
+translate a logical word through their storage layout. The access-plan
+checker rejects a sparse pitch alongside a signed-product or bilinear table.
+For a split table it also checks that every full vector read fits one tile.
+
+At merge `18c3f5bde`, all nine Rust tree-span tests and 27 Python checks
+passed with the native module built from that merge. The Python checks
+include the full sparse layouts at height 10, batch 256 and 16 rounds,
+split-tile replay, and rejection of an observable late Tree read.
+
+```sh
+scripts/test.sh rust-shallow tree_span_tests
+python -m pytest -q tests/test_sparse_packet_pitch.py tests/test_bilinear_records.py tests/test_packet_store_source_view.py
+python -m pytest -q tests/test_tree_resident_records.py -k split_signed
+```
+
 ## Reproduction
 
 ```sh
