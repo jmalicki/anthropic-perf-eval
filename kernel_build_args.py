@@ -157,12 +157,14 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_probing_level", "probing_level"),
     ("cpsat_makespan_rows", "makespan_rows"),
     ("cpsat_boolean_select_fma", "boolean_select_fma"),
+    ("cpsat_cursor_mask_choice", "cursor_mask_choice"),
     ("cpsat_supplied_affine_select", "supplied_affine_select"),
     ("cpsat_carrier_rebias", "carrier_rebias"),
     ("cpsat_affine_bit_join", "affine_bit_join"),
     ("cpsat_loaded_address_field_choice", "loaded_address_field_choice"),
     ("cpsat_unit_fma_choice", "unit_fma_choice"),
     ("cpsat_resident_scalar_const", "resident_scalar_const"),
+    ("cpsat_constant_materialization", "constant_materialization"),
     ("cpsat_select_precedence_pairs", "select_precedence_pairs"),
     ("cpsat_flow_pair_bound", "flow_pair_bound"),
     ("cpsat_terminal_store_bound", "terminal_store_bound"),
@@ -353,9 +355,9 @@ EMISSION_DEFAULTS = {
 TRANSFORM_RULES = ["hash-merge", "prune-index", "values-only", "select-bits-path", "mirror-index",
                    "reassociate-gather-xor", "index-early-final", "index-early-first-gather",
                    "select-xor-pushdown-first-pass", "select-xor-pushdown-all", "early-branch-bit", "early-select-bit", "tree-access",
-                   "memory-forward", "loaded-address-field", "collected-field-select-delta", "collected-field-select-fma",
+                   "memory-forward", "loaded-address-field", "collected-field-select-delta", "parallel-mux-delta", "parallel-mux-fma", "collected-field-select-fma",
                    "coalesce-loads", "memory-bank-select", "memory-bank-select-force-one",
-                   "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "address-cse", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "header-load-forward", "pointer-increments", "dead-vstore-padding",
+                   "snapshot-table", "route-lanes-scratch-one", "route-lanes-bank-one", "fused-load-window", "affine-packet-address", "two-bit-path", "route-lanes-bank-sites", "pure-cse", "late-pure-cse", "address-cse", "pack-xor", "packet-grandchild-bank", "shared-route", "header-read", "header-load-forward", "pointer-increments", "dead-vstore-padding",
                    "vector-constants", "vector-constants-choice", "hash-tail-fold"]
 
 
@@ -552,16 +554,17 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "--reassociate-gather-xor, --index-early-terms or --select-xor-pushdown. Off by default. "
                             "memory-bank-select keeps qualifying vector selects under the conservative cost policy. "
                             "memory-bank-select-force-one materializes one qualifying site for experiments. "
+                            "snapshot-table routes one packed row of scalar selects through saved and restored Tree packets. "
                             "route-lanes-scratch-one writes one select's producer lanes directly into vector "
                             "scratch (or use --route-lane-sites to choose a subset). route-lanes-bank-one uses scalar stores into restored output words "
                             "followed by a vector reload. route-lanes-bank-sites reports legal bank sites in "
                             "the schedule JSON's route_lane_report without editing SSA. "
-                            "Use any memory-bank-select or route-lanes mode as the last transform. "
+                            "Use any memory-bank-select, snapshot-table, or route-lanes mode as the last transform. "
                             "fused-load-window: use in-tree windows for proved depth 8–10 mirrored gathers and "
                             "fold each lane extraction into a scalar XOR. Off by default")
     group.add_argument("--address-forms", dest="address_forms", type=_address_forms_arg, default=argparse.SUPPRESS,
                        help="Address form per three-bit packet address site: JSON object (or a path to one) "
-                            "mapping a site key (r<round>.g<group>) or legacy destination VReg id to a, b, c or d "
+                            "mapping a site key (r<round>.g<group>) or legacy destination VReg id to a, b, c, d or e "
                             "(count-bounds producer; "
                             "transform/address_forms.rs). Absent = the emitted program, byte-identical")
     group.add_argument("--two-bit-path-prefix", type=_non_negative_int, nargs="+",
@@ -854,11 +857,11 @@ def emission_options(get) -> dict:
     if forms is None and isinstance(plan, dict):
         forms = plan.get("address_forms", plan.get("build_options", {}).get("address_forms"))
     if forms is not None and not isinstance(forms, dict):
-        raise ValueError("address_forms must map sites (r<R>.g<G>) or destination VReg ids to 'a', 'b', 'c' or 'd'")
+        raise ValueError("address_forms must map sites (r<R>.g<G>) or destination VReg ids to 'a', 'b', 'c', 'd' or 'e'")
     address_forms = {}
     for key, form in (forms or {}).items():
         norm = address_form_key(key)
-        if norm in address_forms or form not in ("a", "b", "c", "d"):
+        if norm in address_forms or form not in ("a", "b", "c", "d", "e"):
             raise ValueError(f"invalid or duplicate address_forms choice {key!r}: {form!r}")
         address_forms[norm] = form
     options["address_forms"] = address_forms or None
@@ -1055,6 +1058,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
     group.add_argument("--cpsat-boolean-select-fma", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer exact affine FMA alternatives for Boolean selects of scalar broadcasts "
                             "in the full CP-SAT solver. Keep the original VSELECT and account for setup issues.")
+    group.add_argument("--cpsat-cursor-mask-choice", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer proven conditional cursor masks in whole-kernel CP-SAT")
     group.add_argument("--cpsat-supplied-affine-select", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer equivalent FMA and FLOW implementations for Boolean affine expressions with supplied operands.")
     group.add_argument("--cpsat-carrier-rebias", action=argparse.BooleanOptionalAction, default=None,
@@ -1067,6 +1072,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Offer scalar constant sums of existing typed words as CP-SAT alternatives.")
     group.add_argument("--cpsat-unit-fma-choice", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer subtraction in place of vector multiply-add by minus one in whole-kernel CP-SAT.")
+    group.add_argument("--cpsat-constant-materialization", action=argparse.BooleanOptionalAction, default=None,
+                       help="Offer alternate SSA scalar constants and broadcasts from proven header lanes.")
     group.add_argument("--cpsat-makespan-rows", choices=["none", "floor", "static", "factored_static", "bucketed", "engine_load"], default=None,
                        help="Extra makespan lower-bound rows (default: none). floor: one proved constant head/tail bound. "
                             "static: the floor plus per-engine head/tail "

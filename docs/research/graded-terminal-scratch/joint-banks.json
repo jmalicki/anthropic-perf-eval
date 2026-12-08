@@ -1,0 +1,124 @@
+[
+  {
+    "early_banks": true,
+    "terminal_groups": [],
+    "cycles": 888,
+    "work": {
+      "load": 1672,
+      "flow": 860,
+      "valu": 5303,
+      "alu": 10575,
+      "store": 1279,
+      "arithmetic": 52999
+    },
+    "terminal_gathers": 256,
+    "peak_scratch": 1501,
+    "digest": "afe2e6cf873d1492aef727473702b166443977d365d5a4031a7cba89f31b2554",
+    "replay": [
+      {
+        "header": 7,
+        "cases": 16,
+        "edges": 0
+      },
+      {
+        "header": 8,
+        "cases": 16,
+        "edges": 0
+      }
+    ]
+  },
+  {
+    "early_banks": true,
+    "terminal_groups": [
+      28,
+      29,
+      30,
+      31
+    ],
+    "cycles": 952,
+    "work": {
+      "load": 1640,
+      "flow": 880,
+      "valu": 5523,
+      "alu": 9371,
+      "store": 1279,
+      "arithmetic": 53555
+    },
+    "terminal_gathers": 224,
+    "peak_scratch": 1472,
+    "digest": "f87d6bda6bb1f9d5ff347a890c53a213ca669e6a34e26e98aacff718316df299",
+    "replay": [
+      {
+        "header": 7,
+        "cases": 16,
+        "edges": 16
+      },
+      {
+        "header": 8,
+        "cases": 16,
+        "edges": 16
+      }
+    ]
+  },
+  {
+    "early_banks": false,
+    "terminal_groups": [],
+    "cycles": 907,
+    "work": {
+      "load": 1621,
+      "flow": 860,
+      "valu": 5413,
+      "alu": 10762,
+      "store": 63,
+      "arithmetic": 54066
+    },
+    "terminal_gathers": 256,
+    "peak_scratch": 1349,
+    "digest": "dd7702e7aa32d951f4c23a41fdf11b3349a05f8b129da737121c22d20260272e",
+    "replay": [
+      {
+        "header": 7,
+        "cases": 16,
+        "edges": 0
+      },
+      {
+        "header": 8,
+        "cases": 16,
+        "edges": 0
+      }
+    ]
+  },
+  {
+    "early_banks": false,
+    "terminal_groups": [
+      28,
+      29,
+      30,
+      31
+    ],
+    "cycles": 958,
+    "work": {
+      "load": 1589,
+      "flow": 880,
+      "valu": 5559,
+      "alu": 10150,
+      "store": 63,
+      "arithmetic": 54622
+    },
+    "terminal_gathers": 224,
+    "peak_scratch": 1284,
+    "digest": "2c9a755281d9ff407c58923cdda4d6b84164780910ec6d5ac60d866b0a6f6c5e",
+    "replay": [
+      {
+        "header": 7,
+        "cases": 16,
+        "edges": 16
+      },
+      {
+        "header": 8,
+        "cases": 16,
+        "edges": 16
+      }
+    ]
+  }
+]

@@ -91,11 +91,14 @@ pub(super) fn with_flags(spec: &ProblemSpec, transforms: &[TransformKind]) -> Pr
             TransformKind::TreeAccess => {}
             TransformKind::MemoryForward
             | TransformKind::LoadedAddressField
+            | TransformKind::ParallelMuxDelta
+            | TransformKind::ParallelMuxFma
             | TransformKind::CollectedFieldSelectDelta
             | TransformKind::CollectedFieldSelectFma
             | TransformKind::CoalesceLoads
             | TransformKind::MemoryBankSelect
             | TransformKind::MemoryBankSelectForceOne
+            | TransformKind::SnapshotTable
             | TransformKind::RouteLanesScratchOne
             | TransformKind::RouteLanesBankOne
             | TransformKind::RouteLanesBankSites

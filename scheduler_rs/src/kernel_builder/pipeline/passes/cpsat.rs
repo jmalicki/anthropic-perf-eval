@@ -87,6 +87,10 @@ impl Pass for CpSatSchedulePass {
 
         let enable_cse = cpsat_pipeline_config.enable_cse_groups;
         let mut cse_groups = if enable_cse { build_cse_groups(&ctx.ops) } else { vec![] };
+        if ctx.subprogram.is_none() && ctx.ops.iter().any(|op| op.parallel_mux_choice) {
+            let reserved = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+            crate::kernel_builder::transform::collected_field_select::offer_groups(ctx, reserved);
+        }
         if ctx.subprogram.is_none() && cse_groups.is_empty() {
             crate::kernel_builder::transform::rematerialize::offer(
                 &ctx.ops,
@@ -113,6 +117,14 @@ impl Pass for CpSatSchedulePass {
         if cpsat_config.tuning.supplied_affine_select && ctx.subprogram.is_none() {
             let count = crate::kernel_builder::transform::supplied_affine_select::offer(ctx, &cse_groups, shift_hints)?;
             ctx.transform_sites.push(("supplied-affine-select".into(), count));
+        }
+        if cpsat_config.tuning.cursor_mask_choice && ctx.subprogram.is_none() {
+            let count = crate::kernel_builder::transform::supplied_affine_select::offer_cursor_masks(
+                ctx,
+                &cse_groups,
+                shift_hints,
+            )?;
+            ctx.transform_sites.push(("cursor-mask-choice".into(), count));
         }
         if cpsat_config.tuning.resident_scalar_const
             && ctx.subprogram.is_none()
