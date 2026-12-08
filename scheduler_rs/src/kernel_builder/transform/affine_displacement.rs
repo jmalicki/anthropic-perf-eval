@@ -656,10 +656,8 @@ mod tests {
 
         #[cfg(feature = "cpsat")]
         {
-            use crate::kernel_builder::pipeline::{PipelineConfig, PipelineContext};
-            let mut ctx = PipelineContext::new(with_factor_menu(true), PipelineConfig::default());
-            ctx.run_unplaced_pipeline(false).unwrap();
-            assert_eq!(offer(&mut ctx, 0).unwrap(), 0);
+            assert_eq!(offered_sites(with_factor_menu(false)), GROUPS);
+            assert_eq!(offered_sites(with_factor_menu(true)), 0);
         }
     }
 
@@ -697,6 +695,25 @@ mod tests {
         assert_eq!(result.n_sites(), 0);
     }
 
+    /// Sites `offer` adds to the whole-kernel model. With VALU shift on, every
+    /// translation is shiftable and `offer` declines all sites, so a negative
+    /// result there would be vacuous: run with it off, as the open choice requires.
+    #[cfg(feature = "cpsat")]
+    fn offered_sites(program: SsaProgram) -> usize {
+        use crate::kernel_builder::pipeline::{PipelineConfig, PipelineContext};
+        let mut config = PipelineConfig::default();
+        config.compiler.enable_valu_shift = false;
+        let mut ctx = PipelineContext::new(program, config);
+        ctx.run_unplaced_pipeline(false).unwrap();
+        offer(&mut ctx, 0).unwrap()
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn offer_accepts_the_unmodified_fixture() {
+        assert_eq!(offered_sites(fixture(false, false, 0)), GROUPS);
+    }
+
     #[test]
     fn constant_factor_cannot_depend_on_invalid_vector_operand_roles() {
         for immediate in [false, true] {
@@ -712,10 +729,8 @@ mod tests {
             vector.srcs = vec![Operand::VReg(scale), if immediate { Operand::Imm(0) } else { Operand::VReg(zero) }];
             #[cfg(feature = "cpsat")]
             {
-                use crate::kernel_builder::pipeline::{PipelineConfig, PipelineContext};
                 use crate::kernel_builder::transform::tests::clone_program;
-                let mut ctx = PipelineContext::new(clone_program(&program), PipelineConfig::default());
-                assert_eq!(offer(&mut ctx, 0).unwrap(), 0);
+                assert_eq!(offered_sites(clone_program(&program)), 0);
             }
             let (_, result) = apply(program).unwrap();
             assert_eq!(result.n_sites(), 0);
