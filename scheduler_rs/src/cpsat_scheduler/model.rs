@@ -3,7 +3,7 @@ use cp_sat::builder::{BoolVar, CpModelBuilder, IntVar, IntervalVar, LinearExpr};
 #[cfg(feature = "cpsat")]
 use cp_sat::proto::SatParameters;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Not;
 
 use crate::types::{Engine, Opcode, Operand, SsaOp, VReg, VLEN};
@@ -1715,9 +1715,12 @@ pub fn schedule_ssa_cpsat(
 
     // 5d. Eliminable vbroadcasts: optional VALU interval (presence = !eliminate_vb), precedence when eliminated
     // (the list and the elimination literals were built with the other variables in section 4)
-    let (eliminate_vb_vars, valu_optional_vb_intervals): (HashMap<usize, BoolVar>, HashMap<usize, IntervalVar>) = {
-        let mut vars: HashMap<usize, BoolVar> = HashMap::new();
-        let mut intervals: HashMap<usize, IntervalVar> = HashMap::new();
+    // BTreeMap, not HashMap: `capacity_valu` sums `eliminate_vb_vars` in iteration order, and a
+    // HashMap's order changes with the per-process hash seed, so two runs of one build gave
+    // models whose rows differed in term order.
+    let (eliminate_vb_vars, valu_optional_vb_intervals): (BTreeMap<usize, BoolVar>, BTreeMap<usize, IntervalVar>) = {
+        let mut vars: BTreeMap<usize, BoolVar> = BTreeMap::new();
+        let mut intervals: BTreeMap<usize, IntervalVar> = BTreeMap::new();
         for (vb_idx, scalar_producer_idx, shiftable_consumers) in &eliminable_vbs {
             let (vb_idx, scalar_producer_idx) = (*vb_idx, *scalar_producer_idx);
             let op = &ops[vb_idx];

@@ -79,6 +79,29 @@ def test_cpsat_build_is_reproducible(tmp_path, extra):
     assert _sha(kernel_a) == _sha(kernel_b), "same model and deterministic budget, different kernel"
 
 
+@pytest.mark.deep
+def test_vbroadcast_elimination_model_is_reproducible(tmp_path):
+    """`capacity_valu` sums the vbroadcast-elimination literals. They were kept in a HashMap,
+    so the row's terms came out in a different order in every process (8 literals at 2x16).
+    Three processes, so a chance match of two hash orders cannot hide a regression."""
+    extra = [
+        "--rounds",
+        "2",
+        "--batch-size",
+        "16",
+        "--cpsat-deterministic-time",
+        "0.2",
+        "--enable-eliminate-vbroadcast",
+    ]
+    builds = [_build(tmp_path, tag, extra) for tag in "abc"]
+    first = diff_cpsat_models.load(str(builds[0][1]))
+    assert any(c.name.startswith("vb_elim_") for c in first.constraints), "control: no vbroadcast is eliminable"
+    for kernel, model in builds[1:]:
+        diffs = diff_cpsat_models.compare(first, diff_cpsat_models.load(str(model)))
+        assert not diffs, "vb-elim model differs between two identical builds:\n" + "\n".join(diffs)
+        assert _sha(kernel) == _sha(builds[0][0])
+
+
 def test_greedy_build_is_reproducible(tmp_path):
     extra = ["--rounds", "5", "--batch-size", "32", "--use-greedy"]
     kernel_a, _ = _build(tmp_path, "a", extra)
