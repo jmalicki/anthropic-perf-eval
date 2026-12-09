@@ -73,6 +73,11 @@ CONFIGS: list[tuple[str, str]] = [
     ("shaped-greedy", "--greedy-barriers none --greedy-priority wavefront --greedy-split-shift"),
     ("vb-elim", "--enable-eliminate-vbroadcast"),
     ("no-cse", "--no-cse-groups"),
+    # Declared ordering rows with symmetry-aware (energetic) tightening. Only 4 rounds and more
+    # have declared rows. The greedy honours forced encodings, so these cells do not show that
+    # the over-budget (ALAP-ordered) path is reached.
+    ("sym-declared", "--cpsat-symmetry-rows declared"),
+    ("sym-declared-fma", "--cpsat-symmetry-rows declared --select-choice fma"),
 ]
 
 # Cells that exercise the per-section (segment-mode) model: the greedy's "greedy" pressure
