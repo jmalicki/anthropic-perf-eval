@@ -130,7 +130,7 @@ BUILD_FROM_PROJECT_ROOT=1 uv run maturin build --release --manifest-path schedul
 ./scripts/test.sh proofs          # Z3: liveness theorems + rewrite identities
 ./scripts/test.sh kernel          # greedy 2r and 16r builds with dataflow replay + validation
 ./scripts/test.sh upstream        # 16-round greedy kernel on the unmodified upstream simulator and tests
-./scripts/test.sh ci-only         # pytest -m ci_only: 16-round pin builds (CI step; not part of 'all')
+./scripts/test.sh ci-only         # pytest -m 'ci_only and not deep': 16-round pin builds (CI step; not part of 'all')
 
 # Rust: include optional/CI-only tests (slow proptest, minimal failing config, etc.)
 ./scripts/test.sh rust --features "cpsat ci-tests"
@@ -149,7 +149,7 @@ uv run tests/submission_tests.py
 
 **No OR-Tools in the main pytest process:** the pip `ortools` package and `scheduler_rs` segfault in one process on macOS (Linux CI happens to survive it). A test file must not import `ortools`, at module level or inside its test functions, directly or through a repository module it imports at module level. Run such a test as a `*_cases.py` file in a child pytest (`tests/test_count_bounds.py`). Generated `*_pb2` modules are fine. `tests/test_no_toplevel_ortools.py` checks this by walking the import closure with the AST; files that already violate it are listed in its `KNOWN_VIOLATIONS`, which only shrinks. Lazy imports inside library functions are not followed (they run only if called). An import that runs only in a child process (for example in a helper submitted to a `multiprocessing` spawn pool) carries the comment `# ortools: child process (<why>)` and is skipped.
 
-**Optional tests:** Prefer a **Cargo feature** (`ci-tests`) for optional/CI-only Rust tests so they run when requested (e.g. `cargo test --features "cpsat ci-tests"`). Use `#[ignore]` only for temporarily disabled tests that expose known bugs (with a comment and issue reference). CI should run with `--features "cpsat ci-tests"` for full coverage. For Python, mark the test `@pytest.mark.ci_only`: `pyproject.toml` deselects it in every pytest run (`addopts = "-m 'not ci_only'"`), and CI runs them in their own step, `./scripts/test.sh ci-only` (`pytest -m ci_only`; a later `-m` replaces the default).
+**Optional tests:** Prefer a **Cargo feature** (`ci-tests`) for optional/CI-only Rust tests so they run when requested (e.g. `cargo test --features "cpsat ci-tests"`). Use `#[ignore]` only for temporarily disabled tests that expose known bugs (with a comment and issue reference). CI should run with `--features "cpsat ci-tests"` for full coverage. For Python, mark the test `@pytest.mark.ci_only`: `pyproject.toml` deselects it in every pytest run (`addopts = "-m 'not ci_only'"`), and CI runs them in their own step, `./scripts/test.sh ci-only` (`pytest -m 'ci_only and not deep'`; a later `-m` replaces the default). A test marked both `ci_only` and `deep` runs only in the deep tier (`python-deep` selects `-m deep`).
 
 ### Lint, format, type check
 

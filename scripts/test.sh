@@ -7,18 +7,19 @@
 #   ./scripts/test.sh proofs     # Z3: liveness theorems, rewrite identities, allocation conjectures, static makespan bounds, memory-alias rules
 #   ./scripts/test.sh kernel     # greedy 2-round and 16-round builds with replay + validation
 #   ./scripts/test.sh upstream   # 16-round greedy kernel on the unmodified upstream simulator and tests
-#   ./scripts/test.sh ci-only    # pytest -m ci_only: 16-round pin builds (CI; not part of 'all')
+#   ./scripts/test.sh ci-only    # pytest -m 'ci_only and not deep': 16-round pin builds (CI; not part of 'all')
 #   ./scripts/test.sh lint       # ruff check, ty check, formatting ratchet (seconds; no build, no test slot)
 #   ./scripts/test.sh clippy     # cargo clippy, warnings only (needs the OR-Tools build)
 #
 # Test tiers. The plain suites above run everything (local default). CI splits them:
 #   ./scripts/test.sh rust-shallow    # PR CI: rust without the deep-tests feature (slow solves #[ignore]d)
 #   ./scripts/test.sh python-shallow  # PR CI: python without tests marked @pytest.mark.deep
-#   ./scripts/test.sh python-deep     # deep CI: only tests marked @pytest.mark.deep
+#   ./scripts/test.sh python-deep     # deep CI: only tests marked @pytest.mark.deep, ci_only ones included
 # A test is deep when it runs a CP-SAT solve, except two 2-round CP-SAT smoke tests kept shallow
 # (CLAUDE.md, test tiers). Z3 proofs are milliseconds and stay shallow.
 #
 # Tests marked @pytest.mark.ci_only are deselected by every other pytest run (pyproject addopts).
+# A test marked both ci_only and deep runs only in python-deep: not locally by default, not in PR CI.
 #
 # Extra arguments after the suite name are passed through, e.g.
 #   ./scripts/test.sh rust -- test_vector_group
@@ -81,7 +82,7 @@ run_ci_only() {
     set -- tests
   fi
   rc=0
-  uv run pytest -q -m ci_only "$@" || rc=$?
+  uv run pytest -q -m "ci_only and not deep" "$@" || rc=$?
   # Exit 5 = nothing collected: no ci_only test in the selection, which is not a failure.
   if [ "$rc" -eq 5 ]; then
     echo "test.sh ci-only: no ci_only test in $*" >&2
@@ -131,7 +132,7 @@ case "$suite" in
   rust-shallow) run_rust_shallow "$@" ;;
   python) run_python "$@" ;;
   python-shallow) run_python -m "not ci_only and not deep" "$@" ;;
-  python-deep) run_python -m "deep and not ci_only" "$@" ;;
+  python-deep) run_python -m deep "$@" ;;
   proofs) run_proofs "$@" ;;
   kernel) run_kernel "$@" ;;
   upstream) run_upstream "$@" ;;
