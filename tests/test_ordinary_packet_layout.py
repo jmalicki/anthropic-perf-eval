@@ -266,6 +266,15 @@ def test_joint_packets_can_choose_adjacent_records_without_a_three_level_band(op
         (3, False),
         (5, True),
     ]
+    # Fewer cycles is not enough: the selected kernel must compute the reference result on
+    # both simulators (every word outside the indices region preserved) and equal its SSA
+    # program symbolically.
+    from tests.test_packet_records import _replay
+    from verification.kernel_dataflow import check, format_report
+
+    _replay(selected, settings)
+    report = check(selected, json.loads(path.read_text()))
+    assert report.ok, format_report(report)
 
 
 def test_joint_packets_derive_its_own_address_choices(options):

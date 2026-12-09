@@ -272,7 +272,15 @@ def choose_record_chain(ordinary, fallback, *, score=None):
     batch = ordinary["batch_size"]
     if not ordinary["values_only"] or batch < VLEN or batch % VLEN:
         return fallback
-    errors = (scheduler_rs.ScratchBudgetExceeded, scheduler_rs.ScratchAllocationFailed, OSError, ValueError)
+    # A refused trial is recorded and leaves the incumbent (`selected`, `best`) unchanged.
+    errors = (
+        scheduler_rs.ScratchBudgetExceeded,
+        scheduler_rs.ScratchAllocationFailed,
+        OSError,
+        KeyError,
+        IndexError,
+        ValueError,
+    )
     chain_rules = [
         "coalesce-loads",
         "pure-cse",
