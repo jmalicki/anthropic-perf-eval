@@ -2651,6 +2651,62 @@ fn test_scratch_settings_reach_cpsat_model_and_address_assignment() {
     }
 }
 
+/// A greedy schedule over the scratch budget is repaired per section, and the merged hint
+/// then fits (the build checks it before the full-kernel solve). Its dates must still bound
+/// the full-kernel model: only a hint that is over budget loses them
+/// (`schedule_ssa_cpsat`'s `greedy_within_scratch_budget`), not one whose greedy start was.
+/// At 2 rounds / batch 16 a 166-word scratch takes the greedy to 170 words, and the repair
+/// fits it. The greedy ALAP cap (off by default, on here) shows in the bound's scope whether
+/// the hint's dates reached the model.
+#[cfg(feature = "cpsat")]
+#[test]
+#[cfg_attr(not(feature = "deep-tests"), ignore = "deep tier (CP-SAT solves): --features deep-tests")]
+fn test_repaired_hint_keeps_greedy_bounds() {
+    use crate::cpsat_scheduler::{ConstChoiceMode, SelectChoiceMode, ValuShiftMode};
+
+    let scratch_size = 166;
+    let mut config = KernelConfig::new(10, 2047, 16, 2);
+    config.compiler.scratch_size = scratch_size;
+    let mut builder = SsaTickTockKernelBuilder::new(config);
+    builder.cpsat_deterministic_time = Some(0.5);
+    builder.cpsat_tuning.greedy_alap_slack = Some(15);
+    let result = builder
+        .build_and_schedule_cpsat(
+            120.0, // time limit
+            false, // verbose
+            true,  // enable_valu_shift
+            false, // enable_vbroadcast_elimination
+            None,  // per_section_optimize_secs
+            None,  // forced_shifts
+            ConstChoiceMode::Optimize,
+            SelectChoiceMode::Optimize,
+            ValuShiftMode::Optimize,
+            false, // force_zero_gap
+            crate::cpsat_scheduler::AsapAlapTightening::Energetic,
+            false, // enable_scratch_tightening
+            false, // symmetry_precedence_integrated
+            false, // precedence_neutral_horizon
+            None,  // disable_optional_constraint_groups
+            true,  // enable_cse_groups
+            false, // enable_bulk_move
+        )
+        .expect("per-section repair fits the greedy schedule into 166 words");
+
+    let budget = effective_scratch_budget(scratch_size, true);
+    assert!(
+        result.section_check_peak.is_some_and(|peak| peak > budget),
+        "the greedy must go over the {budget}-word budget so that the repair runs: {:?}",
+        result.section_check_peak
+    );
+    assert!(result.address_result.peak_live <= scratch_size);
+    assert!(
+        result.lb_scope.is_some_and(|scope| scope.contains("greedy_alap")),
+        "the repaired, within-budget hint must still cap ALAP: lb_scope {:?}",
+        result.lb_scope
+    );
+    assert_slot_limits_hold(&result);
+}
+
 /// Invalid threshold overrides are rejected by both builder entry points, not only by the
 /// Python binding.
 #[test]

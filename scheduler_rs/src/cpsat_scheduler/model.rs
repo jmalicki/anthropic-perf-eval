@@ -551,8 +551,10 @@ fn find_eliminable_vbroadcasts(
 /// * `ops` - SSA operations to schedule (with dep_ids computed)
 /// * `config` - Solver configuration (time limit, scratch budget, etc.)
 /// * `hints` - Optional warm-start and segment input; use `SsaCpsatHints::default()` for none
-/// * `greedy_within_scratch_budget` - When `Some(true)`, the greedy schedule (hints) is within scratch budget;
-///   when `Some(false)`, greedy dates are soft hints only. `None` leaves scratch feasibility unspecified.
+/// * `greedy_within_scratch_budget` - Whether the hint schedule (`hints.greedy_hints`, after any
+///   repair) is within the scratch budget. `Some(true)`: it is. `Some(false)`: it is over budget, so
+///   its dates are solver hints only and do not cap ALAP, set the horizon or guide declared
+///   ordering. `None`: not known; the dates still bound the model, as for `Some(true)`.
 ///   The capacity lower bound is sanity-checked against the greedy schedule when this is `Some(true)`.
 ///
 /// # Returns
