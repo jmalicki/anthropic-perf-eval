@@ -237,9 +237,16 @@ impl Pass for CpSatSchedulePass {
                 alt_groups: (!ctx.alt_groups.is_empty()).then_some(ctx.alt_groups.as_slice()),
                 ..Default::default()
             },
-            // The greedy counts neither a cut's live-ins nor its live-outs past their last
-            // read: its schedule is not known to fit then.
-            Some(!greedy_budget_exceeded && ctx.subprogram.is_none()),
+            // `Some(false)` makes the model drop the hint's dates as bounds, so it is passed
+            // only for a greedy hint known to be over budget. The greedy counts neither a cut's
+            // live-ins nor its live-outs past their last read: a cut's schedule it reports within
+            // budget is not known to fit (`None`), one it reports over budget is over. A fixed
+            // reference is not the greedy's schedule; its scratch is not known here either.
+            match (reference.is_some(), greedy_budget_exceeded, ctx.subprogram.is_some()) {
+                (true, _, _) | (false, false, true) => None,
+                (false, true, _) => Some(false),
+                (false, false, false) => Some(true),
+            },
         )
         .and_then(|o| {
             o.ok_or_else(|| {

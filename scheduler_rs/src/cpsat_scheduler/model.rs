@@ -551,9 +551,11 @@ fn find_eliminable_vbroadcasts(
 /// * `ops` - SSA operations to schedule (with dep_ids computed)
 /// * `config` - Solver configuration (time limit, scratch budget, etc.)
 /// * `hints` - Optional warm-start and segment input; use `SsaCpsatHints::default()` for none
-/// * `greedy_within_scratch_budget` - When `Some(true)`, the greedy schedule (hints) is within scratch budget;
-///   when `Some(false)` or `None`, greedy may have exceeded budget (hints can be infeasible). Used only to
-///   sanity-check: we panic if greedy makespan < capacity_lower_bound only when this is `Some(true)`.
+/// * `greedy_within_scratch_budget` - Whether the hint schedule (`hints.greedy_hints`, after any
+///   repair) is within the scratch budget. `Some(true)`: it is. `Some(false)`: it is over budget, so
+///   its dates are solver hints only and do not cap ALAP, set the horizon or guide declared
+///   ordering. `None`: not known; the dates still bound the model, as for `Some(true)`.
+///   The capacity lower bound is sanity-checked against the greedy schedule when this is `Some(true)`.
 ///
 /// # Returns
 /// * `Ok(Some(SsaCpsatResult))` if a solution was found (includes shift decisions)
@@ -792,8 +794,12 @@ pub fn schedule_ssa_cpsat(
             "  Greedy schedule uses encodings that the forced modes exclude; not using it to bound domains or horizon"
         );
     }
-    // Greedy has no exterior reservation calendar, so its cycles are warm-start values only.
-    let bound_hints = greedy_hints.filter(|_| greedy_matches_forced_modes && issue_calendar.is_none());
+    // A scratch repair can take longer than the rejected schedule. Its dates remain useful as
+    // solver hints, but cannot set the horizon, cap individual dates or guide declared ordering.
+    // Greedy dates also lack any exterior issue-calendar reservations.
+    let bound_hints = greedy_hints.filter(|_| {
+        greedy_matches_forced_modes && issue_calendar.is_none() && greedy_within_scratch_budget != Some(false)
+    });
 
     // 1. Compute ASAP/ALAP bounds using RAW-only dependencies (with precedence offsets)
     let asap = compute_ssa_asap(bounds_ops, &shiftable_set);

@@ -1824,6 +1824,12 @@ impl SsaTickTockKernelBuilder {
             export_partial_result_on_error_safe(&ctx, &error);
             return Err(error);
         }
+        // The hint CP-SAT receives is this merged schedule, after any per-section repair, and
+        // it has just passed the section check: it is within the scratch budget whatever the
+        // greedy reported before repair (`greedy_budget_exceeded` keeps the greedy's value), so
+        // its dates may bound domains and the horizon (`schedule_ssa_cpsat` drops them only for
+        // a hint marked over budget).
+        let hint_within_scratch_budget = hint_peak <= effective_budget;
 
         // Reset cycles before CP-SAT
         for op in &mut ctx.ops {
@@ -2215,7 +2221,7 @@ impl SsaTickTockKernelBuilder {
                 fixed_alt_choices: fixed_broadcast_reloads.as_deref(),
                 ..Default::default()
             },
-            Some(!greedy_budget_exceeded),
+            Some(hint_within_scratch_budget),
         ) {
             Ok(Some(r)) => r,
             Ok(None) => {
