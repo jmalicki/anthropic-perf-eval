@@ -107,6 +107,42 @@ only, not validation; replay each solver output with the
 `--validate-only` loop under "Reproduction" before relying on it. The larger case retains a 26-cycle open gap with separate
 blocks.
 
+The CP-SAT Lab builder accepts these same fixed-binding graphs and validates each witness against its own lags and per-engine capacity. It builds both the guarded interval model and the separate blocks from the same inputs. Each model uses a shared witness horizon of 219 and a proved path floor of 174 for the open choice. Only the chosen block must fit the optimized end. In the separate form every other block can use its validated witness.
+
+The matched open ablation below keeps presolve on, complete hints, seed 0 and one worker. Removing precomputed start domains changes only the start-variable domains. It retains the guarded heads, transitive end lags, resource rows and objective. The last row also drops the explicit common path floor from the objective domain. It retains every other model coordinate.
+
+| Formulation | Precedence domains | Objective domain starts at | Incumbent / bound |
+| --- | --- | ---: | ---: |
+| Guarded intervals | Yes | 174 | 201 / 174 |
+| Guarded intervals | No | 174 | 201 / 174 |
+| Separate blocks | Yes | 174 | 201 / 175 |
+| Separate blocks | No | 174 | 201 / 175 |
+| Guarded intervals | No | 1 | 201 / 174 |
+
+All five runs reproduce the same record tape on both ABIs. In this matched experiment, independent resource calendars improve the lower bound by one cycle. The initial UNKNOWN differs from this model in further guarded precedence rows and remains unexplained by either static domain change alone. The machine-readable receipt records deterministic work and branch counts. [Ablation receipt](unit-alternative-receipt.json)
+
+### Source-derived endpoint floors
+
+The 219-cycle original and 201-cycle records witnesses have 3,211 and 3,186 issues respectively. The proof authenticates both instruction digests and retains all 20,770 and 22,386 edges in their fixed-scratch and conservative memory chronology graphs. Resource-aware predecessor and successor windows prove 219 for the original and 198 for records. The records horizon 198 would require 355 VALU issues in ticks 67 through 125, which have 354 slots. Records therefore needs at least 199. Exactly one arm must run, so the common lower bound is 199.
+
+Adding each proved guarded floor and the unconditional 199 row leaves the open CP-SAT model at 201/199 in 2.001733 deterministic units with 67,922 branches. The matched base is 201/175 at 2.002681 units with 68,357 branches. Both outputs are the same physically replayed records tape. The records-only checks with every proved issue release and drain row return UNKNOWN at 199 and 200 after their two-unit limits. Neither target is excluded and no shorter tape was found.
+
+The proof pass is separate from the solver budget. It checks both whole graphs and does about 53.7 million ancestor-lag merges for the original and 57.0 million for records across both directions, then verifies a capacity overload at horizon 198. An independent histogram recurrence reproduces both complete window digests. The result concerns these fixed instruction and scratch bindings with the retained memory chronology. [Endpoint and solver receipt](endpoint-layout-receipt.json)
+
+### Refining the 199–201 gap
+
+At horizon 199, ten saturated VALU intervals exclude other VALUs from their slots and remove 578 issue dates. Propagating the original precedence edges removes another 3,709 dates. Forty mandatory LOADs then fit only in ticks 35–53, which have 38 slots. Independent replay uses ordinary Python date sets to check the ten saturations, every retained precedence, and the named terminal LOAD cohort. This raises the certified two-arm floor to 200 for the same fixed scratch bindings and memory chronology. The 201 witness remains the upper bound.
+
+At horizon 200 the root domains have no saturated resource interval, leaving 39,626 dates. The single bounded split tests whether LOAD issue 2942 starts by tick 152. The selected LOAD window 147–152 has eight compulsory jobs and 12 slots. Both complementary cases survive. The early case removes 545 more dates beyond its assumption and the late case removes one. The union recovers the original dates. Keeping the actual conditional restrictions gives 149 guarded date rows in an otherwise exact fixed-resource interval model.
+
+| Horizon 200 formulation | Status | Actual deterministic time | Branches |
+| --- | --- | ---: | ---: |
+| Prior direct intervals with proved windows | UNKNOWN | 2.00002 | 63,184 |
+| Boolean issue thresholds | UNKNOWN | 2.00181 | 0 |
+| Hall domains with a single guarded split | UNKNOWN | 2.00195 | 111,810 |
+
+The Boolean model uses one literal for each date threshold inside a proved issue window. Each precedence becomes a family of literal implications. Each resource charges the unique transition for every issue. This represents the same fixed schedules, and its 116,175 rows spend the measured H200 budget before any branch. The Hall model retains all resources and edges with 25,728 rows. The guarded split allows branching but still yields neither a witness nor refutation. One follow-up on this exact H200 model at 12 requested deterministic units remained UNKNOWN after 12.000014 units, 458,552 branches and 116,216 conflicts. It did not produce a tape. The certified interval remains 200–201 cycles. [Proof transcript](hall-layout-certificate.jsonl)
+
 ## Charged physical work
 
 | Issue owner | Change in ALU-equivalent lanes | LOAD | STORE | FLOW |
@@ -188,18 +224,93 @@ cycles and the selected 3/5 root-first chain is 201. Pass both physical
 kernels to the joint solver, with the old one first.
 
 ```sh
-PYTHONPATH=. python docs/research/ordinary-record-chain/open_fixed_layout.py \
+PYTHONPATH=packages/cpsat_lab:. python docs/research/ordinary-record-chain/open_fixed_layout.py \
   short-original.kernel.json short-chain.kernel.json --out open --budget 2 --separate-blocks
 for tape in open/*.json; do
   python generate_ssa_kernel.py --validate-only "$tape" --execution-contract graded
 done
 PYTHONPATH=. python docs/research/ordinary-record-chain/compile_one_edge.py one-edge
-PYTHONPATH=. python docs/research/ordinary-record-chain/open_fixed_layout.py \
+PYTHONPATH=packages/cpsat_lab:. python docs/research/ordinary-record-chain/open_fixed_layout.py \
   one-edge/original/kernel.json one-edge/stored/kernel.json --out one-edge-open --budget 2
 PYTHONPATH=. python docs/research/ordinary-record-chain/census.py \
   full-greedy.kernel.json full-greedy.ssa.json
 ```
 
+For the open ablation use those same two height-6 input tapes and `--open-only --budget 2`. Run once with the default guarded encoding and once with `--separate-blocks`, each with default precedence domains and with `--no-precedence-domains`. The final control uses `--no-precedence-domains --weak-floor` with guarded intervals. Give each invocation a fresh output directory. The archived runs use OR-Tools 9.15.6755 and `PYTHONHASHSEED=17`.
+
+On the same two height-6 inputs, add `--open-only --budget 2 --separate-blocks --endpoint-floors` to rerun the strengthened open solve. The two optional checks use only the record input.
+
+```sh
+PYTHONPATH=packages/cpsat_lab:. python docs/research/ordinary-record-chain/endpoint_feasibility.py \
+  short-chain.kernel.json 199 200 --out feasibility --budget 2
+PYTHONPATH=packages/cpsat_lab:. python docs/research/ordinary-record-chain/verify_endpoint_windows.py \
+  short-original.kernel.json short-chain.kernel.json
+```
+
+Run the threshold model, Hall experiment and independent certificate replay on the same records tape as follows.
+
+```sh
+PYTHONPATH=packages/cpsat_lab:. python docs/research/ordinary-record-chain/order_encoding.py \
+  short-chain.kernel.json 199 200 --out thresholds --budget 2
+PYTHONPATH=packages/cpsat_lab:. python docs/research/ordinary-record-chain/hall_encoding.py \
+  short-chain.kernel.json 199 200 --out hall --split --budget 2
+PYTHONPATH=packages/cpsat_lab:. python docs/research/ordinary-record-chain/verify_hall_encoding.py \
+  short-chain.kernel.json docs/research/ordinary-record-chain/hall-layout-certificate.jsonl
+PYTHONPATH=packages/cpsat_lab:. python docs/research/ordinary-record-chain/check_encodings.py
+```
+
+To reproduce the extended run, invoke the same Hall command with horizon 200 only, `--split --budget 12`, and a fresh output directory. Keep one worker and seed zero from the driver and set `PYTHONHASHSEED=17`.
+
 The census takes the native kernel and corresponding native SSA at the
 same clocks. When physical retiming changes clocks, omit
 `--physical-scratch-retime` for the census rebuild.
+
+### Matching and relaxation at horizon 200
+
+A second diagnostic checks all supported issue dates for each engine using
+capacitated matching, alternating with exact precedence propagation.
+Exhaustive enumeration verifies the matching filter on 686 tiny instances.
+The 199-date infeasibility already has the independent Hall certificate above.
+At 200, the matching fixed point retains 39,626 issue dates. The original
+near-saturated split and sixteen further degree-ranked complementary splits
+remove zero unconditional dates. Neither side of any split refutes the target.
+
+A separate resource cut charges jobs between a reachable predecessor and
+successor. If the charged jobs share an engine of capacity `c`, every one
+has distance at least `p` from the predecessor and distance at least `q`
+to the successor, then the endpoint lag is at least
+`p + q + ceil(jobs/c) - 1`. The cut generator finds 441 stronger lags.
+Both exact models, with and without these cuts, stay UNKNOWN within a
+2 deterministic-unit limit each. The clock domains remain derived from
+proved releases and drains, with no source-date caps.
+
+The continuous threshold LP retains every precedence and all 441 lag cuts,
+with service slack as its objective. A zero-slack optimum passes the
+1e-6 solution check (26,805 fractional thresholds in the archived run;
+the count depends on the optimum the solver returns). This
+shows that the LP does not refute 200. The fixed physical 200–201 interval
+is unchanged. [Receipt](h200-relaxation-receipt.json)
+
+Use the exact 201-cycle chain from the reduced recipe above. The driver
+authenticates its ordered tape digest and rebuilds the physical graph and
+window proof directly.
+
+```sh
+PYTHONHASHSEED=0 PYTHONPATH=packages/cpsat_lab:. \
+  python docs/research/ordinary-record-chain/h200_relaxation.py \
+  short-chain.kernel.json --out h200-relaxation-results
+```
+
+The receipt records neither the hash seed nor the OR-Tools version of the
+archived run.
+
+The `--neighborhoods` mode checks whether 200 can be reached by compressing
+this particular 201-cycle witness. Letting every issue stay or move one tick
+earlier overloads VALU at 451 jobs for 450 slots in ticks 48–122. Allowing
+every issue to move up to two ticks earlier or one later overloads ALU at
+782 jobs for 780 slots in ticks 51–115. Both Hall deductions replay
+independently with explicit date sets. A wider window of three earlier or
+two later survives Hall filtering, which is only a necessary condition.
+With the compressed calendar as a soft hint and all proved H200 dates
+available, CP-SAT remains UNKNOWN at 2.000146 deterministic units. The
+two overloads constrain neighborhoods of the 201 witness.
