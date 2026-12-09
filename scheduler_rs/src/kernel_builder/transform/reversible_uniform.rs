@@ -167,6 +167,7 @@ pub(super) fn offer(
             AltImpl { name: "reversible-tree-bank".into(), ops: template, outputs: vec![result] },
         ],
         address_bindings: vec![],
+        conditional_scratch_input: None,
     })
 }
 
