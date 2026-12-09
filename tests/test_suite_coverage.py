@@ -4,6 +4,9 @@ It collects `tests/` by discovery (pytest's `test_*.py` pattern), so a new file 
 without editing anything. A test file elsewhere is not collected unless the script names it:
 this test lists every tracked `test_*.py` / `*_test.py` outside `tests/` and fails on one that
 is neither run by the suite nor excluded below with a reason.
+
+The package cases under `packages/` are run by tests/test_cpsat_lab_cases.py, which globs
+`packages/cpsat_lab/tests/*_cases.py`: a file it would miss fails here.
 """
 
 import os
@@ -36,6 +39,16 @@ def test_every_test_file_is_run_or_excluded():
         "move them under tests/, or name them in scripts/test.sh run_python and RUN_EXPLICITLY here"
     )
     assert not [f for f in EXCLUDED if f not in outside], "stale exclusion: file no longer exists"
+
+
+def test_every_package_cases_file_is_run():
+    out = subprocess.run(["git", "ls-files", "packages"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    candidates = [f for f in out.splitlines() if re.search(r"^packages/[^/]+/tests/.*\.py$|_cases?\.py$", f)]
+    missed = [f for f in candidates if not re.fullmatch(r"packages/cpsat_lab/tests/[^/]+_cases\.py", f)]
+    assert not missed, (
+        f"package test files that tests/test_cpsat_lab_cases.py does not run: {missed}; "
+        "name them packages/cpsat_lab/tests/*_cases.py, or extend that wrapper and this check"
+    )
 
 
 def test_python_suite_collects_tests_and_the_named_files():
