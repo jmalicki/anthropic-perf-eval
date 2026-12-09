@@ -193,7 +193,10 @@ def test_forced_shifts_reach_cpsat_as_a_feasible_hint(tmp_path, monkeypatch):
         verbose=True,
         use_cpsat=True,
         cpsat_time_limit=300.0,
-        cpsat_deterministic_time=2.0,
+        # Every assertion is about the model and its hint (exported before the solve) or about the
+        # forced shifts, which the model fixes: a small budget and one worker suffice.
+        cpsat_deterministic_time=0.05,
+        cpsat_tuning_json=json.dumps({"workers": 1}),
     )
     hint_lines = [line for line in log.splitlines() if line.startswith("The solution hint is")]
     assert hint_lines and all("complete and is feasible" in line for line in hint_lines), hint_lines
