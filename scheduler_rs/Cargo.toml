@@ -31,3 +31,27 @@ deep-tests = []
 [profile.release]
 lto = true
 codegen-units = 1
+
+# CI-only profiles. Local builds keep the defaults (`cargo test` uses the test profile, the
+# extension is built with release); CI selects these with --profile (.github/workflows/).
+#
+# ci-test (`cargo test --profile ci-test`): the tests build 16-round kernels and run hundreds
+# of small CP-SAT solves, which the unoptimised test profile makes slow. Assertions are kept
+# as in the test profile: debug-assertions and overflow-checks are on.
+[profile.ci-test]
+inherits = "test"
+opt-level = 2
+debug = "line-tables-only"
+debug-assertions = true
+overflow-checks = true
+incremental = false
+
+# ci-ext (`build_scheduler_rs.sh --profile ci-ext`): the extension the Python CI jobs import.
+# Release optimisation without fat LTO over one codegen unit, which compiled this crate on a
+# single core for over 3 minutes in CI. Results do not depend on codegen settings (no
+# fast-math, no profile-dependent code path).
+[profile.ci-ext]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = false
