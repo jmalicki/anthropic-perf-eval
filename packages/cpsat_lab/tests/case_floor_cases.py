@@ -1,12 +1,15 @@
 """Independent exhaustive calendars and mutation controls for conditional DAG floors."""
 
 import itertools
+import random
 import unittest
+from unittest import mock
 
 from ortools.sat import cp_model_pb2
 from ortools.sat.python import cp_model
 
 from cpsat_lab import apply_case_issue_floor, apply_choice_resource_span, case_issue_floor, choice_resource_span
+from cpsat_lab import case_floor as case_floor_module
 from cpsat_lab._model import snapshot
 
 
@@ -199,6 +202,153 @@ class CaseFloorTests(unittest.TestCase):
         self.assertEqual(project(True, 0, 0, False), [0, 0])
         self.assertEqual(project(True, 1, 0, False), [3, 0])
         self.assertEqual(project(True, 0, 1, True), [0, 0])
+
+
+def _solve_arm(model, literal):
+    trial = model.clone()
+    trial.add_bool_or([literal])
+    solver = cp_model.CpSolver()
+    solver.parameters.num_workers = 1
+    solver.parameters.max_deterministic_time = 5.0
+    status = solver.solve(trial)
+    assert status in (cp_model.OPTIMAL, cp_model.INFEASIBLE), solver.status_name(status)
+    return solver.objective_value if status == cp_model.OPTIMAL else None
+
+
+class ZeroLagCycleTests(unittest.TestCase):
+    def equal_pair(self, capacity=2, extra=None):
+        model = cp_model.CpModel()
+        a, b = model.new_bool_var("a"), model.new_bool_var("b")
+        route = model.add_exactly_one(a, b)
+        end = model.new_int_var(0, 10, "end")
+        x, y = model.new_int_var(0, 9, "x"), model.new_int_var(0, 9, "y")
+        intervals = [model.new_fixed_size_interval_var(t, 1, "") for t in (x, y)]
+        model.add(x == y)
+        model.add(end >= x + 1)
+        model.add(end >= y + 1)
+        if extra:
+            extra(model, x, y, intervals, a, b)
+        resource = model.add_cumulative(intervals, [1] * len(intervals), capacity)
+        model.minimize(end)
+        args = {"end": end.index, "exactly_one": route.index, "cumulatives": [resource.index]}
+        return model, args, (a, b, x, y)
+
+    def test_equal_clocks_repro_replays(self):
+        model, args, _ = self.equal_pair()
+        source = snapshot(model)
+        cert = case_issue_floor(source, **args)
+        self.assertEqual([arm["floor"] for arm in cert["arms"]], [1, 1])
+        self.assertEqual(len(cert["arms"][0]["starts"]), 2)
+        result = cp_model_pb2.CpModelProto.FromString(apply_case_issue_floor(source, cert))
+        self.assertEqual(list(result.constraints[-1].linear.domain), [1, (1 << 63) - 1])
+        del result.constraints[-1]
+        self.assertEqual(result, cp_model_pb2.CpModelProto.FromString(source))
+        cert["arms"][0]["floor"] += 1
+        with self.assertRaisesRegex(ValueError, "does not reproduce"):
+            apply_case_issue_floor(source, cert)
+
+    def test_zero_lag_component_on_a_transitive_completion_path(self):
+        # w -> y with lag 3, x == y, and only x's completion is in the model:
+        # w completes through w -> y -> x -> end, and end >= 4. The direct-arc
+        # mode proves only x's completion (floor 1).
+        def extra(model, x, y, intervals, a, b):
+            w = model.new_int_var(0, 9, "w")
+            intervals.append(model.new_fixed_size_interval_var(w, 1, ""))
+            model.add(y >= w + 3)
+
+        model, args, (a, _, _, y) = self.equal_pair(extra=extra)
+        proto = cp_model_pb2.CpModelProto.FromString(snapshot(model))
+        for row in proto.constraints:
+            if row.HasField("linear") and y.index in row.linear.vars and args["end"] in row.linear.vars:
+                row.Clear()
+                row.bool_and.SetInParent()
+        self.assertEqual(case_issue_floor(proto, **args)["floor"], 1)
+        cert = case_issue_floor(proto, **args, implied_clocks=True)
+        self.assertEqual([arm["floor"] for arm in cert["arms"]], [4, 4])
+        self.assertEqual(len(cert["arms"][0]["starts"]), 3)
+        apply_case_issue_floor(proto, cert)
+        self.assertEqual(_solve_arm(model, a), 4)
+
+    def test_positive_cycle_marks_arm_infeasible(self):
+        def extra(model, x, y, intervals, a, b):
+            model.add(y >= x + 1).only_enforce_if(a)
+
+        model, args, (a, _, x, y) = self.equal_pair(extra=extra)
+        cert = case_issue_floor(model, **args)
+        self.assertEqual(
+            cert["arms"][0], {"literal": a.index, "positive_cycle": [x.index, y.index, x.index], "floor": None}
+        )
+        self.assertEqual(cert["arms"][1]["floor"], 1)
+        self.assertEqual(cert["floor"], 1)
+        self.assertIsNone(_solve_arm(model, a))
+        apply_case_issue_floor(model, cert)
+
+        def both(model, x, y, intervals, a, b):
+            model.add(y >= x + 1)
+
+        model, args, _ = self.equal_pair(extra=both)
+        with self.assertRaisesRegex(ValueError, "infeasible"):
+            case_issue_floor(model, **args)
+
+    def test_random_floors_never_exceed_arm_optimum(self):
+        rng = random.Random(20261208)
+        checked = infeasible_arms = 0
+        merged = []
+        components = case_floor_module._components
+
+        def recording(nodes, arcs):
+            result = components(nodes, arcs)
+            merged.extend(c for c in set(result.values()) if len(c) > 1)
+            return result
+
+        for _ in range(150):
+            model = cp_model.CpModel()
+            arms = [model.new_bool_var(f"arm{i}") for i in range(rng.randint(2, 3))]
+            route = model.add_exactly_one(arms)
+            end = model.new_int_var(0, 30, "end")
+            guards = [None, *arms]
+            n = rng.randint(2, 6)
+            clocks = [model.new_int_var(rng.randint(-2, 1), 20, f"c{i}") for i in range(n)]
+            jobs = [[], []]
+            for clock in clocks:
+                guard = rng.choice(guards)
+                if guard is None:
+                    interval = model.new_fixed_size_interval_var(clock, 1, "")
+                else:
+                    interval = model.new_optional_fixed_size_interval_var(clock, 1, guard, "")
+                jobs[rng.randrange(2)].append(interval)
+                row = model.add(end >= clock + 1)
+                if rng.random() < 0.5 and guard is not None:
+                    row.only_enforce_if(guard)
+            for _ in range(rng.randint(1, 2 * n)):
+                u, v = rng.sample(clocks, 2)
+                row = model.add(u == v) if rng.random() < 0.3 else model.add(v >= u + rng.choice((0, 0, 1, 2)))
+                guard = rng.choice(guards)
+                if guard is not None:
+                    row.only_enforce_if(guard)
+            resources = [model.add_cumulative(j, [1] * len(j), rng.randint(1, 2)).index for j in jobs if j]
+            model.minimize(end)
+            args = {"end": end.index, "exactly_one": route.index, "cumulatives": resources}
+            optima = [_solve_arm(model, arm) for arm in arms]
+            for implied in (False, True):
+                try:
+                    with mock.patch.object(case_floor_module, "_components", recording):
+                        cert = case_issue_floor(model, **args, implied_clocks=implied)
+                except ValueError as error:
+                    self.assertIn("infeasible", str(error))
+                    self.assertEqual(optima, [None] * len(arms))
+                    continue
+                apply_case_issue_floor(model, cert)
+                for arm, optimum in zip(cert["arms"], optima, strict=True):
+                    if arm["floor"] is None:
+                        infeasible_arms += 1
+                        self.assertIsNone(optimum)
+                    elif optimum is not None:
+                        checked += 1
+                        self.assertLessEqual(arm["floor"], optimum)
+        self.assertGreater(checked, 100)
+        self.assertGreater(infeasible_arms, 0)
+        self.assertGreater(len(merged), 20)
 
 
 if __name__ == "__main__":
