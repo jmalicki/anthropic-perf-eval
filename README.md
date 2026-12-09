@@ -4,7 +4,7 @@
 
 This repository is a compiler and scheduler for a performance take-home. It generates a tree-traversal and hashing kernel for a custom VLIW SIMD machine (`problem.py`), with the goal of the fewest cycles. The benchmark is 16 rounds, batch 256, tree height 10. Cycles are always benchmark simulator cycles, one number per kernel. The original scalar baseline takes 147,734.
 
-**Best result: 880 simulator cycles (167.9x)** (graded execution contract, frame-preserving memory contract, passes the unmodified upstream tests; reproduced from main). The best of each approach, its contract and how to reproduce it: [docs/PERFORMANCE.md](docs/PERFORMANCE.md). Evidence-backed hypotheses and outstanding proof obligations toward 860: [compiler-frontier-closeout.md](docs/research/compiler-frontier-closeout.md).
+**Best result: 880 simulator cycles (167.9x)** (graded execution contract, frame-preserving memory contract, passes the unmodified upstream tests; reproduced from main). It ties the best public, inspectable kernel (Sakauma's 880). The best known result is lower: per the project maintainer, a verified 860-cycle score has been published on the same contract, with the kernel unpublished. The best of each approach, its contract and how to reproduce it: [docs/PERFORMANCE.md](docs/PERFORMANCE.md). Evidence-backed hypotheses and outstanding proof obligations toward 860: [compiler-frontier-closeout.md](docs/research/compiler-frontier-closeout.md).
 
 ## Start here
 

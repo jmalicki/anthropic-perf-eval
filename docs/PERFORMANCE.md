@@ -4,7 +4,11 @@ This page lists the expected performance of each major approach on the benchmark
 
 Each approach keeps its own best row, even when another approach beats it overall, so that each one can be improved later. A second row appears only when it is better on another axis that matters: a stricter contract, or reproducibility from main. Recipes dominated within their approach are not listed.
 
+**Found by the compiler on its own, from the problem alone: 1,992 cycles (74.2x).** Every faster kernel depends on human input (flags, a saved plan, or tape passes); [the ladder](#what-the-compiler-finds-on-its-own) measures what each piece is worth.
+
 **Best overall: 880 cycles (167.9x)**, our own kernel, frame-preserving on both header layouts, reproduced end to end from main on 2026-12-08 ([row 1](#the-table), [recipe](#reproduce-the-880-kernel)).
+
+**External context.** According to the project maintainer, a verified score of **860 cycles** has been published on the same upstream benchmark contract; the kernel behind it is not public, and no public source for it is linked here. 860 is therefore the best known result, not 880. Sakauma's 880 is the best *public, inspectable* reference kernel ([REFERENCE_880_KERNEL.md](REFERENCE_880_KERNEL.md)); our 880 ties it. It is a reference point, not the target. Community leaderboard entries of 861 to 863 are a separate matter and are not evidence about the 860.
 
 ## Terms
 
@@ -38,23 +42,121 @@ No values-only kernel without intermediate stores has a recorded result; row 4 i
 
 ## What limits each row, and what might improve it
 
-Only what the docs or these runs support; "not known" otherwise. Every bound below is for one fixed emission or physical graph, never a bound on the problem.
+Only what the docs or these runs support; "not known" otherwise. Every bound below is about one fixed set of instructions: it says no reordering of exactly those instructions can be faster. A different set of instructions (another emission, other scratch addresses, other memory ordering) may be faster, as the 860 shows.
 
-1. **880:** the [879-cycle price certificate](research/packed-pooled-880/target-879.json) (re-checked in this run: 52,534 priced units against 52,512 capacity) proves 880 optimal for this fixed graph, including synchronous VALU-to-ALU shifts. Going lower needs different instructions, scratch layout or memory dependencies ([packed-pooled-880](research/packed-pooled-880/README.md)). The [dual16 sparse 880](research/dual16-existing-carriers/README.md) tape issues 13 fewer arithmetic lanes at the same 880 cycles.
-   - 1a, **881:** the [880 certificate](research/881-constant-issue/target-880.json) proves 881 optimal for that graph; the tape passes of row 1 change the graph.
-   - 1b, **883:** the expanded compiler graph has a proved lower bound of 882 ([target860-resource](research/target860-resource/README.md)). The physical passes that reach 881 and 880 run on the emitted tape, outside the compiler ([881 README](research/881-constant-issue/README.md)); moving them into the compiler is open.
-2. **888:** for this emission the generator prints a capacity floor of 883 and a static head/tail bound of 885, and CP-SAT proves 885 in 2 units. The gap to row 1b's 883 lies in the choices the hand plan makes; which ones is not known.
+1. **880:** no reordering of this exact set of instructions finishes in 879 cycles, even allowing any vector ALU operation that can run as eight scalar ALU operations to do so. The [879-cycle price certificate](research/packed-pooled-880/target-879.json) proves it (re-checked in this run: the work needs 52,534 priced units, 879 cycles supply 52,512). A different set of instructions may be faster; going lower needs different instructions, scratch layout or memory dependencies ([packed-pooled-880](research/packed-pooled-880/README.md)). The [dual16 sparse 880](research/dual16-existing-carriers/README.md) tape issues 13 fewer arithmetic lanes at the same 880 cycles.
+   - 1a, **881:** no reordering of the 881 tape's instructions finishes in 880 ([certificate](research/881-constant-issue/target-880.json)); the tape passes of row 1 change the instructions, which is how they reach 880.
+   - 1b, **883:** for the compiler's expanded set of instruction choices, no schedule finishes in 881 or less; the proved lower bound is 882 ([target860-resource](research/target860-resource/README.md)), and whether 882 is reachable is open. The physical passes that reach 881 and 880 run on the emitted tape, outside the compiler ([881 README](research/881-constant-issue/README.md)); moving them into the compiler is open.
+2. **888:** for these emitted instructions no schedule can finish before 885: the generator prints a capacity floor of 883 and a static head/tail bound of 885, and CP-SAT proves 885 in 2 units. Whether 885 to 887 is reachable is open. The gap to row 1b's 883 lies in choices the saved plan makes and the automatic path cannot take; [the attribution below](#where-the-gap-comes-from) measures them one at a time, and the coupled ones remain unattributed.
 3. **890:** at the fixed cut, the dispatch keeps a 7-tick penalty against ordinary code. Its causes are the late dispatch key and fixed scratch-address reuse; changing either one alone need not recover it (doc). With both implementations available, the regional optimum keeps the ordinary code (883).
 4. **990:** adding packet bands (intermediate stores) took the same plan family to 971 (row 5). A values-only variant is not measured.
 5. **971:** `coalesce-loads` gives 968 (row 5a). Dropping the final index stores gives 961 values-only ([EMISSION_STRUCTURE_MODEL.md](EMISSION_STRUCTURE_MODEL.md#eliminating-dead-final-index-stores)). Not known for full output beyond that.
 6. **1,014:** the generator prints a load-bound emission floor of 995 for this run. Later approaches lowered it by changing the emission (Stage 1 plans, packets).
 7. **888 (public body):** combining the larger 80-band body with the stronger frame reached a scratch-placement failure in first-fit allocation ([closeout](research/compiler-frontier-closeout.md)).
 
+## What the compiler finds on its own
+
+The rows above all use human input: the 880 replays a chain of tape passes, the 883 replays a saved Stage 1 plan, and even the 888 needs hand-picked flags. This section measures what the compiler finds from the benchmark problem alone, with no saved plan, recipe file, archived input or hand-picked site argument, and then what each piece of human input is worth.
+
+Measured on main `4b5e241a6` (compiler code identical to `f07406999`), 2026-12-08, under the default contracts unless a rung sets them. Every kernel listed with a cycle count is PROVED by dataflow replay, PASSES numeric validation and passes upstream correctness; "speed" says how many of the eight upstream speed thresholds it meets. Memory contract: frame-preserving held on both layouts for every kernel. Greedy runs are deterministic. CP-SAT runs used `--cpsat-deterministic-time 60` with the wall-clock backstop at one hour.
+
+### The ladder
+
+| Rung | What was given | Cycles | Speedup | Execution contract | Speed thresholds | Notes |
+|---|---|---:|---:|---|---|---|
+| 1a | Nothing: `generate_ssa_kernel.py --rounds 16 --use-greedy` | **1,992** | 74.2x | per-yield-wrapped (default) | 3 of 8 | values-only (the default output contract) |
+| 1b | Nothing, CP-SAT path (the default scheduler), budget 60 | 1,993 | 74.1x | per-yield-wrapped | 3 of 8 | CP-SAT kept the greedy hint's makespan (1,992 scheduled, bound 1,257, gap 36.9%) and adds one empty bundle. The solve did not stop at the 60-unit deterministic budget: the one-hour wall-clock backstop stopped it at 421.8 reported units, so this result depends on machine load. A first attempt was killed by an outside SIGKILL after 33 minutes, at the same incumbent. With a 735-cycle gap between incumbent and bound and no improving solution after the first minutes, a longer budget is unlikely to change the number, but that is not measured. |
+| 2a | One automatic switch: `--auto-joint-packet-portfolio` | refused | | | | "automatic packet bands require mirrored index and path bits"; it also requires `--execution-contract graded`. `--auto-packet-band` and `--auto-cached-pair-high` are included in it; `--auto-xor-masks` cannot be combined with packet bands. |
+| 2b | The switch plus the four flags it requires (`--index-form mirrored --select-bit-source path --cached-select bits-flow --execution-contract graded`), greedy | refused | | graded | | scratch budget exceeded (1,570 > 1,536 words). Same without the switch. |
+| 2c | Same, CP-SAT path, budget 60 | failed | | graded | | the chooser kept the ordinary layout ("Joint packet choice: ordinary": its greedy trials do not fit either), then the per-section scratch repair of section 2 ended UNKNOWN at the 60-unit budget and the build stopped. A larger budget might let the repair finish; not measured. |
+| 2d | Same four flags, no switch, CP-SAT path, budget 60 | failed | | graded | | the same section-2 scratch repair (same model fingerprint) ends UNKNOWN and the build stops |
+| 2e | Stage 1 search tool from scratch: `emission_structure refine --budget 40 --place --rewrites`, no seed plan | **1,004** | 147.1x | per-yield-wrapped | 8 of 8 | 12 minutes. The search chooses the tree-access encoding per group and round itself, but builds every candidate with the hand-selected shaped greedy and rewrites built into `scripts/justify_on_best_sweep.py`; its first global solve gave 1,049. |
+| 3a | Hand-selected general flags, no saved plan, no switch: the four flags, `--merge-hash-stages`, the seven shaped-greedy flags, `--physical-scratch-retime` | 1,103 | 133.9x | graded | 8 of 8 | |
+| 3c | 3a plus the saved plan's scheduler options and rewrites (`--greedy-justify 10`, chain-first, native-first, reserve shifts, R16, R17 final) | 1,094 | 135.0x | graded | 8 of 8 | |
+| 3b | 3a plus `--auto-joint-packet-portfolio` (the documented recipe, row 2 above) | **888** | 166.4x | graded | 8 of 8 | about 8 minutes; CP-SAT returns the same 888 |
+| plan | Saved Stage 1 plan (row 1b above) | 883 | 167.3x | graded | 8 of 8 | |
+| chain | Saved plan, CP-SAT retiming, tape passes (row 1 above) | 880 | 167.9x | graded | 8 of 8 | |
+
+**The gap.** With no human input at all the compiler finds 1,992 cycles (greedy; CP-SAT 1,993); the best kernel is 880, a gap of 1,112 cycles. The automatic modes cannot start without hand-selected prerequisites, and with only those prerequisites they do not produce a kernel (rungs 2b, 2c). The Stage 1 search tool gets to 1,004 (124 above 880) but carries hand-selected scheduler settings. Hand-selected general flags without any saved plan reach 888 (8 above 880) once the automatic packet portfolio is switched on.
+
+### Where the gap comes from
+
+Each override of a higher rung was removed from it one at a time, and added alone to the rung below, using cheap greedy builds. Numbers are cycles after the change; the effects interact, so they do not add up. CP-SAT conclusions might differ, but on these emissions CP-SAT returned its greedy start unchanged (row 2), so the greedy is representative of what the default pipeline delivers.
+
+**Rung 1 to rung 3 (flags added alone to the bare defaults, 1,992):**
+
+| Added alone | Cycles | Effect |
+|---|---:|---|
+| `--execution-contract graded` | 1,990 | −2 (the two pause bundles) |
+| `--merge-hash-stages` | 1,958 | −34 |
+| `--index-form mirrored` | 1,953 | −39 |
+| `--greedy-justify 10` | 1,992 | 0 |
+| `--cached-select bits-flow` | 2,242 | +250 |
+| `--cached-select bits-flow --select-bit-source path` | refused | scratch budget (1,570 words) |
+| the seven shaped-greedy flags | refused | scratch budget (1,638 words) |
+| the four flags the switch requires | refused | scratch budget (1,570 words) |
+| the four flags plus the seven shape flags | 1,112 | −880, only together |
+| the same plus `--merge-hash-stages` | 1,108 | |
+
+Path bits and the shaped greedy each fail on their own and work only together: the default greedy cannot fit path bits in scratch, and the shaped greedy cannot fit the default emission.
+
+**Rung 3b (888) with one hand flag removed:**
+
+| Removed | Cycles | Effect |
+|---|---:|---|
+| `--greedy-barriers none` | 1,525 | +637 |
+| wavefront priority with its stagger, groups-in-flight and load priority | 1,059 | +171 |
+| `--auto-joint-packet-portfolio` (= rung 3a) | 1,103 | +215 |
+| `--pressure-inflation-threshold .95` | 974 | +86 |
+| `--merge-hash-stages` | 956 | +68 |
+| `--greedy-groups-in-flight 32`, `--greedy-stagger-cycles 9`, `--greedy-load-priority final-last`, `--physical-scratch-retime` (each) | 888 | 0 |
+| `--greedy-split-shift` | 887 | −1 |
+
+Added alone to rung 2b (switch plus the four required flags, refused at default shape): `--merge-hash-stages`, `--pressure-inflation-threshold .95`, `--greedy-split-shift` and `--physical-scratch-retime` each still exceed the scratch budget; the wavefront family alone (with `--greedy-barriers none`) gives 1,022.
+
+**883 saved plan versus 888:** the plan's scheduler options and rewrites, added one at a time to the 888 recipe: `--greedy-justify 10` 887, chain-first 887, native-first 888, R17 final 888, R16 889, reserve shifts **985**. The plan's emission fields cannot be added: the automatic path refuses caller-supplied plans, transforms, packet records and site prefixes (`require_ordinary` in `solver/ordinary_packet_layout.py`). It does apply its own fixed transform list (the build log shows coalesce-loads, pure-cse, affine-packet-address, vector-constants, hash-tail-fold, header-read and pointer-increments).
+
+Removing one field from the 883 plan (reverting it to the compiler default) gives:
+
+| Removed from the plan | Cycles | | Removed from the plan | Cycles |
+|---|---:|---|---|---:|
+| `packet_strided_selects` | 917 | | transform `pointer-increments` | 886 |
+| `greedy_alu_priority` native-first | 939 | | transform `coalesce-loads` | 886 |
+| `merge_hash_stages` | 951 | | transform `vector-constants` | 885 |
+| `pressure_inflation_threshold` | 921 | | transform `header-read` | 885 |
+| `greedy_justify` 10 | 917 | | transforms `pure-cse`, `hash-tail-fold`, `late-pure-cse` (each) | 884 |
+| `greedy_split_shift` | 901 | | `packet_address_full_bias_sites`, `cached_pair_high`, reserve shifts, stagger 9 (each) | 884 |
+| saved address encoding (`aabb…`) | 888 | | access mix → ordinary, `affine_packet_limit`, `two_bit_path_prefix`, R16, R17, chain-first, final-last, groups 32 (each) | 883 |
+| `raw_root_groups` | 888 | | wavefront shape → default | allocation fails |
+
+`affine-packet-address`, `two-bit-path`, the deep pointers, `packet_address_reuse_prefix` and `packet_records` cannot be removed alone: other fields of the plan require them. Their contribution is not attributed.
+
+**883 to 880:** CP-SAT retiming of the physical tape takes 883 to 882 (FLOW calendar and affine startup) and 882 to 881 (contraction and encoding); the eight tape passes keep 881; pooled reallocation takes 881 to 880. Whether pooled reallocation alone would shorten the retimed 881 tape is not attributed: its memory-edge input exists only for the final source tape.
+
+### Weak pieces, ranked by cycles at stake
+
+| # | Piece | What the human supplies | What the compiler does instead | Cycles at stake | Kind |
+|---|---|---|---|---:|---|
+| 1 | Greedy schedule shape | `--greedy-barriers none`, wavefront priority, inflation 0.95 | round barriers and FIFO order, which serialise rounds | 637 (barriers) and 171 (wavefront) on the 888 recipe; with the default shape the better emissions do not fit in scratch at all | mechanism exists, not the default and not chosen automatically |
+| 2 | Prerequisites of the automatic modes | mirrored index, path bits, bits-flow cache, graded contract | refuses to start | the whole gap from 1,992 to 888 depends on them | missing mechanism: the automatic modes cannot pick their own prerequisites |
+| 3 | Packet layout choice | `--auto-joint-packet-portfolio` | ordinary emission, no packets | 215 (1,103 to 888) | search exists, not run by default; at the default shape it chooses the ordinary layout because its trials do not fit |
+| 4 | Scratch repair on the CP-SAT path | (nothing; the shaped greedy avoids the repair) | per-section CP-SAT repair, UNKNOWN at budget 60 | a failed build (rung 2c) | search runs and does not finish in budget |
+| 5 | Hash-stage merge (R8, proved) | `--merge-hash-stages` | 11 vector ops per hash | 68 on the 888 recipe, 34 on defaults | mechanism exists, not the default |
+| 6 | Scheduler options per emission | justify, native-first, reserve shifts, chosen for the 883 plan | defaults | interacting: native-first is worth 56 on the plan and 0 on the 888; reserve is worth 1 on the plan and costs 97 on the 888 | no search: options are fixed by hand per emission |
+| 7 | Plan-specific emission choices | packet strided selects, address encoding, root groups, transform list, deep pointers, two-bit paths | the automatic path's own fixed choices | 5 cycles net (888 to 883); removing single plan fields costs up to 34 (strided selects) | missing mechanism: the automatic path cannot take or search these choices |
+| 8 | Physical tape passes | separate research tools run in order | not part of the compiler | 3 (883 to 880) | missing mechanism (integration) |
+| 9 | Whole-program CP-SAT | — | returns its greedy start (1,992 hint, 1,993 result on the defaults; 888 on the recipe) | 0 measured | search runs and does not improve within the budgets tried; on the default emission it also overran its deterministic budget |
+
+The ablation drivers (a remove-one script over the plan's fields using `scripts.research.greedy_neighbourhood.build_one`, and shell queues over `generate_ssa_kernel.py`) and every log are in the local run directory, not in the repository.
+
+Not attributed: the coupled plan fields listed above, the split of 883 to 880 between the passes, and anything the CP-SAT path would decide differently with larger budgets.
+
 ## Not in the table: other contracts and third-party kernels
 
 These numbers are under a different contract or are not ours. Do not compare them with the rows above without naming the contract.
 
-- **Public kernels:** Sakauma's 880 passes the strict upstream harness but overwrites the header and tree, so it is not frame-preserving ([REFERENCE_880_KERNEL.md](REFERENCE_880_KERNEL.md)). Public 861 and 864 also overwrite them; reconstructed under our frame they take 912 and 903. Leaderboard entries of 861 to 863 and the maintainer-reported 860 are not inspected here.
+- **Public kernels:** Sakauma's 880 passes the strict upstream harness but overwrites the header and tree, so it is not frame-preserving ([REFERENCE_880_KERNEL.md](REFERENCE_880_KERNEL.md)). Public 861 and 864 also overwrite them; reconstructed under our frame they take 912 and 903.
+- **The 860:** a verified 860-cycle score on the same upstream contract, per the project maintainer; its kernel is unpublished, so its memory behaviour under our stricter frame is unknown. See the external context at the top.
 - **Graded memory contract (tree writes allowed):** for example [relative-stored](research/ssa-gather-fields/relative-stored.md) 885. Row 1 is faster under the stricter contract.
 - **Per-yield execution contract** (pauses ordered before stores, for the `enable_pause=True` harness): the best recorded is 902 with both pauses kept ([PROGRESS.md](PROGRESS.md#pause-bundles-measured-scratch-only-variants-not-shipped)). Not rerun.
 - **Relaxed scratch** (`--scratch-budget-override`, `--no-scratch-constraint`): analysis only; never results.
@@ -159,6 +261,7 @@ Then run `sh scripts/check_upstream.sh --strict --kernel K` and `uv run python -
 - **One archived input remains:** the pooled reallocation step reads `docs/research/packed-pooled-880/memory.json.gz` (memory edges indexed by the source tape's physical operations; `--audit-memory` checks it against the tape). No documented command regenerates that file.
 - **Deterministic time differs, output does not.** `cold_native_retiming` consumed 79.55 deterministic units on this machine, against 81.99 in native-cold-route.md: the final contraction took 70.41 units, against 72.85. The emitted 881 tape is identical. Deterministic time is therefore not exactly portable between machines or OR-Tools builds, even when the result is.
 - **The record-chain 888 now has a reproduction.** [ordinary-record-chain](research/ordinary-record-chain/README.md) said its full-size 889 to 888 figures were "not receipted". The documented command reproduced them on `f07406999`: greedy 888 with digest `8418d02a…` (the documented digest), choice `3/5/7/child-first`, and CP-SAT 888 with bound 885 at 2.00012 deterministic units (documented: 888 / 885, 2.00012). The greedy build takes about 8 minutes of wall time, mostly portfolio trials.
+- **The deterministic budget was not enforced on the default whole-program model.** With `--cpsat-deterministic-time 60` on the default 16-round emission, CP-SAT ran until the one-hour wall-clock backstop and reported 421.8 deterministic units (OR-Tools printed `max_deterministic_time: 60` in its parameters). The per-section repairs and the smaller models did stop at their budgets. A result that ends on the wall clock depends on machine load, so the 1,993 in rung 1b is not reproducible to the cycle. Not investigated further.
 - **Recipes that need more than main:** row 3 (dispatch) builds its inputs with scripts from pinned older commits; row 5a (968) needs a commit outside main's history; row 7 needs third-party sources fetched into an ignored directory.
 
 Full logs, kernels and scheduler JSONs from these runs are outside the repository (local run directory `ape-best-run-2026-12-09`).
