@@ -73,6 +73,10 @@ CONFIGS: list[tuple[str, str]] = [
     ("shaped-greedy", "--greedy-barriers none --greedy-priority wavefront --greedy-split-shift"),
     ("vb-elim", "--enable-eliminate-vbroadcast"),
     ("no-cse", "--no-cse-groups"),
+    # Declared ordering rows with symmetry-aware (energetic) tightening; with a forced select
+    # encoding the greedy schedule cannot bound the model, so the ordering comes from ALAP.
+    ("sym-declared", "--cpsat-symmetry-rows declared"),
+    ("sym-declared-fma", "--cpsat-symmetry-rows declared --select-choice fma"),
 ]
 
 # Cells that exercise the per-section (segment-mode) model: the greedy's "greedy" pressure
@@ -82,6 +86,11 @@ CONFIGS: list[tuple[str, str]] = [
 # (same return code, models exported, no kernel). (instance, name, options)
 SEGMENT_CELLS: list[tuple[str, str, str]] = [
     ("3x256", "segment-greedy-policy", "--scheduling-pressure-policy greedy"),
+    (
+        "3x256",
+        "segment-greedy-policy-sym-declared",
+        "--scheduling-pressure-policy greedy --cpsat-symmetry-rows declared",
+    ),
 ]
 
 

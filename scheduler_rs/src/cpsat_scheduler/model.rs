@@ -1469,17 +1469,27 @@ pub fn schedule_ssa_cpsat(
         }
     }
 
-    // 5b. Symmetry breaking (ordering groups): normally use the canonical order built earlier.
-    // When forced modes rule out the greedy schedule, use the final domains to choose an order.
+    // 5b. Symmetry breaking (ordering groups). When symmetry-aware tightening ran, the rows are
+    // the ordering it assumed (built in 1b from the greedy dates, or from ALAP when the greedy
+    // schedule cannot bound this model): its bounds hold only together with exactly these rows,
+    // and an order re-sorted by the final ALAP can differ (tightening can lower ALAPs and
+    // break ties), which excludes schedules the declared rows alone admit
+    // (`test_declared_rows_and_symmetry_tightening_share_one_order`). The tightened domains
+    // admit every schedule that satisfies these rows, so a pair with ASAP[i] > ALAP[j] means
+    // the rows admit no schedule at all, and `validate_bounds` stops there. Without
+    // symmetry-aware tightening nothing depends on the order, and the final domains choose it.
+    // One order removes only the mismatch: the declared rows are not justified by a symmetry
+    // and can exclude the optimum in any order (BUGS.md,
+    // `test_consistent_declared_rows_can_still_exclude_the_optimum`).
     let rejected_ordering_hint = greedy_hints.is_some() && bound_hints.is_none();
     let mut declared_symmetry_rows = 0;
     if tuning.symmetry_rows == SymmetryRows::Declared {
         let ordering_pairs = match &symmetry_ordering {
-            Some(ord) if !rejected_ordering_hint => {
+            Some(ord) => {
                 ord.validate_bounds(ops, &final_asap, &final_alap, bound_hints);
                 ord.ordering_pairs()
             }
-            _ => super::bounds::build_ordering_pairs_from_bounds(ops, &final_asap, &final_alap, bound_hints),
+            None => super::bounds::build_ordering_pairs_from_bounds(ops, &final_asap, &final_alap, bound_hints),
         };
         let n_ordering = ordering_pairs.len();
         declared_symmetry_rows += n_ordering;

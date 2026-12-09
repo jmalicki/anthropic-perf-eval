@@ -7945,6 +7945,126 @@ mod tuning_alap_tests {
             assert_eq!(result.status, CpsatStatus::Optimal);
         }
     }
+
+    /// Symmetry-aware tightening and the declared `sym_ord` rows must use one ordering. Here
+    /// the greedy start is over the scratch budget, so it does not order the group: A and B
+    /// tie on precedence ALAP (index order A, B), and resource-aware tightening then lowers
+    /// B's ALAP (two Flow ops follow it). Tightening that assumes the order A, B raises
+    /// B's ASAP to 1; rows that re-sort by the final ALAP add B <= A. Together they forbid
+    /// B (and so every Flow op) from cycle 0, and the optimum 4 (A, B, then B's two
+    /// successors) becomes 5, though the declared rows alone (or the tightening alone)
+    /// keep 4.
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn test_declared_rows_and_symmetry_tightening_share_one_order() {
+        use crate::kernel_builder::emit_ssa::{compute_ssa_dependencies, SsaEmitContext};
+        use crate::types::{Opcode, SymmetryHint};
+
+        let mut emit = SsaEmitContext::new();
+        let zero = emit.reserve_zero_vreg();
+        let a = emit.emit_add_imm(zero, 1);
+        let b = emit.emit_add_imm(zero, 2);
+        for imm in 10..12 {
+            emit.emit_add_imm(b, imm);
+        }
+        emit.emit_alu(Opcode::Add, a, zero);
+        compute_ssa_dependencies(&mut emit.ops, &emit.vreg_def, emit.zero_vreg, None);
+        for op in &mut emit.ops[..2] {
+            op.symmetry_hint = Some(SymmetryHint { ordering_group: vec![7], lexicographic_stream: None });
+        }
+        // A schedule in the order A, B (the ALAP tie's order), so it satisfies the declared row.
+        // Kept to two successors of B: with three, OR-Tools 9.15 presolve throws on the
+        // declared model with a hint (BUGS.md, `absl::btree_map::at`).
+        let hint: Vec<i32> = vec![0, 1, 2, 3, 1];
+        for (tightening, symmetry_rows) in [
+            (AsapAlapTightening::Energetic, SymmetryRows::None),
+            (AsapAlapTightening::Energetic, SymmetryRows::Checked),
+            (AsapAlapTightening::None, SymmetryRows::Declared),
+            (AsapAlapTightening::Energetic, SymmetryRows::Declared),
+            (AsapAlapTightening::SymmetryAware, SymmetryRows::Declared),
+        ] {
+            assert_eq!(solve_over_budget(&emit.ops, &hint, tightening, symmetry_rows), 4, "{:?} {:?}", tightening, symmetry_rows);
+        }
+    }
+
+    /// Optimal makespan of `ops` with a greedy start that is over the scratch budget, so its
+    /// dates neither bound the domains nor order the declared groups.
+    #[cfg(feature = "cpsat")]
+    fn solve_over_budget(
+        ops: &[crate::types::SsaOp],
+        hint: &[i32],
+        tightening: AsapAlapTightening,
+        symmetry_rows: SymmetryRows,
+    ) -> i32 {
+        let result = schedule_ssa_cpsat(
+            ops,
+            SsaCpsatConfig {
+                asap_alap_tightening: tightening,
+                time_limit_secs: 20.0,
+                deterministic_time_limit: Some(2.0),
+                verbose: false,
+                tuning: CpsatTuning {
+                    workers: 1,
+                    objective: CpsatObjective::Makespan,
+                    symmetry_rows,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            SsaCpsatHints { greedy_hints: Some(hint), zero_reserved: true, ..Default::default() },
+            Some(false),
+        )
+        .unwrap()
+        .expect("a schedule");
+        assert_eq!(result.status, CpsatStatus::Optimal, "{:?} {:?}", tightening, symmetry_rows);
+        result.makespan as i32
+    }
+
+    /// One consistent order does not make the declared rows sound (BUGS.md): they are not
+    /// justified by a symmetry, so they can exclude the optimum whichever order they use.
+    /// A (Flow) waits one cycle for an ALU op and has a two-op ALU tail; B (Flow) has two
+    /// Flow successors. Their ALAPs tie, and precedence ALAP already puts A first, so the old
+    /// code and the fix both declare A <= B. The optimum 4 needs B first (B at 0, A at 1,
+    /// B's successors at 2 and 3); with A <= B, B and so its successors wait for A: 5.
+    /// `none` and `checked` (no orbit here: A and B are not identical) keep 4. Pins the loss;
+    /// change the expected value if the over-budget path stops adding declared rows.
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn test_consistent_declared_rows_can_still_exclude_the_optimum() {
+        use crate::kernel_builder::emit_ssa::{compute_ssa_dependencies, SsaEmitContext};
+        use crate::types::{Opcode, SymmetryHint};
+
+        let mut emit = SsaEmitContext::new();
+        let zero = emit.reserve_zero_vreg();
+        let x = emit.emit_alu(Opcode::Add, zero, zero);
+        let a = emit.emit_add_imm(x, 1);
+        let b = emit.emit_add_imm(zero, 2);
+        for imm in 10..12 {
+            emit.emit_add_imm(b, imm);
+        }
+        let t = emit.emit_alu(Opcode::Add, a, zero);
+        emit.emit_alu(Opcode::Add, t, zero);
+        compute_ssa_dependencies(&mut emit.ops, &emit.vreg_def, emit.zero_vreg, None);
+        for op in &mut emit.ops[1..3] {
+            op.symmetry_hint = Some(SymmetryHint { ordering_group: vec![7], lexicographic_stream: None });
+        }
+        // A schedule with A before B, which satisfies the declared row (makespan 5).
+        let hint: Vec<i32> = vec![0, 1, 2, 3, 4, 2, 3];
+        for (tightening, symmetry_rows, optimum) in [
+            (AsapAlapTightening::Energetic, SymmetryRows::None, 4),
+            (AsapAlapTightening::Energetic, SymmetryRows::Checked, 4),
+            (AsapAlapTightening::None, SymmetryRows::Declared, 5),
+            (AsapAlapTightening::Energetic, SymmetryRows::Declared, 5),
+        ] {
+            assert_eq!(
+                solve_over_budget(&emit.ops, &hint, tightening, symmetry_rows),
+                optimum,
+                "{:?} {:?}",
+                tightening,
+                symmetry_rows
+            );
+        }
+    }
 }
 
 // ============================================================================
