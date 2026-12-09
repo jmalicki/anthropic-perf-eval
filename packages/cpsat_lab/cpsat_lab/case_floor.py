@@ -3,6 +3,7 @@
 from collections import Counter, defaultdict
 from graphlib import TopologicalSorter
 from hashlib import sha256
+from itertools import pairwise
 
 from ._model import load_model, snapshot
 from .choice_windows import _arcs
@@ -68,6 +69,107 @@ def _finish_clocks(arcs, end, transitive):
     return {clock for clock, strict in seen if strict}
 
 
+def _components(nodes, arcs):
+    """Map each node to the sorted tuple of its strongly connected component."""
+    succ = defaultdict(list)
+    for u, v, _ in arcs:
+        succ[u].append(v)
+    index, low, stack, on_stack, result = {}, {}, [], set(), {}
+    for root in sorted(nodes):
+        if root in index:
+            continue
+        work = [(root, iter(succ[root]))]
+        index[root] = low[root] = len(index)
+        stack.append(root)
+        on_stack.add(root)
+        while work:
+            node, children = work[-1]
+            for child in children:
+                if child not in index:
+                    index[child] = low[child] = len(index)
+                    stack.append(child)
+                    on_stack.add(child)
+                    work.append((child, iter(succ[child])))
+                    break
+                if child in on_stack:
+                    low[node] = min(low[node], index[child])
+            else:
+                work.pop()
+                if work:
+                    parent = work[-1][0]
+                    low[parent] = min(low[parent], low[node])
+                if low[node] == index[node]:
+                    members = []
+                    while True:
+                        member = stack.pop()
+                        on_stack.discard(member)
+                        members.append(member)
+                        if member == node:
+                            break
+                    component = tuple(sorted(members))
+                    for member in members:
+                        result[member] = component
+    return result
+
+
+def _positive_cycle(components, arcs):
+    """Return a closed clock walk with positive total lag, or None.
+
+    All arcs here have nonnegative lag, so a positive arc inside a strongly
+    connected component closes a positive cycle with any path back.
+    """
+    inside = defaultdict(list)
+    for u, v, _ in arcs:
+        if components[u] == components[v]:
+            inside[u].append(v)
+    for u, v, lag in arcs:
+        if lag > 0 and components[u] == components[v]:
+            parent = {v: None}
+            pending = [v]
+            while u not in parent:
+                node = pending.pop(0)
+                for child in inside[node]:
+                    if child not in parent:
+                        parent[child] = node
+                        pending.append(child)
+            path = [u]
+            while path[-1] != v:
+                path.append(parent[path[-1]])
+            return [u, *reversed(path)]
+    return None
+
+
+def _component_dependencies(jobs, components, arcs):
+    """Acyclic predecessor maps {clock: {pred: lag}} over zero-lag components.
+
+    Clocks in one zero-lag component are equal under the arm, so an arc into or
+    out of one member holds for every member. The strongest lag per ordered
+    component pair is kept, in order of the pair's first arc, and each pair is
+    expanded once. Every map then has the same keys, values and insertion order
+    as expanding each arc separately. Between singleton components this is
+    exactly the original arc.
+    """
+    pair_lags = {}
+    for before, after, lag in arcs:
+        if components[before] == components[after]:
+            continue  # a zero-lag arc inside a component; the chain below keeps it
+        pair = components[before], components[after]
+        pair_lags[pair] = max(pair_lags.get(pair, lag), lag)
+    dependencies = {clock: {} for clock in jobs}
+    for (sources, targets), lag in pair_lags.items():
+        for target in targets:
+            pred = dependencies[target]
+            for source in sources:
+                pred[source] = max(pred.get(source, 0), lag)
+    for members in sorted(set(components.values())):
+        # The equalities become one chain of zero-lag arcs, which is acyclic.
+        # Dropping the reverse direction is a relaxation: the release and tail
+        # bounds see every member, but not that they share one tick.
+        for first, second in pairwise(members):
+            dependencies[second].setdefault(first, 0)
+    return dependencies
+
+
 def _arm(model, end, resources, arcs, literal, facts, implied_clocks):
     fixed = {lit if lit >= 0 else ~lit: int(lit >= 0) for lit in facts}
     active = set().union(*(edges for guard, edges in arcs.items() if guard <= facts))
@@ -82,11 +184,18 @@ def _arm(model, end, resources, arcs, literal, facts, implied_clocks):
                 # One real interval per distinct start clock suffices. Other
                 # demands on the same clock can be omitted as a relaxation.
                 jobs.setdefault(clock, (resource, member))
-    dependencies = {clock: {} for clock in jobs}
-    for before, after, lag in sorted(active):
-        if lag >= 0 and before in jobs and after in jobs and before != after:
-            pred = dependencies[after]
-            pred[before] = max(pred.get(before, 0), lag)
+    arcs_between_jobs = [
+        (before, after, lag)
+        for before, after, lag in sorted(active)
+        if lag >= 0 and before in jobs and after in jobs and before != after
+    ]
+    components = _components(jobs, arcs_between_jobs)
+    cycle = _positive_cycle(components, arcs_between_jobs)
+    if cycle is not None:
+        # The arm's own arcs force some clock strictly after itself, so the arm
+        # has no solution and contributes no floor.
+        return {"literal": literal, "positive_cycle": cycle, "floor": None}
+    dependencies = _component_dependencies(jobs, components, arcs_between_jobs)
     clocks = list(TopologicalSorter(dependencies).static_order())
     positions = {clock: i for i, clock in enumerate(clocks)}
     predecessors = [{positions[p]: lag for p, lag in dependencies[c].items()} for c in clocks]
@@ -135,6 +244,9 @@ def case_issue_floor(source, *, end, exactly_one, cumulatives, implied_clocks=Fa
     for selected in literals:
         facts = {lit if lit == selected else ~lit for lit in literals}
         arms.append(_arm(model, end, resources, arcs, selected, _presence_facts(clauses, facts), implied_clocks))
+    feasible = [a["floor"] for a in arms if a["floor"] is not None]
+    if not feasible:
+        raise ValueError("every arm has a positive-lag cycle; the model is infeasible")
     return {
         **({"implied_clocks": True} if implied_clocks else {}),
         "source_sha256": sha256(data).hexdigest(),
@@ -142,7 +254,7 @@ def case_issue_floor(source, *, end, exactly_one, cumulatives, implied_clocks=Fa
         "exactly_one": exactly_one,
         "cumulatives": resources,
         "arms": arms,
-        "floor": min(a["floor"] for a in arms),
+        "floor": min(feasible),
     }
 
 
