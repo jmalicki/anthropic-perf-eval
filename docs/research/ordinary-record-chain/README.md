@@ -1,0 +1,205 @@
+# Adjacent packet records in the ordinary compiler
+
+The joint packet portfolio can compare its selected banked program with a
+chain of two-level records. The chooser emits the original ordinary SSA and
+matches groups with real tree-access operands at their hash inputs. For each
+candidate transition it requires the canonical mirrored index update, the
+same coordinate at the following gather and all eight scalar address lanes
+consumed by loads. A record covers an adjacent parent and child visit.
+The compiler derives carry sites from those edges, including a carry into
+the first non-record gather when the original SSA supports it.
+The matcher runs on a fresh canonical emission from the compiler. Its
+cached-boundary check recognizes the native selector and its live payload
+operand. The compiler's existing cached selector semantics supply the
+leaf/predicate relation used at that boundary. The shared ordinary options
+guard rejects caller-supplied emission, transform and subprogram plans
+before the chooser emits a source. The native `emit_cached_level_select`
+and `emit_select_tree` build the selector from the real staged Tree nodes
+and canonical path bits.
+
+For each field order (child-first and root-first) the chooser walks
+records two levels apart from the first boundary and tries every prefix
+of two or more records the walk admits (at full size, the two- and
+three-record chains). It uses the requested batch size to bound complete eight-word loads, and calls the
+existing native provider to check full setup writes, permissions and
+overlaps. The emitted lookup must have a typed RAW edge to a real setup
+store. A record may use Indices and already-read input Values when the
+native lease proof permits it. Final Values stores and protected Header
+and Tree remain subject to the original contract. The unmodified incumbent
+wins ties and failed trials.
+
+The selection is a serial portfolio of paid native emissions. The final
+native CP-SAT solve schedules only the chosen emission. The reduced
+`open_fixed_layout.py` experiment separately selects and schedules one of
+two real physical layouts in one CP-SAT model. It prices every instruction
+including setup, all engine slots, original scratch bindings and conservative
+memory epochs. It permits new clocks in either layout. Its bounds apply
+to those physical forms.
+
+## Full ordinary input
+
+**Not receipted in this PR.** The full-size figures in this section, in
+"Charged physical work" and in the certificate paragraph (889 to 888,
+the CP-SAT incumbents and bounds, the per-trial cycle counts, the charged
+work, and the ABI replay claims at height 10) come from runs whose outputs
+are not checked in; `reduced-receipt.json` covers only the reduced joint
+solver rows below. Rerun the commands under "Reproduction" to check them.
+The height-6, batch-104, seven-round chain selection is pinned by
+`tests/test_ordinary_packet_layout.py::test_joint_packets_can_choose_adjacent_records_without_a_three_level_band`,
+which also replays the selected kernel on both simulators and checks it
+symbolically against its SSA program.
+
+At height 10, batch 256 and 16 rounds, the three record tables start at
+Indices offsets 0, 24 and 120. The last writes through offset 503 and its
+widest read ends at offset 508 inclusive. The initial Values reads and
+final output writes remain ordered around the lease. Both ABI layouts pass
+symbolic replay and reference/frame checks. The unchanged selected
+banked program is 889 cycles. The child-first record chain runs in 888
+cycles. Its native greedy digest is
+`8418d02ad72eade4d8203e8cab75be3894920a1c7e95f22dd614b27c82fbae09`
+over the ordered physical instructions.
+
+| Selected native emission | Greedy and physical cycles | Native CP-SAT incumbent / bound | Final solve deterministic time |
+| --- | ---: | ---: | ---: |
+| Original public portfolio | 889 | 889 / 884 | 2.00087 |
+| Child-first record chain | 888 | 888 / 885 | 2.00012 |
+
+Both solves were feasible and left their complete greedy hints unchanged
+in objective. Each used a requested limit of 2 deterministic units, with
+one worker and seed 0. The shared original portfolio consumes an additional
+2.3779741 solver units for child discovery and its four layout masters.
+The added record trials are deterministic native placements and physical
+retiming, which consume no CP-SAT units. Their charged greedy cycle counts
+are 965 and 960 for the two-record candidates and 888 and 906 for the
+three-record candidates. The reported CP-SAT bounds are for the selected
+emissions.
+
+At height 10, batch 192 and 16 rounds the original wins. The native greedy
+arms score 759, 759 and 766. After physical retiming, the original is 753,
+child-first is 756 and root-first is 763. The chosen original passes
+symbolic replay and reference/frame checks on both headers. The smaller
+height-6, batch-104, seven-round comparison picks the chain at 201 after
+physical retiming, down from 219.
+
+## Joint choice and scheduling controls
+
+Each arm below had the same requested budget of 2 deterministic units.
+The model schedules a complete fixed-binding physical program, with the
+setup, loads, restores when present, and final Values observation included.
+The smallest control compiles the record selected from an ordinary
+parent/child transition. Its times are proved optima in this model.
+
+| Height / batch / rounds | Fixed original | Fixed records | Open | Formulation |
+| --- | ---: | ---: | ---: | --- |
+| 4 / 16 / 5 | 76 / 76 | 73 / 73 | 73 / 73 | Guarded intervals |
+| 4 / 24 / 5 | 86 / 86 | 76 / 76 | 76 / 76 | Guarded intervals |
+| 6 / 104 / 7 | 219 / 185 | 201 / 174 | 201 / 174 | Guarded intervals, presolve off |
+| 6 / 104 / 7 | 219 / 185 | 201 / 175 | 201 / 175 | Separate blocks, presolve on |
+
+The initial guarded formulation without precedence domains, with
+presolve on, returned UNKNOWN for the open larger model after 2.002
+deterministic units. Each input tape is a complete witness on its own.
+The separate-block formulation keeps both sets of constraints active
+with independent engine calendars, and links only the selected block's
+end to the objective. An inactive block can always use its source
+witness. `reduced-receipt.json` records status, bounds and code digests
+only, not validation; replay each solver output with the
+`--validate-only` loop under "Reproduction" before relying on it. The larger case retains a 26-cycle open gap with separate
+blocks.
+
+## Charged physical work
+
+| Issue owner | Change in ALU-equivalent lanes | LOAD | STORE | FLOW |
+| --- | ---: | ---: | ---: | ---: |
+| Setup | +567 | +28 | +32 | +1 |
+| Round 6 | −242 | −5 | −64 | +32 |
+| Round 7 | +496 | +224 | −1024 | −65 |
+| Round 8 | −1326 | −259 | 0 | 0 |
+| Round 9 | +566 | +1 | 0 | +35 |
+| Setup and rounds 6 through 9 | +61 | −11 | −1056 | +3 |
+| Full program, including all other rounds | +45 | −11 | −1056 | +1 |
+
+The 256 round-8 node reads now arrive as two demanded child fields from
+the same 256 round-7 parent VLOADs. Round 6 uses 256 round-5 VLOADs the
+same way. The old R7 routing spent 1024 STOREs and 32 VLOADs to serve
+R7 and still needed 256 raw R8 VLOADs. Round-8's 259 attributed LOADs
+include three constant-load issues. The replacement spends 52,979 pooled
+arithmetic lanes, an increase from 52,934. Store traffic and binding
+improve. The arithmetic count alone still exceeds the 51,600 slots
+available at 860 cycles.
+
+An independent certificate proves 888 optimal for the exact 888 tape's
+fixed issue forms and scratch bindings. At horizon 887, ticks 227 through
+706 would have to hold 2,881 VALU operations with capacity 2,880; even
+dropping memory-order edges retains that contradiction. Its separately
+reallocated model has a floor of 886. The claim concerns those fixed-form
+graphs. [Independent fixed-retiming study](https://github.com/jmalicki/anthropic-perf-eval/pull/924)
+
+The earlier chooser borrowed the entire index array for one provider at
+a time. This arm uses individually proved subranges. Combining the old
+three-level bank or conventional packet family with the explicit chain
+would give the same groups two address providers, so the alternative
+uses the existing native record provider for the complete chain. The
+native Values-lease guard still refuses `pack-xor-strided` and
+`cancel-xor-masks` in this emission. Both specific rewrites create
+scratch-only operations, check typed totality and preserve original
+potentially faulting instructions during their local cleanup. Those
+local guarantees do not establish that an entire combined pipeline
+preserves all lease observers, reaching definitions and memory order.
+This study uses the already admitted pipeline and leaves the guard intact.
+
+## Reproduction
+
+Use a native release extension with CP-SAT enabled. Run from the repo root.
+The commands below use only ordinary inputs.
+
+```sh
+common=(--index-form mirrored --select-bit-source path --merge-hash-stages
+  --cached-select bits-flow --execution-contract graded --memory-contract frame-preserving
+  --greedy-priority wavefront --greedy-barriers none --greedy-groups-in-flight 32
+  --greedy-stagger-cycles 9 --greedy-load-priority final-last
+  --pressure-inflation-threshold .95 --greedy-split-shift
+  --auto-joint-packet-portfolio --physical-scratch-retime)
+trial=(--cpsat-workers 1 --cpsat-random-seed 0 --cpsat-deterministic-time 2
+  --cpsat-probing-level 0 --cpsat-objective makespan --cpsat-makespan-rows floor
+  --cpsat-greedy-bounds policy-only --cpsat-greedy-alap-slack none
+  --cpsat-split-shift-hint --force-zero-gap)
+python generate_ssa_kernel.py "${common[@]}" --use-greedy \
+  --save-kernel full-greedy.kernel.json --output-json full-greedy.ssa.json
+python generate_ssa_kernel.py "${common[@]}" "${trial[@]}" \
+  --save-kernel full-cp.kernel.json --output-json full-cp.ssa.json
+```
+
+To reproduce the unchanged public arm on the same compiler, use this thin
+diagnostic wrapper with the same arguments. It leaves every original
+portfolio and solver option in place.
+
+```python
+import runpy
+from solver import joint_packet_portfolio
+
+joint_packet_portfolio.choose_record_chain = lambda ordinary, fallback, *, score=None: fallback
+runpy.run_path("generate_ssa_kernel.py", run_name="__main__")
+```
+
+Use height 6, batch 104, rounds 7 for the reduced choice. Compile both
+layouts with `--use-greedy`. With physical scoring, the old layout is 219
+cycles and the selected 3/5 root-first chain is 201. Pass both physical
+kernels to the joint solver, with the old one first.
+
+```sh
+PYTHONPATH=. python docs/research/ordinary-record-chain/open_fixed_layout.py \
+  short-original.kernel.json short-chain.kernel.json --out open --budget 2 --separate-blocks
+for tape in open/*.json; do
+  python generate_ssa_kernel.py --validate-only "$tape" --execution-contract graded
+done
+PYTHONPATH=. python docs/research/ordinary-record-chain/compile_one_edge.py one-edge
+PYTHONPATH=. python docs/research/ordinary-record-chain/open_fixed_layout.py \
+  one-edge/original/kernel.json one-edge/stored/kernel.json --out one-edge-open --budget 2
+PYTHONPATH=. python docs/research/ordinary-record-chain/census.py \
+  full-greedy.kernel.json full-greedy.ssa.json
+```
+
+The census takes the native kernel and corresponding native SSA at the
+same clocks. When physical retiming changes clocks, omit
+`--physical-scratch-retime` for the census rebuild.

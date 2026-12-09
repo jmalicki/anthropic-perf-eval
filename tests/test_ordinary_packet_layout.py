@@ -234,7 +234,7 @@ def test_cached_high_physical_score_uses_occupied_bundles(monkeypatch):
     assert compiler.cached_pair_high_physical_score(alternate, None) == 6
 
 
-def test_joint_packets_retains_ordinary_without_a_linked_three_level_band(options, tmp_path):
+def test_joint_packets_can_choose_adjacent_records_without_a_three_level_band(options, tmp_path):
     settings = dict(
         options,
         forest_height=6,
@@ -248,21 +248,90 @@ def test_joint_packets_retains_ordinary_without_a_linked_three_level_band(option
         pressure_inflation_threshold=0.95,
         greedy_split_shift=True,
     )
-    original, _ = build_kernel_with_args(
+    original, original_stats = build_kernel_with_args(
         **settings, auto_packet_band=True, auto_cached_pair_high=True, verbose=False, use_git_sha=False
     )
     path = tmp_path / "joint.json"
-    selected, _ = build_kernel_with_args(
+    selected, stats = build_kernel_with_args(
         **settings, auto_joint_packet_portfolio=True, verbose=False, use_git_sha=False, output_json=str(path)
     )
     metadata = json.loads(path.read_text())["run_options"]
     assert metadata["auto_joint_packet_portfolio"]["selected"] == "ordinary"
-    assert selected == original
+    chain = metadata["auto_packet_record_chain"]
+    assert chain["selected"] == "3/5/root-first"
+    assert chain["fallback_cycles"] == original_stats["cycles"]
+    assert stats["cycles"] < original_stats["cycles"]
+    assert selected != original
+    assert [(record["depth"], record["lease_values"]) for record in metadata["packet_records"]] == [
+        (3, False),
+        (5, True),
+    ]
+    # Fewer cycles is not enough: the selected kernel must compute the reference result on
+    # both simulators (every word outside the indices region preserved) and equal its SSA
+    # program symbolically.
+    from tests.test_packet_records import _replay
+    from verification.kernel_dataflow import check, format_report
+
+    _replay(selected, settings)
+    report = check(selected, json.loads(path.read_text()))
+    assert report.ok, format_report(report)
 
 
 def test_joint_packets_derive_its_own_address_choices(options):
     with pytest.raises(ValueError, match="independent discovery"):
         args_to_build_kwargs(**options, auto_joint_packet_portfolio=True, address_forms={"r3.g0": "b"})
+
+
+def test_record_chain_producer_requires_fresh_ordinary_emission(options):
+    from solver.joint_packet_portfolio import choose_record_chain
+
+    native = args_to_build_kwargs(**options, transform=["pure-cse"], use_git_sha=False)
+    with pytest.raises(ValueError, match="ordinary emission"):
+        choose_record_chain(native, native)
+
+
+@pytest.mark.parametrize(
+    ("kind", "rnd", "opcode", "corrupt"),
+    [
+        ("tree_access:gather", 4, "-", "swap-address"),
+        ("tree_access:gather", 4, "-", "wrong-bias"),
+        ("node_xor", 4, "^", "duplicate-state"),
+        ("node_xor", 4, "^", "duplicate-payload"),
+        ("index_step", 3, "&", "wrong-bit-input"),
+        ("index_step", 3, "multiply_add", "wrong-parent"),
+        ("tree_access:gather", 4, "^", "wrong-mask"),
+        ("tree_access:gather", 4, "^", "swap-loaded-lanes"),
+    ],
+)
+def test_record_chain_requires_actual_coordinate_and_payload(options, tmp_path, kind, rnd, opcode, corrupt):
+    from solver.joint_packet_portfolio import place, record_chain_layouts
+
+    native = args_to_build_kwargs(**options, use_git_sha=False, forest_height=6, batch_size=64, rounds=7)
+    _, source, _ = place(native, tmp_path, emit_only=True)
+    assert list(record_chain_layouts(native, source))
+    op = next(
+        op
+        for op in source["ssa_ops"]
+        if (region := op.get("region"))
+        and region["kind"] == kind
+        and region["round"] == rnd
+        and region.get("group") == 0
+        and op["opcode"] == opcode
+    )
+    # Keep shape, region labels and dependency metadata unchanged.
+    args = op["srcs"]
+    if corrupt == "swap-address":
+        args[0], args[1] = args[1], args[0]
+    elif corrupt in {"wrong-bias", "duplicate-payload", "wrong-bit-input", "wrong-parent"}:
+        args[0] = args[1]
+    elif corrupt == "duplicate-state":
+        args[1] = args[0]
+    elif corrupt == "wrong-mask":
+        args[1] = args[0]
+    else:
+        lanes = source["vector_group_lanes"][str(args[0]["VReg"]["id"])]
+        lanes[0], lanes[1] = lanes[1], lanes[0]
+    assert not list(record_chain_layouts(native, source))
 
 
 def test_joint_packets_keeps_valid_ordinary_when_the_calibration_does_not_allocate(monkeypatch):

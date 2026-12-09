@@ -8,9 +8,13 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from problem import SLOT_LIMITS, VLEN
+from problem import HASH_STAGES, SLOT_LIMITS, VLEN
 from scripts.address_forms_producer import match_sites
+from scripts.inspect_schedule import Schedule
 from scripts.research.ssa_slot_cut import IssuedGraph
+from solver.count_bounds.leased_records import inventory
+from solver.count_bounds.record_layouts import verify_shape
+from solver.ordinary_packet_layout import require_ordinary
 
 ENGINES = ("alu", "valu", "flow", "load", "store")
 PORTS = (*ENGINES, "lanes")
@@ -102,6 +106,256 @@ def covers(source):
         if len(modes) > 1:
             result[r, g] = modes
     return result
+
+
+def record_chain_sites(source):
+    """Match actual hash inputs and mirrored parent-to-child coordinate uses."""
+    groups = source["run_options"]["batch_size"] // VLEN
+    _, _, _, (_, _, _, _, _, _, address, _, _, _) = inventory(source, stored_child=True)
+    defs, indices, hashes, consumers = {}, {}, {}, {}
+    addresses = defaultdict(list)
+    loads = defaultdict(dict)
+    for op in source["ssa_ops"]:
+        props = region(op)
+        site = props.get("round"), props.get("depth"), props.get("group")
+        name = props.get("kind", "")
+        dest = op.get("dest")
+        if dest:
+            defs[dest] = op
+        operands = Schedule.operand_names(op)
+        if name == "tree_access:gather":
+            if op["opcode"] == "-" and dest and dest.endswith("_v"):
+                addresses[site].append((dest, operands))
+            if op["opcode"] == "load" and len(operands) == 1:
+                loads[site].setdefault(operands[0], []).append(dest)
+        if name == "hash" and dest:
+            hashes[site] = dest
+        if name == "node_xor" and all(type(value) is int for value in site):
+            consumers[site] = op
+        if name == "index_step" and op["opcode"] == "multiply_add":
+            indices[site] = dest, operands
+
+    def broadcast_literal(value, literal):
+        op = defs.get(value, {})
+        operands = Schedule.operand_names(op)
+        if op.get("opcode") != "vbroadcast" or len(operands) != 1:
+            return False
+        scalar = defs.get(operands[0], {})
+        return scalar.get("opcode") in {"const", "const_choice"} and scalar.get("srcs") == [{"Imm": literal}]
+
+    def lane_names(word):
+        if not word.endswith("_v"):
+            return ()
+        return tuple(f"v{lane}_s" for lane in source["vector_group_lanes"].get(word[1:-2], ()))
+
+    def vreg(word):
+        return int(word[1:-2]), "vector" if word.endswith("_v") else "scalar"
+
+    visits, cached, transitions = defaultdict(set), defaultdict(set), defaultdict(set)
+    for (rnd, depth, group), op in consumers.items():
+        parts = Schedule.operand_names(op)
+        if not depth or op["opcode"] != "^" or len(parts) != 2 or parts[0] == parts[1]:
+            continue
+        # The state input belongs to the same item group and immediately
+        # preceding visit. Earlier traversal wraps cannot be record successors.
+        previous = rnd - 1, depth - 1, group
+        if parts[0] != hashes.get(previous):
+            continue
+        payload = defs.get(parts[1], {})
+        props = region(payload)
+        kind = props.get("kind", "")
+        if (props.get("round"), props.get("depth"), props.get("group")) != (rnd, depth, group):
+            continue
+        visit = rnd, depth
+        if kind.startswith("tree_access:") and kind != "tree_access:gather":
+            if payload.get("opcode") in {"select_choice", "vselect"}:
+                visits[visit].add(group)
+                cached[visit].add(group)
+            continue
+        if kind != "tree_access:gather" or payload.get("opcode") != "^":
+            continue
+        fields = Schedule.operand_names(payload)
+        if len(fields) != 2 or not broadcast_literal(fields[1], HASH_STAGES[-1][1]):
+            continue
+        slot = rnd, depth, group
+        load_sources = loads[slot]
+        for dest, operands in addresses[slot]:
+            if len(operands) != 2 or address(vreg(operands[0])) != (4, (1 << (depth + 1)) - 2):
+                continue
+            lane_loads = lane_names(dest)
+            if len(lane_loads) != VLEN or set(lane_loads) != load_sources.keys():
+                continue
+            values = [load_sources[lane] for lane in lane_loads]
+            if any(len(value) != 1 for value in values) or tuple(v[0] for v in values) != lane_names(fields[0]):
+                continue
+            visits[visit].add(group)
+            dest, args = indices.get(previous, (None, ()))
+            if len(args) != 3 or dest != operands[1] or not broadcast_literal(args[1], 2):
+                continue
+            bit = defs.get(args[2], {})
+            bit_site = region(bit)
+            bit_args = Schedule.operand_names(bit)
+            if (
+                bit.get("opcode") != "&"
+                or (bit_site.get("round"), bit_site.get("depth"), bit_site.get("group")) != previous
+                or len(bit_args) != 2
+                or bit_args[0] != hashes.get(previous)
+                or not broadcast_literal(bit_args[1], 1)
+            ):
+                continue
+            ancestor = indices.get((rnd - 2, depth - 2, group))
+            if ancestor is not None and ancestor[0] == args[0]:
+                transitions[visit].add(group)
+
+    all_groups = set(range(groups))
+    required = {(r, d) for r, d, _ in consumers if d}
+    # Every visit to a physical depth must agree on all group payloads,
+    # including later traversals through the same table.
+    matched = {site for site, users in visits.items() if users == all_groups}
+    incomplete_depths = {d for _, d in required - matched}
+    matched = {(r, d) for r, d in matched if d not in incomplete_depths}
+    successors = {site for site, users in transitions.items() if users == all_groups and site in matched}
+    boundaries = {d for r, d in matched if (r + 1, d + 1) in successors and cached[r, d] == all_groups}
+    return matched, successors, boundaries
+
+
+def record_chain_layouts(options, source):
+    """Generate adjacent two-level leases for typed full-group access chains."""
+    visits, transitions, boundaries = record_chain_sites(source)
+    if not boundaries:
+        return
+    first = min(boundaries)
+    rounds, batch = options["rounds"], options["batch_size"]
+    groups = batch // VLEN
+    for fields in ([2, 0, 1], [0, 1, 2]):
+        records, parents, children = [], set(), set()
+        offset, depth = 0, first
+        while 0 < depth < 31:
+            current = {r for r, d in visits if d == depth and r + 1 < rounds}
+            if not current or any((r + 1, depth + 1) not in transitions for r in current):
+                break
+            if records and any(r - 1 not in children or (r, depth) not in transitions for r in current):
+                break
+            words = (1 << depth) * len(fields)
+            read_end = offset + words - len(fields) + VLEN
+            if read_end > 2 * batch:
+                break
+            records.append(dict(depth=depth, offset=offset, fields=fields, lease_values=read_end > batch))
+            offset += words
+            parents.update(current)
+            children.update(r + 1 for r in current)
+            depth += 2
+            if len(records) < 2:
+                continue
+            raw = {r for r, d in transitions if d == depth and r - 1 in children}
+            carries = {r for r in parents if r - 1 in children} | raw
+            yield (
+                list(records),
+                {
+                    "packet_groups": 0,
+                    "packet_levels": 2,
+                    "shallow_packet_groups": [],
+                    "packet_child_dedicated_bank": False,
+                    "packet_child_shared_bank_sites": None,
+                    "packet_grandchild_shared_sink": False,
+                    "relax_dead_sink_waw": False,
+                    "parallel_mux_displacements": None,
+                    "packet_strided_selects": [[r, g, 2] for r in sorted(children) for g in range(groups)]
+                    if fields == [2, 0, 1]
+                    else None,
+                    "packet_address_flow_bias": False,
+                    "packet_address_reuse_prefix": [groups if r in carries else 0 for r in range(rounds)],
+                    "deep_pointer_mode": "window-flow" if raw else "off",
+                    "deep_pointer_prefix": [groups if r in raw else 0 for r in range(rounds)] if raw else None,
+                },
+            )
+
+
+def choose_record_chain(ordinary, fallback, *, score=None):
+    """Price typed record providers against the already selected public program."""
+    import scheduler_rs
+
+    require_ordinary(ordinary)
+    batch = ordinary["batch_size"]
+    if not ordinary["values_only"] or batch < VLEN or batch % VLEN:
+        return fallback
+    # A refused trial is recorded and leaves the incumbent (`selected`, `best`) unchanged.
+    errors = (
+        scheduler_rs.ScratchBudgetExceeded,
+        scheduler_rs.ScratchAllocationFailed,
+        OSError,
+        KeyError,
+        IndexError,
+        ValueError,
+    )
+    chain_rules = [
+        "coalesce-loads",
+        "pure-cse",
+        "affine-packet-address",
+        "pack-xor",
+        "vector-constants",
+        "hash-tail-fold",
+        "header-read",
+        "pointer-increments",
+    ]
+    report = {"selected": "fallback", "trials": []}
+    selected = fallback
+    with TemporaryDirectory(prefix="packet-record-chain-") as scratch:
+        folder = Path(scratch)
+        try:
+            _, semantic_source, _ = place(ordinary, folder, emit_only=True)
+            layouts = list(record_chain_layouts(ordinary, semantic_source))
+            if not layouts:
+                return fallback
+            tape, _, stats = place(fallback, folder)
+            if stats["budget_exceeded"]:
+                return fallback
+            best = score(tape["instrs"]) if score is not None else stats["cycles"]
+        except errors:
+            return fallback
+        report["fallback_cycles"] = best
+        for records, layout in layouts:
+            label = "/".join(str(record["depth"]) for record in records) + (
+                "/child-first" if records[0]["fields"] == [2, 0, 1] else "/root-first"
+            )
+            candidate = with_metadata(
+                fallback, **layout, transform=chain_rules, address_forms=None, packet_records=records
+            )
+            candidate["packet_records"] = json.dumps(records)
+            try:
+                _, source, _ = place(candidate, folder, emit_only=True)
+                verify_shape(source, records)
+                offered = covers(source)
+                forms = {}
+                for (rnd, group), modes in offered.items():
+                    key = f"r{rnd}.g{group}"
+                    mode = (fallback.get("address_forms") or {}).get(key)
+                    if mode in modes:
+                        forms[key] = mode
+                candidate = with_metadata(candidate, address_forms=forms or None)
+                tape, _, stats = place(candidate, folder)
+                if stats["budget_exceeded"]:
+                    raise ValueError("native placement exceeds scratch budget")
+                measured = score(tape["instrs"]) if score is not None else stats["cycles"]
+                issues = Counter(e for b in tape["instrs"] for e, slots in b.items() for _ in slots)
+            except errors as error:
+                report["trials"].append({"name": label, "refused": str(error)})
+                continue
+            report["trials"].append(
+                {
+                    "name": label,
+                    "cycles": measured,
+                    "native_cycles": stats["cycles"],
+                    "peak": stats["peak_live"],
+                    "work": cost(issues),
+                    "records": records,
+                }
+            )
+            if measured < best:
+                best, selected = measured, candidate
+                report["selected"] = label
+    metadata = json.loads(selected["run_options_json"]) | {"auto_packet_record_chain": report}
+    return dict(selected, run_options_json=json.dumps(metadata))
 
 
 def child_windows(reference, source, eligible):
