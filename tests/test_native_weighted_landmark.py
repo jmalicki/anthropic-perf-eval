@@ -15,8 +15,12 @@ FULL_SOURCE_CASES = (
 )
 
 
+# The full-source cases replay archived research inputs (docs/research): deep tier (CLAUDE.md,
+# test tiers). The arithmetic cases stay in the shallow tier.
 @pytest.mark.parametrize(
-    "case", [None, *FULL_SOURCE_CASES], ids=["arithmetic", "mandatory", "optional", "delay_receipts"]
+    "case",
+    [None, *(pytest.param(case, marks=pytest.mark.deep) for case in FULL_SOURCE_CASES)],
+    ids=["arithmetic", "mandatory", "optional", "delay_receipts"],
 )
 def test_weighted_landmark(case):
     root = Path(__file__).resolve().parents[1]

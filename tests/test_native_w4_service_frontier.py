@@ -4,10 +4,13 @@ import gzip
 import runpy
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 M = runpy.run_path(str(ROOT / "docs/research/native-w4-service-frontier/study.py"))
 
 
+@pytest.mark.deep  # Replays archived research inputs (docs/research); deep tier (CLAUDE.md, test tiers).
 def test_source_all_optional_modes_wholly_middle():
     raw = gzip.decompress((ROOT / "docs/research/native-proof-strength/native-control.pb.gz").read_bytes())
     audit = M["source_middle_audit"](raw)
@@ -92,6 +95,7 @@ def test_root_probe_counts_are_exactly_channeled():
     assert len(shifts) == 3816 and len(extras) == 323
 
 
+@pytest.mark.deep  # Replays archived research inputs (docs/research); deep tier (CLAUDE.md, test tiers).
 def test_replay_rejects_tampered_receipts():
     import copy
     import json

@@ -6,7 +6,10 @@ from pathlib import Path
 import subprocess
 import sys
 
+import pytest
 
+
+@pytest.mark.deep  # Replays archived research inputs (docs/research); deep tier (CLAUDE.md, test tiers).
 def test_s907_compact_model_identity(tmp_path):
     root = Path(__file__).resolve().parents[1]
     script = root / "docs/research/native-proof-strength/s907_compact_cp.py"

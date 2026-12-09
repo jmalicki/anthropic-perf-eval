@@ -21,6 +21,7 @@ def test_source_discovers_only_exact_three_arm_sites():
         STUDY["sites"](p.SerializeToString())
 
 
+@pytest.mark.deep  # Replays archived research inputs (docs/research); deep tier (CLAUDE.md, test tiers).
 def test_arm_projection_fixes_only_selected_source_mode():
     raw = gzip.decompress((ROOT / "docs/research/native-proof-strength/native-control.pb.gz").read_bytes())
     site = STUDY["sites"](raw)[0]
@@ -35,6 +36,7 @@ def test_arm_projection_fixes_only_selected_source_mode():
         assert list(model.proto.variables[symbols["guards"][index].index].domain) == [0, 1]
 
 
+@pytest.mark.deep  # Replays archived research inputs (docs/research); deep tier (CLAUDE.md, test tiers).
 def test_replay_rejects_changed_geometry_arm_set_and_calendar():
     import copy
     import json
@@ -56,6 +58,7 @@ def test_replay_rejects_changed_geometry_arm_set_and_calendar():
         replay(raw, tampered)
 
 
+@pytest.mark.deep  # Replays archived research inputs (docs/research); deep tier (CLAUDE.md, test tiers).
 def test_archived_joint_coverage_and_donor_hint():
     import copy
     import json
@@ -76,6 +79,7 @@ def test_archived_joint_coverage_and_donor_hint():
         coverage(raw, bad, frontier)
 
 
+@pytest.mark.deep  # Replays archived research inputs (docs/research); deep tier (CLAUDE.md, test tiers).
 def test_archived_witnesses_match_current_producer_schema(monkeypatch):
     import copy
     import json

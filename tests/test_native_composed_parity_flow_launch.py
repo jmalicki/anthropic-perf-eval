@@ -5,6 +5,11 @@ from pathlib import Path
 import subprocess
 import sys
 
+import pytest
+
+# Replays archived research inputs (docs/research); deep tier (CLAUDE.md, test tiers).
+pytestmark = pytest.mark.deep
+
 
 def test_composed_parity_flow_launch_identity():
     root = Path(__file__).resolve().parents[1]

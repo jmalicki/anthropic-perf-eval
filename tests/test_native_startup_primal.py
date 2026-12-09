@@ -6,6 +6,11 @@ from pathlib import Path
 
 from ortools.sat import cp_model_pb2
 
+import pytest
+
+# Replays archived research inputs (docs/research); deep tier (CLAUDE.md, test tiers).
+pytestmark = pytest.mark.deep
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "docs/research/native-startup-primal/study.py"
 spec = importlib.util.spec_from_file_location("startup_primal", SCRIPT)

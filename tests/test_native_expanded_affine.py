@@ -5,6 +5,11 @@ from pathlib import Path
 import subprocess
 import sys
 
+import pytest
+
+# Replays archived research inputs (docs/research); deep tier (CLAUDE.md, test tiers).
+pytestmark = pytest.mark.deep
+
 
 def test_native_expanded_affine():
     root = Path(__file__).resolve().parents[1]

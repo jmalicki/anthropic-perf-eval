@@ -9,6 +9,9 @@ import sys
 
 import pytest
 
+# Replays archived research inputs (docs/research); deep tier (CLAUDE.md, test tiers).
+pytestmark = pytest.mark.deep
+
 ROOT = Path(__file__).resolve().parents[1]
 STUDY = ROOT / "docs/research/native-suffix-projection"
 SOURCE = ROOT / "docs/research/native-proof-strength/native-control.pb.gz"
