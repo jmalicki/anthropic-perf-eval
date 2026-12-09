@@ -378,6 +378,7 @@ pub(crate) fn offer(
     let mut inline_ops: Vec<_> = inline.into_iter().map(|i| ctx.ops[i].id).collect();
     inline_ops.sort_unstable();
     let group = AltGroup {
+        conditional_scratch_input: None,
         inline_ops,
         outputs: original_outputs.clone(),
         implementations: vec![

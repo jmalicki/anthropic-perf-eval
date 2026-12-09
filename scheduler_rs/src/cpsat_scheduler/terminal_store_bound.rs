@@ -375,6 +375,7 @@ mod tests {
                 shiftable_valu: &shiftable,
                 eliminable_vbs: &[],
                 const_choice_ops: &[],
+                const_choice_n_way: &Default::default(),
                 const_choice_mode: ConstChoiceMode::Optimize,
                 select_choice_ops: &[],
                 select_choice_mode: SelectChoiceMode::Optimize,

@@ -1,0 +1,109 @@
+{
+  "source_model_sha256": "d18cb23640169f5bce454d630966a63b0b5c992f36ca86cb1d3f68ded8860713",
+  "weighted_bundle_capacity": 64,
+  "weights": {
+    "cumul_alu": 1,
+    "cumul_valu": 8,
+    "cumul_flow": 4
+  },
+  "all_choice_raw_work": {
+    "status": "OPTIMAL",
+    "dt": 0.002386040899999999,
+    "budget": 0.25,
+    "bound": 56041.0,
+    "branches": 390,
+    "wall_backstop_uncertain": false,
+    "min_weighted_work": 56041,
+    "resource_capacity": 64,
+    "weighted_constant": 53500,
+    "signed_coefficients": 762,
+    "minimum_minus_1_feasibility": {
+      "status": "INFEASIBLE",
+      "dt": 0.0007234799999999986,
+      "budget": 0.25,
+      "bound": 0.0,
+      "branches": 0,
+      "wall_backstop_uncertain": false
+    }
+  },
+  "horizon_at_most": 876,
+  "source_derived_additional_choice_lag_rows": {
+    "guarded": 128,
+    "unconditional": 1280
+  },
+  "native_unit_intervals": 43394,
+  "endpoints": {
+    "head": {
+      "projected_variables": 9044,
+      "projected_rows": 23951,
+      "eligible": {
+        "cumul_valu": 681,
+        "cumul_alu": 52,
+        "cumul_load": 585,
+        "cumul_flow": 1269
+      },
+      "width": 2,
+      "projection_model_sha256": "05406cff6bacd4025f30fa9c968a186ef52ece4aa1f911274b6665b1cffe49c6",
+      "projection_witness_bits": "wDA8LUAAIgECBCBChEgAIkQCECESgEiAAAECBCASgEiAAEQCBCASgEgAIkSIBCBChEiAAAECBAgQIECAAESIECESoB8aESJEiBAhQoQIESJEiBAhQoQIESJEiBAhQoQIESJEiBAhEoDo6SeEEEIIIYQQQgghhBBCCCGEEEIIIYQQQgghhBBCCCGQEEIIIYQQQiAkEEJCiCQEEgKJhBBCAgmEBEICCSSEQEIIlBBCCCGEhBACCSGEEEIIIYQQQgghhBBCCCGEEEisAYAQCPHE4+7u7u7/X2gBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAaEAJIAQQQqAJASGEEEIICCEEAGIBCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgBBACAEAEAAIAAQQQggBBBACCAEEEgAAAQAQQgghhBACAAAEAgAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAACgB+AAD+/wf+H/h/4AcAAAB+4AeAHwB+4A/4//+A//8PAAAAAAAAAAD8//8/QP//////////////////////////////////A/4ZAAAAAAAAAAAAAAAAAAAAAAAABwAAAIAf/wEcOHD8/3H8+HF4AHgA+P////8HAHgAAAAAAAAAAAAAAAAAAICHB5j///////////////////////////////////////////9/4AD+48ePAwCOAweO4z/+AwAAAP+P///////////////x////////////////////////////A/j///////////////9/AAAAAAAAAAAAAAAAAAAAAAAAHAAAAAD+/wfw//9/AAAA/AcA4D8AAP8B/P////9/AP8B/P8P4P9/AP8B/AcAAMB/AAAA/P////////////8PAAAAAP8BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA/wACAAAAAAAAAAYAAAAAAAAADAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAAEAAAADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "chosen_per_engine": {
+        "cumul_valu": 10,
+        "cumul_alu": 19,
+        "cumul_load": 2,
+        "cumul_flow": 2
+      },
+      "weighted_usage_upper": 107,
+      "one_unit_above_infeasible": {
+        "status": "INFEASIBLE",
+        "dt": 0.006715528433572281,
+        "budget": 0.25,
+        "branches": 330,
+        "wall_backstop_uncertain": false
+      },
+      "unavailable_weighted_service": 21,
+      "status": "OPTIMAL",
+      "dt": 0.04829806617096023,
+      "budget": 0.25,
+      "bound": 107.0,
+      "branches": 8480,
+      "wall_backstop_uncertain": false,
+      "maximum_weighted_work_found": 107.0
+    },
+    "tail": {
+      "projected_variables": 10023,
+      "projected_rows": 24541,
+      "eligible": {
+        "cumul_valu": 491,
+        "cumul_alu": 711,
+        "cumul_load": 6,
+        "cumul_store": 32,
+        "cumul_flow": 605
+      },
+      "width": 1,
+      "projection_model_sha256": "5123448b21a5a0c199620170939018a3fc9c8818dd7b3cce1ee34423e979b93a",
+      "projection_witness_bits": "QgIAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAMA5PwdCCCGEEEIIIYQQQgghhBBCCCGEuCRJkiRJkiRJkiBJkiRJkiRJkiRJkiRJEiRJkiRJkiRJkiRJEiRJkiRJkiRJgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABFFRERERERERERERERERERERERERERERERERERERERERPz/fwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQRAAAAAAAAAAABCpVCqVSqVSqVQqlUqlUqlUKpVKCVKpVCqVepIkSZIkSZIkSZIkUZIkSZIkSZJEgiRJkiRJkiRJkiRJSqVSqVQqlUqlUqlUKpVKpVKpVCqVSqVSqVQqlQIAAAAAAAIAAAAAAAAAAAAKAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKAAAAAAAAAAAAAAAAAAAAqCqgqqqqqqqqqqqqqqqqqqqqqqqqqqqqqiogAOBwOBwOh8PhcDgcDofD4XA4HA6Hw+FwOBwOhwOAg4ODg4ODg4ODg4ODg4ODg4ODg4N/fHwHBwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABgAAAAAAAAAAAAHAAAAAAAAAAAAAAAAAOAAAAAAAAAAAAAAAOABAAAAAAAAAAAA4B/+//////////////////8fAAAAAAAAAAAAAAAAAAAAAAAAAAAA4P////////+////////////+/////////0uSJEmSJEmSJEmSJEmSJEmSJEmSJEmSJPn//8D///8//P///////////////////////////////////////wfA////////////////////////////////8P////////////8AAAAAAAAAAAAAAAAAAAAAAP//////////////////////////////////////////////////////////AAAAAAAAAAAAAADwAAAAAAAAAAAAAAAAAAAAAAAAAPAPAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPAPAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP///wDw//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////+ramqVaqlmlapaZlaplaZaqmVZmpZa/v///////////////////////////////////////////////////////////////////////////3+S//////////////9/AAAAgP//////////////fwAAAAA=",
+      "chosen_per_engine": {
+        "cumul_valu": 6,
+        "cumul_alu": 7,
+        "cumul_flow": 1
+      },
+      "weighted_usage_upper": 59,
+      "one_unit_above_infeasible": {
+        "status": "INFEASIBLE",
+        "dt": 0.0014323159999999999,
+        "budget": 0.25,
+        "branches": 0,
+        "wall_backstop_uncertain": false
+      },
+      "unavailable_weighted_service": 5,
+      "status": "OPTIMAL",
+      "dt": 0.0027509059999999996,
+      "budget": 0.25,
+      "bound": 59.0,
+      "branches": 0,
+      "wall_backstop_uncertain": false,
+      "maximum_weighted_work_found": 59.0
+    }
+  },
+  "total_service_upper": 56038,
+  "makespan_lower_bound": 877
+}

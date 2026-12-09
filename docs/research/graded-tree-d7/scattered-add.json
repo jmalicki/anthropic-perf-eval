@@ -1,0 +1,64 @@
+{
+  "source_commit": "325be82b7e31b5c85403b8b671430eb2287bc67e",
+  "migration_commit": "fa6424c3",
+  "retimer_commit": "a57a8662",
+  "groups": 32,
+  "removed": {
+    "load": 58,
+    "store": 464
+  },
+  "added": {
+    "alu_add": 256,
+    "alu_copy": 192,
+    "valu_broadcast": 1
+  },
+  "issues": {
+    "alu": 11018,
+    "valu": 5186,
+    "load": 1658,
+    "store": 125,
+    "flow": 856
+  },
+  "retiming": {
+    "source_sha256": "e9942f0e67ab4a0a4decd3eb6603ee45c7c441dfcee6c39621879eb6239c0029",
+    "digest": "0acdac535e540204959ebc5474a53f987fb9d631f8d6ad7c2e880e1d573f1eb2",
+    "cycles": 923,
+    "source_cycles": 1114,
+    "audits": [
+      {
+        "overlap_pairs": 31874,
+        "same_tick_pairs": 1
+      },
+      {
+        "overlap_pairs": 31873,
+        "same_tick_pairs": 1
+      }
+    ],
+    "unallocated_floor": {
+      "bound": 919,
+      "side": "head",
+      "threshold": 0,
+      "engine": "alu",
+      "work": 11018,
+      "capacity": 12
+    },
+    "arm": "forward-1",
+    "peak": 1176,
+    "components": 9941,
+    "checked_word_reads": 144942
+  },
+  "validated": {
+    "headers": [
+      7,
+      8
+    ],
+    "seeds": [
+      1,
+      67,
+      123,
+      9241
+    ],
+    "changed_tree_words": 511,
+    "vendor_tests_passed": 9
+  }
+}

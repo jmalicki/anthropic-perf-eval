@@ -1,0 +1,77 @@
+{
+  "sha256": "e25422b9281428cbde21b50e12606a9d672e9c34ecf706ed186b18c98572b4d4",
+  "first_control_pc": 772,
+  "fixed_prefix": {
+    "bank_word_count": 16,
+    "sink_overlap_count": 0,
+    "address_selects": {
+      "5": 32,
+      "6": 64
+    },
+    "read_ranges": {
+      "6": [
+        91,
+        651
+      ],
+      "7": [
+        116,
+        675
+      ]
+    }
+  },
+  "vendor_slots": {
+    "failures": 0,
+    "owners": {
+      "(6, 'vstore')": 256,
+      "(7, 'vstore')": 512,
+      "(6, 'store')": 256,
+      "(7, 'store')": 512
+    },
+    "physical_slots": {
+      "(6, 'vstore')": 128,
+      "(7, 'vstore')": 256,
+      "(6, 'store')": 256,
+      "(7, 'store')": 512
+    }
+  },
+  "reversed_slots": {
+    "failures": 241,
+    "owners": {
+      "(6, 'vstore')": 166,
+      "(7, 'vstore')": 156,
+      "(6, 'store')": 208,
+      "(7, 'store')": 180
+    },
+    "physical_slots": {
+      "(6, 'vstore')": 83,
+      "(7, 'vstore')": 78,
+      "(6, 'store')": 208,
+      "(7, 'store')": 180
+    }
+  },
+  "witnesses": {
+    "designed_profiles": 4,
+    "store_domains": 1152,
+    "wrong_order_detected": true
+  },
+  "two_bank": {
+    "sha256": "6965cfe6ea0cfa51921e208c26c8bbc0a79957e97ca70ebc02e03a00f7db9cdd",
+    "cut": {
+      "d6_vselect": 64,
+      "r7_fma": 64,
+      "r7_reload": 32,
+      "r7_store": 256
+    },
+    "issued": {
+      "load": 1697,
+      "alu": 10515,
+      "flow": 875,
+      "valu": 5212,
+      "store": 372
+    }
+  },
+  "reference_seeds": [
+    123,
+    9241
+  ]
+}

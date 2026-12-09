@@ -122,25 +122,33 @@ def _base(words):
 
 
 def _reload(group, port, header, scratch, eight, sixteen):
-    """Read the exact 24 record words written by the current chain group."""
+    """Reload the node-plus-child or child-only staging layout."""
     indices = header[5]
-    start = indices + 24 * group
-    for field, name in ((1, "c1"), (2, "c2")):
-        if list(port[name]) != [("m", start + 3 * i + field) for i in range(8)]:
+    c1 = port["c1"]
+    if len(c1) != 8 or any(not isinstance(word, tuple) or word[0] != "m" for word in c1):
+        raise ValueError("expected eight child-memory ports")
+    stride = c1[1][1] - c1[0][1]
+    if stride not in (2, 3):
+        raise ValueError("unknown dispatch child record width")
+    start = indices + 8 * stride * group
+    first = c1[0][1] - start
+    if not 0 <= first <= stride - 2:
+        raise ValueError("child pair lies outside its staged record")
+    for field, name in enumerate(("c1", "c2"), first):
+        if list(port[name]) != [("m", start + stride * i + field) for i in range(8)]:
             raise ValueError("noncanonical chain child-memory port")
-    if start < indices or start + 24 > header[6]:
+    count = stride
+    if start + 8 * count > header[6]:
         raise ValueError("R15 reload leaves the disposable Indices region")
 
-    reloads = []
     a = scratch + 64
     window = scratch + 40
-    reloads += [
-        ("flow", ("add_imm", a, rung.P_WORD, 24 * group - 245)),
-        ("alu", ("+", a + 1, a, eight)),
-        ("alu", ("+", a + 2, a, sixteen)),
-    ]
-    reloads.extend(("load", ("vload", window + 8 * i, a + i)) for i in range(3))
-    children = [[window + 3 * i + field for i in range(8)] for field in (1, 2)]
+    reloads = [("flow", ("add_imm", a, rung.P_WORD, start - indices - 245))]
+    reloads.append(("alu", ("+", a + 1, a, eight)))
+    if count == 3:
+        reloads.append(("alu", ("+", a + 2, a, sixteen)))
+    reloads.extend(("load", ("vload", window + 8 * i, a + i)) for i in range(count))
+    children = [[window + stride * i + field for i in range(8)] for field in (first, first + 1)]
     return reloads, children
 
 
@@ -293,11 +301,12 @@ def expectations(program, groups, memory, scratch):
         for lane, dest in enumerate(program.ports[group]["mixed"]):
             b0, b1, b2 = (scratch[ports[name] + lane] for name in ("b0", "b1", "b2"))
             record = scratch[rung.P_WORD] - 3 * (4 * b0 + 2 * b1 + b2)
-            x = scratch[ports["v"] + lane] ^ memory[record]
+            root, left, right = program.record_fields
+            x = scratch[ports["v"] + lane] ^ memory[record + root]
             hashed = myhash(x)
             if hashed != frozen_hash(x):
                 raise ValueError("Machines disagree on the expected consumer hash")
-            expected["s", dest] = hashed ^ memory[record + 1 + (hashed & 1)]
+            expected["s", dest] = hashed ^ memory[record + (right if hashed & 1 else left)]
     return expected
 
 

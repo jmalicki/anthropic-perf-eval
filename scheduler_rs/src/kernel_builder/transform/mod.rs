@@ -40,6 +40,7 @@
 
 pub mod apply;
 pub mod address_forms;
+pub(crate) mod affine_displacement;
 pub(crate) mod affine_packet_address;
 pub(crate) mod two_bit_path;
 pub(crate) mod coalesce_loads;
@@ -47,28 +48,39 @@ pub(crate) mod header_read;
 pub(crate) mod pointer_increments;
 pub mod cost;
 pub mod critical_path;
+#[cfg(feature = "cpsat")]
+pub(crate) mod gather_pack;
 pub mod graph;
+#[cfg(feature = "cpsat")]
+pub(crate) mod broadcast_reload;
 pub mod fused_load_window;
 pub mod hash_merge;
 pub mod interp;
 pub mod memory_bank_select;
+pub(crate) mod snapshot_table;
 pub(crate) mod loaded_address_field;
 pub(crate) mod collected_field_select;
+pub(crate) mod child_staging;
 pub(crate) mod dead_vstore_padding;
 pub mod memory_forward;
+pub(crate) mod observed_loads;
 pub mod mirror_index;
 pub mod prune_index;
 pub(crate) mod address_cse;
 pub(crate) mod boolean_select_fma;
 pub(crate) mod affine_bit_join;
 #[cfg(feature = "cpsat")]
+pub(crate) mod affine_select;
+#[cfg(feature = "cpsat")]
 pub(crate) mod carrier_rebias;
 pub(crate) mod supplied_affine_select;
-#[cfg(feature = "cpsat")]
 pub(crate) mod unit_fma;
 #[cfg(feature = "cpsat")]
 pub(crate) mod constant_materialization;
+#[cfg(feature = "cpsat")]
+mod constant_dag;
 pub(crate) mod pure_cse;
+pub(crate) mod resident_vector_literal;
 #[cfg(feature = "cpsat")]
 pub(crate) mod resident_scalar_const;
 #[cfg(all(test, feature = "cpsat"))]
@@ -81,7 +93,11 @@ pub(crate) mod tests_lowered_fixture;
 #[cfg(all(test, feature = "cpsat"))]
 mod tests_packet_field_lease;
 pub(crate) mod pack_xor;
+pub(crate) mod xor_masks;
 pub(crate) mod packet_grandchild_bank;
+pub(crate) mod packet_payload_choice;
+#[cfg(feature = "cpsat")]
+pub(crate) mod packed_xor_choice;
 pub mod report;
 pub mod rule;
 pub(crate) mod route_produced_lanes;
@@ -134,7 +150,11 @@ pub use values::{Address, Assumption, MemoryLayout, ValueFacts};
 pub use values_only::{apply_values_only, IndexStoreSite, ValuesOnlyRule};
 
 mod address_bounds;
+mod constant_proofs;
 mod cursor_mask;
+pub mod origin_delta;
+pub(crate) mod origin_apply;
+mod origin_metadata;
 pub mod shared_route;
 
 #[cfg(test)]
@@ -142,3 +162,7 @@ mod tests_conditional_window;
 
 #[cfg(test)]
 mod tests_cross_round_bank;
+#[cfg(all(test, feature = "cpsat"))]
+mod tests_semantic_splat;
+#[cfg(feature = "cpsat")]
+pub(crate) mod semantic_splat;

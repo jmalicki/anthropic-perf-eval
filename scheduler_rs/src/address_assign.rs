@@ -86,6 +86,7 @@
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
+use crate::kernel_builder::alternating_splat::{self, AlternatingSplat};
 use crate::kernel_builder::packet_select::{self, PacketSelect};
 use crate::types::{EmissionPhase, LiveInterval, Opcode, Operand, SsaOp, VReg, VarType, VLEN};
 
@@ -238,9 +239,10 @@ impl LivenessDef for OpLiveness<'_> {
     fn dest_write_interval(&self, op: &SsaOp, ctx: &LivenessContext<'_>) -> Option<(i32, i32)> {
         op.dest?; // only called when dest is some; return type allows None for consistency
                   // SelectChoice FMA (no delta): FMA writes at cycle+1
-        let (first, last) = if op.opcode == Opcode::SelectChoice
-            && ctx.select_fma_ops.contains(&op.id)
-            && op.sub_temp_vreg.is_some()
+        let (first, last) = if let Some(splat) = &op.vector_literal_splat {
+            let first = splat.lanes.iter().map(|&(_, cycle)| cycle).min().unwrap_or(op.cycle);
+            (first, op.cycle)
+        } else if op.opcode == Opcode::SelectChoice && ctx.select_fma_ops.contains(&op.id) && op.sub_temp_vreg.is_some()
         {
             (op.cycle + 1, op.cycle + 1)
         } else if let Some(cycles) = ctx.shifted_alu_cycles.get(&op.id) {
@@ -983,6 +985,7 @@ pub fn assign_addresses(ops: &[SsaOp], config: &AddressAssignConfig) -> Result<A
     let mut spans = compute_value_spans(&intervals, &last_write_cycles(ops, config));
     let selects = packet_select::selections(ops).map(PacketSelect::parse).collect::<Result<Vec<_>, _>>()?;
     let mut windows = Vec::new();
+    let mut window_members = Vec::new();
     if !selects.is_empty() {
         for (source, target, kind) in packet_select::scratch_edges(ops, &config.vector_group_lanes)? {
             if ops[source].cycle + kind.latency() > ops[target].cycle {
@@ -1002,10 +1005,30 @@ pub fn assign_addresses(ops: &[SsaOp], config: &AddressAssignConfig) -> Result<A
                 hi = hi.max(end);
             }
             windows.push(((lo, hi), select.width()));
+            window_members.push(
+                select.packets.into_iter().enumerate().map(|(i, value)| (value, select.packet_offset(i))).collect(),
+            );
         }
     }
+    let splat_windows = alternating_splat::windows(ops)?;
+    let has_splat_windows = !splat_windows.is_empty();
+    for window in splat_windows {
+        let mut lo = i64::MAX;
+        let mut hi = i64::MIN;
+        for &(value, _) in &window.members {
+            if config.fixed_vregs.contains_key(&value) {
+                return Err(format!("cannot move fixed splat source {value:?} into its scratch window"));
+            }
+            let (start, end) =
+                spans.remove(&value).ok_or_else(|| format!("missing scratch span for splat source {value:?}"))?;
+            lo = lo.min(start);
+            hi = hi.max(end);
+        }
+        windows.push(((lo, hi), window.width));
+        window_members.push(window.members);
+    }
     let pool_peaks = pool_peaks_with_windows(&spans, &config.fixed_vregs, &windows);
-    let peak_live = if selects.is_empty() {
+    let peak_live = if windows.is_empty() {
         compute_peak_liveness(&intervals)
     } else {
         pool_peaks.words + usize::from(config.zero_vreg.is_some())
@@ -1032,12 +1055,33 @@ pub fn assign_addresses(ops: &[SsaOp], config: &AddressAssignConfig) -> Result<A
     sorted.sort_by_key(|&(vreg, span)| (span, vreg));
 
     let mut vreg_to_addr = assign_two_pass(&sorted, config, SlotChoice::MostRecentlyFreed);
-    if !selects.is_empty() {
-        assign_packet_windows(&sorted, &selects, &windows, &mut vreg_to_addr, config)?;
-    }
+    let window_top = if windows.is_empty() {
+        None
+    } else {
+        match assign_scratch_windows(&sorted, &window_members, &windows, &mut vreg_to_addr, config) {
+            Ok(top)
+                if !has_splat_windows
+                    || vreg_to_addr.iter().all(|(v, &base)| base + v.size() as i64 <= config.budget as i64) =>
+            {
+                top
+            }
+            result if has_splat_windows => {
+                // Two-pass placement can strand holes between existing vectors.
+                // Retry in temporal order with wider windows first at each write.
+                let (replacement, top) = allocate_mixed_windows(&sorted, &window_members, &windows, config)
+                    .ok_or_else(|| {
+                        result.err().unwrap_or_else(|| "no scratch placement for alternating splats".into())
+                    })?;
+                vreg_to_addr = replacement;
+                Some(top)
+            }
+            Err(error) => return Err(error),
+            Ok(top) => top,
+        }
+    };
     // Footprint before lane aliases are added: a lane of a fixed group must not count as a
     // placed value (lanes of placed groups lie inside their group anyway).
-    let words_used = movable_words_used(&vreg_to_addr, config);
+    let words_used = movable_words_used_through(&vreg_to_addr, config, window_top);
 
     // Post-allocation: derive lane addresses from vector group base addresses.
     // Each lane VReg gets address = group_base + lane_index.
@@ -1062,7 +1106,12 @@ pub fn assign_addresses(ops: &[SsaOp], config: &AddressAssignConfig) -> Result<A
     }
 
     // Calculate statistics
-    let max_addr = vreg_to_addr.iter().map(|(vreg, &addr)| addr + vreg.size() as i64 - 1).max().unwrap_or(0);
+    let max_addr = vreg_to_addr
+        .iter()
+        .map(|(vreg, &addr)| addr + vreg.size() as i64 - 1)
+        .chain(window_top.map(|end| end - 1))
+        .max()
+        .unwrap_or(0);
 
     // Mark budget exceeded if we use any address at or above `budget`, the size of the scratch
     // memory (caller may still use result). Liveness alone cannot catch this: the peak can be
@@ -1094,13 +1143,13 @@ pub fn assign_addresses(ops: &[SsaOp], config: &AddressAssignConfig) -> Result<A
 /// Bind each packet window in the normal allocation's word-time holes. This
 /// includes values written before the window and read after it. Reserving the
 /// full window also protects the ignored select lanes and any leading padding.
-fn assign_packet_windows(
+fn assign_scratch_windows(
     outside: &[(VReg, (i64, i64))],
-    selects: &[PacketSelect],
+    window_members: &[Vec<(VReg, usize)>],
     windows: &[((i64, i64), usize)],
     addresses: &mut HashMap<VReg, i64>,
     config: &AddressAssignConfig,
-) -> Result<(), String> {
+) -> Result<Option<i64>, String> {
     let mut occupied = vec![Vec::new(); config.budget];
     let mut reserve = |base: i64, width: usize, span: (i64, i64)| {
         for word in base as usize..(base as usize + width).min(config.budget) {
@@ -1113,23 +1162,66 @@ fn assign_packet_windows(
     for &(reg, span) in outside {
         reserve(addresses[&reg], reg.size(), span);
     }
-    for (select, &(span, width)) in selects.iter().zip(windows) {
-        let words = &occupied[config.start_addr as usize..];
+    let mut top = None;
+    for (members, &(span, width)) in window_members.iter().zip(windows) {
+        let words = occupied.get(config.start_addr as usize..).unwrap_or_default();
         let has_hole = |window: &[Vec<(i64, i64)>]| {
             window.iter().all(|word| word.iter().all(|&(lo, hi)| hi < span.0 || span.1 < lo))
         };
         let offset = words.windows(width).position(has_hole).ok_or_else(|| {
-            format!("no {width}-word scratch window for {:?} over issue {}–{}", select.dest, span.0 / 2, span.1 / 2)
+            format!("no {width}-word scratch window for {:?} over issue {}–{}", members[0].0, span.0 / 2, span.1 / 2)
         })?;
         let base = config.start_addr as usize + offset;
         for word in &mut occupied[base..base + width] {
             word.push(span);
         }
-        for (index, packet) in select.packets.iter().enumerate() {
-            addresses.insert(*packet, (base + select.packet_offset(index)) as i64);
+        for &(value, offset) in members {
+            addresses.insert(value, (base + offset) as i64);
         }
+        top = top.max(Some((base + width) as i64));
     }
-    Ok(())
+    Ok(top)
+}
+
+/// First-fit on actual scratch word spans, used if vector-first placement cannot
+/// leave a contiguous hole for one of the wider windows.
+fn allocate_mixed_windows(
+    outside: &[(VReg, (i64, i64))],
+    members: &[Vec<(VReg, usize)>],
+    windows: &[((i64, i64), usize)],
+    config: &AddressAssignConfig,
+) -> Option<(HashMap<VReg, i64>, i64)> {
+    let mut allocations: Vec<_> = windows.iter().copied().zip(members.iter().cloned()).collect();
+    allocations.extend(
+        outside
+            .iter()
+            .filter(|(value, _)| !config.fixed_vregs.contains_key(value))
+            .map(|&(value, span)| ((span, value.size()), vec![(value, 0)])),
+    );
+    allocations.sort_by_key(|&(((start, end), width), ref members)| (start, Reverse(width), end, members[0].0));
+
+    let mut addresses = config.fixed_vregs.clone();
+    let mut end_at = vec![i64::MIN; config.budget];
+    for (&value, &base) in &addresses {
+        end_at.get_mut(usize::try_from(base).ok()?..usize::try_from(base).ok()? + value.size())?.fill(i64::MAX);
+    }
+    let start_addr = usize::try_from(config.start_addr).ok()?;
+    let mut top = start_addr;
+    for (((start, end), width), members) in allocations {
+        let mut free = 0;
+        let base = end_at.get(start_addr..)?.iter().position(|&busy_end| {
+            free = if busy_end < start { free + 1 } else { 0 };
+            free == width
+        })? + start_addr
+            + 1
+            - width;
+        end_at[base..base + width].fill(end);
+        for (value, offset) in members {
+            addresses.insert(value, (base + offset) as i64);
+        }
+        top = top.max(base + width);
+    }
+    Some((addresses, top as i64))
 }
 
 /// Two-pass allocator: vectors in 8-word slots by interval colouring, then scalars in any word
@@ -1305,10 +1397,19 @@ fn assign_two_pass(
 /// Words in `[start_addr, top)` that no fixed VReg occupies, `top` being one past the highest
 /// word of a non-fixed value; 0 when no non-fixed value was placed.
 fn movable_words_used(vreg_to_addr: &HashMap<VReg, i64>, config: &AddressAssignConfig) -> usize {
+    movable_words_used_through(vreg_to_addr, config, None)
+}
+
+fn movable_words_used_through(
+    vreg_to_addr: &HashMap<VReg, i64>,
+    config: &AddressAssignConfig,
+    reserved_top: Option<i64>,
+) -> usize {
     let top = vreg_to_addr
         .iter()
         .filter(|(v, _)| !config.fixed_vregs.contains_key(v))
         .map(|(v, &a)| a + v.size() as i64)
+        .chain(reserved_top)
         .max();
     let Some(top) = top else { return 0 };
     // Union of the fixed ranges clipped to [start_addr, top): fixed VRegs may overlap (a fixed
@@ -1479,11 +1580,17 @@ use arrayvec::ArrayVec;
 
 /// Lower an SsaOp to a concrete Op using the VReg -> address mapping.
 pub fn lower_ssa_op(ssa_op: &SsaOp, vreg_to_addr: &HashMap<VReg, i64>) -> Result<Op, String> {
-    if ssa_op.opcode == Opcode::DemandedPacketSelect {
-        let select = PacketSelect::parse(ssa_op)?;
-        let [left, right] = select.arm_bases(vreg_to_addr)?;
-        let cond = vreg_to_addr[&select.predicate];
-        let dest = vreg_to_addr[&select.dest];
+    let select = match ssa_op.opcode {
+        Opcode::DemandedPacketSelect => {
+            let select = PacketSelect::parse(ssa_op)?;
+            let [left, right] = select.arm_bases(vreg_to_addr)?;
+            Some([vreg_to_addr[&select.predicate], left, right])
+        }
+        Opcode::AlternatingSplat => Some(AlternatingSplat::parse(ssa_op)?.bases(vreg_to_addr)?),
+        _ => None,
+    };
+    if let Some([cond, left, right]) = select {
+        let dest = vreg_to_addr[&ssa_op.dest.expect("validated select output")];
         return Ok(Op {
             id: ssa_op.id,
             engine: ssa_op.engine,
@@ -1555,6 +1662,20 @@ pub fn lower_ssa_op(ssa_op: &SsaOp, vreg_to_addr: &HashMap<VReg, i64>) -> Result
         }
     }
 
+    if let Some(offset) = ssa_op.vstore_view {
+        let [_, Operand::VReg(source)] = ssa_op.srcs.as_slice() else {
+            return Err("demanded VSTORE needs one vector source".into());
+        };
+        if ssa_op.opcode != Opcode::Vstore || !source.is_vector() || usize::from(offset) + 2 > VLEN {
+            return Err("invalid demanded VSTORE source view".into());
+        }
+        let shifted = vreg_to_addr[source] + i64::from(offset);
+        if !(0..=crate::architecture::anthropic_perf_eval::SCRATCH_SIZE as i64 - VLEN as i64).contains(&shifted) {
+            return Err(format!("demanded VSTORE source at {shifted} needs eight in-range scratch words"));
+        }
+        slot[2] = SlotVal::Int(shifted);
+    }
+
     // Debug: print resulting slot for vstore
     if debug && ssa_op.opcode == Opcode::Vstore {
         let slot_vals: Vec<String> = slot
@@ -1569,12 +1690,13 @@ pub fn lower_ssa_op(ssa_op: &SsaOp, vreg_to_addr: &HashMap<VReg, i64>) -> Result
 
     // Build reads set
     let mut reads: HashSet<i64> = HashSet::new();
-    for src in &ssa_op.srcs {
+    for (source_index, src) in ssa_op.srcs.iter().enumerate() {
         if let Operand::VReg(vreg) = src {
             if let Some(&addr) = vreg_to_addr.get(vreg) {
                 if vreg.is_vector() {
+                    let first = if source_index == 1 { ssa_op.vstore_view.unwrap_or(0) } else { 0 };
                     for i in 0..VLEN as i64 {
-                        reads.insert(addr + i);
+                        reads.insert(addr + i64::from(first) + i);
                     }
                 } else {
                     reads.insert(addr);
@@ -2339,6 +2461,22 @@ mod tests {
         if let SlotVal::Int(dest) = &lowered.slot[1] {
             assert_eq!(*dest, 102);
         }
+    }
+
+    #[test]
+    fn test_lower_ssa_op_checks_entire_vstore_view() {
+        let address = VReg::scalar(1);
+        let packet = VReg::vector(2);
+        let mut view =
+            SsaOp::new(0, Engine::Store, Opcode::Vstore, None, vec![Operand::VReg(address), Operand::VReg(packet)]);
+        view.vstore_view = Some(4);
+        let end = crate::architecture::anthropic_perf_eval::SCRATCH_SIZE as i64;
+        let mut scratch = HashMap::from([(address, 1), (packet, end - 12)]);
+        let lowered = lower_ssa_op(&view, &scratch).unwrap();
+        assert!(matches!(lowered.slot[2], SlotVal::Int(word) if word == end - 8));
+        assert_eq!(lowered.reads, [1].into_iter().chain(end - 8..end).collect());
+        scratch.insert(packet, end - 11);
+        assert!(lower_ssa_op(&view, &scratch).unwrap_err().contains("eight in-range"));
     }
 
     #[test]

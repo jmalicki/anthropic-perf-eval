@@ -127,6 +127,42 @@ for split in (False, True):
     subprocess.run([sys.executable, "-c", code], check=True)
 
 
+def test_schedule_hint_transfers_real_clocks_without_pinning_the_arm():
+    code = r"""
+from dataclasses import replace
+
+from solver.control_dispatch.schedule import IssueGraph, ScheduleHint, choose_schedule
+
+common = IssueGraph(((('flow', 1),),), ())
+expensive = IssueGraph(((('flow', 1),),) * 3, ((0, 1, 1), (1, 2, 1)))
+cheaper = IssueGraph(((('flow', 1),),), (), ((0, 0),))
+capacity = {'flow': 1}
+options = dict(horizon=6, budget=0.05, resource_groups=True, prefer_floor=True)
+
+forced = choose_schedule({'expensive': expensive}, common, capacity, **options)
+hint = ScheduleHint.from_result(forced)
+assert forced['cycles'] == 4
+arms = {'expensive': expensive, 'cheap': cheaper}
+opened = choose_schedule(arms, common, capacity, start_hint=hint, **options)
+assert (opened['status'], opened['cycles'], opened['implementation']) == ('OPTIMAL', 2, 'cheap')
+assert opened['shared_ticks'] == [1] and opened['implementation_ticks'] == [0]
+
+for bad, reason in (
+    (replace(hint, shared_ticks=()), 'issue coordinates'),
+    (replace(hint, shared_ticks=hint.implementation_ticks[:1]), 'engine capacity'),
+    (replace(hint, implementation_ticks=hint.implementation_ticks[::-1]), 'issue dependency'),
+    (replace(hint, implementation='missing'), 'admitted implementation'),
+):
+    try:
+        choose_schedule(arms, common, capacity, start_hint=bad, **options)
+    except ValueError as err:
+        assert reason in str(err)
+    else:
+        raise AssertionError(f'invalid schedule hint: {bad!r}')
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
 def test_boundary_tiebreak_preserves_makespan_and_advances_shared_issue():
     code = r"""
 from solver.control_dispatch.boundary import BoundaryArm, solve_region

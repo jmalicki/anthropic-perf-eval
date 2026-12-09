@@ -93,6 +93,41 @@ def test_rejects_linear_carry_into_a_bilinear_record():
         build_tick_tock_kernel_ssa(**args_to_build_kwargs(**options), emit_only=True)
 
 
+def test_reuses_the_linear_ancestor_through_a_bilinear_record(tmp_path):
+    import json
+
+    from scripts.research.r5_signed_address import census, region
+    from verification.kernel_dataflow import check, format_report
+
+    shallow, deep = _records(strides=[24, -24], offset=48)
+    shallow["stride"] = deep["bilinear"]["source_stride"] = 3
+    deep["digit_flow"] = True
+    records = [shallow, deep, {"depth": 7, "offset": 120, "fields": [2, 0, 1], "lease_values": True}]
+    options = _options(
+        forest_height=8,
+        rounds=9,
+        packet_records=records,
+        packet_address_reuse_prefix=[0, 0, 0, 0, 0, 0, 0, 32, 0],
+        packet_address_full_bias_sites=[[7, group] for group in range(8)],
+    )
+    output = tmp_path / "schedule.json"
+    instructions, stats = build_tick_tock_kernel_ssa(
+        **(args_to_build_kwargs(output_json=str(output), **options) | {"verbose": False})
+    )
+    assert not stats["budget_exceeded"]
+    schedule = json.loads(output.read_text())
+    ops = {op["id"]: op for op in schedule["ssa_ops"]}
+    routes = census(schedule)[7]
+    assert len(routes) == 32
+    for route in routes:
+        assert route["address_ops"]["multiply_add"] == (3 if route["group"] < 8 else 4)
+        (ancestor,) = route["input_producers"]["multiply_add"]
+        assert region(ops[ancestor]) == (3, route["group"], "tree_access:gather")
+    report = check(instructions, schedule)
+    assert report.ok, format_report(report)
+    _replay_values(instructions, options)
+
+
 def test_rejects_bilinear_blocks_overlapping_encoded_gather_values():
     shallow, deep = _records(strides=[-96, 32], offset=128)
     shallow["lease_values"] = deep["lease_values"] = True
@@ -148,3 +183,53 @@ def test_native_signed_product_parent_discovery_and_replay(tmp_path, depth, batc
             build_tick_tock_kernel_ssa(
                 **args_to_build_kwargs(**(options | {"packet_records": incompatible})), emit_only=True
             )
+
+
+def test_terminal_scratch_rejects_scattered_signed_product_rows():
+    from solver.count_bounds.record_layouts import propose
+
+    options = _options(
+        packet_records=None,
+        forest_height=6,
+        batch_size=168,
+        rounds=12,
+        select_bit_source="path",
+        greedy_barriers="none",
+        greedy_groups_in_flight=8,
+    )
+    _, recipes = propose(options, depth_filter=3)[3]
+    records = recipes["signed-product/parent-cursor"]["packet_records"]
+    trial = options | {"packet_records": records}
+    kwargs = args_to_build_kwargs(**trial) | {"verbose": False}
+    instructions, stats = build_tick_tock_kernel_ssa(**kwargs)
+    assert not stats["budget_exceeded"]
+    _replay_values(instructions, trial)
+    with pytest.raises(ValueError, match="shallow scratch selection needs a terminal packed"):
+        build_tick_tock_kernel_ssa(**kwargs, emit_only=True, _shallow_scratch_groups=[0])
+
+
+def test_bilinear_selects_the_low_signed_digit(tmp_path):
+    """The signed digit can reuse the low bit while strided readers still need it."""
+    import json
+
+    from verification.kernel_dataflow import check, format_report
+
+    records = _records()
+    records[1]["digit_flow"] = True
+    options = _options(packet_records=records, packet_strided_selects=[[r, g, 2] for r in (4, 6) for g in range(32)])
+    out = tmp_path / "schedule.json"
+    instructions, stats = build_tick_tock_kernel_ssa(
+        **(args_to_build_kwargs(output_json=str(out), **options) | {"verbose": False})
+    )
+    assert not stats["budget_exceeded"]
+    schedule = json.loads(out.read_text())
+    digit_choices = [
+        op
+        for op in schedule["ssa_ops"]
+        if op["opcode"] == "select_choice" and (op.get("region") or {}).get("round") == 5
+    ]
+    # Each group offers a step select and a signed low-digit select.
+    assert len(digit_choices) == 2 * options["batch_size"] // 8
+    report = check(instructions, schedule)
+    assert report.ok, format_report(report)
+    _replay_values(instructions, options)

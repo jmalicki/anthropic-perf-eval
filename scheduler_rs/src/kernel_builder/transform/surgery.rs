@@ -206,7 +206,7 @@ pub(super) fn recompute_alternatives(ops: &[SsaOp], zero: bool, foreign: impl Fn
 ///
 /// A value named in a kept op's `keep_live` is kept too (with what it reads).
 /// The private copy appends those entries to `srcs` for the common DCE walk.
-fn dce_live(ops: &[SsaOp], program: &SsaProgram) -> Vec<bool> {
+pub(super) fn dce_live(ops: &[SsaOp], program: &SsaProgram) -> Vec<bool> {
     let mut ops: Vec<SsaOp> = ops.to_vec();
     let mut vreg_def: HashMap<VReg, usize> = HashMap::new();
     for (i, op) in ops.iter_mut().enumerate() {
@@ -418,6 +418,11 @@ impl Surgery {
     /// The original program's vector groups.
     pub fn lanes(&self) -> &HashMap<VReg, Vec<VReg>> {
         &self.program.vector_group_lanes
+    }
+
+    /// Reserve consecutive VReg IDs for operations built outside the editor.
+    pub(super) fn reserve_vregs(&mut self, count: u32) {
+        self.next_vreg_id += count;
     }
 
     /// A VReg never used before.

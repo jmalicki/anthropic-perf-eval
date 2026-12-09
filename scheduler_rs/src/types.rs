@@ -222,6 +222,9 @@ pub enum Opcode {
     /// SSA-only FLOW operation with four live lanes from overlapping packet loads.
     /// Operands are predicate, four packet vectors in lane order, and lane parity.
     DemandedPacketSelect = 36,
+
+    /// SSA-only FLOW slot reading an alternating mask and four copies of one scalar.
+    AlternatingSplat = 37,
 }
 
 impl Opcode {
@@ -308,6 +311,7 @@ impl Opcode {
             Opcode::SelectChoice => "select_choice",
             Opcode::Pause => "pause",
             Opcode::DemandedPacketSelect => "demanded_packet_select",
+            Opcode::AlternatingSplat => "alternating_splat",
         }
     }
 
@@ -350,6 +354,14 @@ pub enum VecConstEncoding {
     /// One VALU op on other constant vectors, named by value (resolved to the broadcasts of
     /// those values, as scalar `ConstEncoding`s name theirs): `d = op(values...)`.
     Derive { opcode: Opcode, operands: Vec<i64> },
+}
+
+/// Native schedule for a vector literal materialized into its contiguous lanes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VectorLiteralSplat {
+    pub value: i64,
+    /// Physical lane order, each with its actual LOAD or FLOW issue cycle.
+    pub lanes: Vec<(Engine, i32)>,
 }
 
 // ============================================================================
@@ -1391,6 +1403,8 @@ pub struct SsaOp {
     /// other op and on broadcasts nothing is offered for (then the broadcast lowers as today).
     /// The scheduler picks one per op (CP-SAT); until that model exists, `Broadcast` is used.
     pub vector_const_alternatives: Option<Vec<VecConstEncoding>>,
+    /// Selected by CP-SAT. Its logical SSA issue cycle is the last lane write.
+    pub vector_literal_splat: Option<VectorLiteralSplat>,
 
     /// Source location for debugging (file:line where this op was emitted)
     pub source: Option<&'static std::panic::Location<'static>>,
@@ -1426,6 +1440,8 @@ pub struct SsaOp {
     /// Points to the original SelectChoice op's ID.
     /// None for regular ops or the SelectChoice op itself.
     pub select_choice_parent: Option<usize>,
+    /// Direct delta SelectChoice proved by the parallel mux pass.
+    pub parallel_mux_choice: bool,
 
     /// For SelectChoice ops WITHOUT delta: VReg to hold the sub temp result.
     /// When FMA path is chosen without a precomputed delta, we emit:
@@ -1448,12 +1464,18 @@ pub struct SsaOp {
     /// Internally emitted equal packet address pending late substitution.
     /// Its defining VReg is the sole keep_live entry on this address op.
     pub(crate) packet_address_alternative: bool,
+    /// Authenticated predicates of an emitted four-field bank reload.
+    pub(crate) packet_bank_predicates: Option<(VReg, VReg)>,
 
     /// Main-memory words this op reads or writes, set by the emitter on every op that touches
     /// main memory (`load`, `vload`, `load_offset`, `store`, `vstore`). `None` on every other
     /// op. A memory op without a location is an error in `compute_memory_dependencies`: memory
     /// edges are exact, never conservative. See [`MemLocation`].
     pub mem_loc: Option<MemLocation>,
+    /// VSTORE source view starting at this lane of its loaded source vector.
+    /// Only the first two view words are observed. The instruction still reads
+    /// and writes eight words; the emitter proves the other writes dead.
+    pub(crate) vstore_view: Option<u8>,
 
     /// VSTORE-only read-lane mask whose values were proved unobservable. The full physical
     /// store and contiguous eight-word scratch source remain required.
@@ -1642,6 +1664,8 @@ pub enum MemOffset {
     Range { lo: i64, hi: i64 },
     /// A data-dependent offset with exactly two possible starts in the same region.
     Pair { first: i64, second: i64 },
+    /// `count` possible starts spaced by a positive `pitch` from `first`.
+    Strided { first: i64, pitch: u32, count: u32 },
 }
 
 /// Main-memory words an op accesses: a region, the first word's offset in it and the number
@@ -1669,14 +1693,17 @@ impl MemLocation {
         Self { region, offset: MemOffset::Range { lo, hi }, width: 1 }
     }
 
-    /// Half-open range `[first, end)` of words, relative to the region base, that this access
-    /// may touch.
+    /// Half-open hull of the words this access may touch.
     pub fn word_range(&self) -> (i64, i64) {
         let w = self.width as i64;
         match self.offset {
             MemOffset::Const(k) => (k, k + w),
             MemOffset::Range { lo, hi } => (lo, hi - 1 + w),
             MemOffset::Pair { first, second } => (first.min(second), first.max(second) + w),
+            MemOffset::Strided { first, pitch, count } => {
+                if count == 0 { return (first, first); }
+                (first, first + i64::from(pitch) * i64::from(count - 1) + w)
+            }
         }
     }
 
@@ -1703,6 +1730,7 @@ impl MemLocation {
                 MemOffset::Const(word) => MemOffset::Const(word + delta),
                 MemOffset::Range { lo, hi } => MemOffset::Range { lo: lo + delta, hi: hi + delta },
                 MemOffset::Pair { first, second } => MemOffset::Pair { first: first + delta, second: second + delta },
+                MemOffset::Strided { first, pitch, count } => MemOffset::Strided { first: first + delta, pitch, count },
             };
             return self.may_alias(&Self { region: self.region, offset, width: other.width });
         }
@@ -1727,7 +1755,36 @@ impl MemLocation {
         }
         let (a0, a1) = self.word_range();
         let (b0, b1) = other.word_range();
-        a0 < b1 && b0 < a1
+        if a0 >= a1 || b0 >= b1 || a0 >= b1 || b0 >= a1 {
+            return false;
+        }
+        match (self.offset, other.offset) {
+            (MemOffset::Strided { first, pitch, count }, MemOffset::Strided { count: other_count, .. }) => {
+                if other_count < count {
+                    return other.may_alias(self);
+                }
+                (0..count).any(|i| {
+                    let start = first + i64::from(pitch) * i64::from(i);
+                    other.overlaps_strided_window(start, start + i64::from(self.width))
+                })
+            }
+            (MemOffset::Strided { .. }, _) => self.overlaps_strided_window(b0, b1),
+            (_, MemOffset::Strided { .. }) => other.overlaps_strided_window(a0, a1),
+            _ => true,
+        }
+    }
+
+    fn overlaps_strided_window(&self, lo: i64, hi: i64) -> bool {
+        let MemOffset::Strided { first, pitch, count } = self.offset else {
+            unreachable!("expected strided access");
+        };
+        // One strided start overlaps [lo, hi) iff it belongs to
+        // [lo - width + 1, hi). Test the first possible start in that interval.
+        let distance = (lo - i64::from(self.width) + 1 - first).max(0);
+        let pitch = i64::from(pitch);
+        let index = if pitch == 0 { 0 } else { (distance + pitch - 1) / pitch };
+        let start = first + index * pitch;
+        index < i64::from(count) && start < hi && lo < start + i64::from(self.width)
     }
 }
 
@@ -1807,6 +1864,7 @@ impl SsaOp {
             cycle: -1,
             produces_constant: None,
             vector_const_alternatives: None,
+            vector_literal_splat: None,
             source: None,
             var_type: None,
             source_info: None,
@@ -1814,13 +1872,16 @@ impl SsaOp {
             const_alternatives: None,
             needs_subtraction: true, // Default: subtraction needed (false_val != 0)
             delta_vreg: None,        // Default: no precomputed delta
+            parallel_mux_choice: false,
             select_choice_parent: None, // Default: not part of SelectChoice expansion
             sub_temp_vreg: None, // Default: no sub temp needed (set for SelectChoice without delta)
             trace_id: None,
             keep_live: None,
             packet_address_alternative: false,
+            packet_bank_predicates: None,
             vstore_padding: 0,
             mem_loc: None,
+            vstore_view: None,
             mem_deps: Vec::new(),
             region: None,
             earliest_issue: None,

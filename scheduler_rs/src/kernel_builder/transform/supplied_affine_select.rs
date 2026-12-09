@@ -444,6 +444,7 @@ fn offer_mode(
     let mut append = |op: &SsaOp, inline: &str, alternate| {
         let dest = op.dest.expect("a matched calculation defines a vector");
         groups.push(AltGroup {
+            conditional_scratch_input: None,
             inline_ops: vec![op.id],
             outputs: vec![dest],
             address_bindings: Vec::new(),

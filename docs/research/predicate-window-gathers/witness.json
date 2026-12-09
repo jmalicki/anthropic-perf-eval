@@ -1,0 +1,85 @@
+{
+  "calendar": {
+    "also_has_direct_load_exchange": 53,
+    "also_has_free_load_slot": 0,
+    "best_inserted_bundles_2": 57,
+    "best_inserted_bundles_3": 138,
+    "can_issue_before_predicate_available": 230,
+    "scalar_mux_best_inserted_bundles_3": 3,
+    "scalar_mux_best_inserted_bundles_4": 3
+  },
+  "demanded_lanes": {
+    "(4, 5, 6, 7)": 1,
+    "(5, 6, 7)": 243
+  },
+  "exclusions_by_header": [
+    {
+      "lane_outside_window": 12
+    },
+    {
+      "lane_outside_window": 12
+    }
+  ],
+  "input_bundles": 887,
+  "sites": 244,
+  "source_sha256": "e3051ea5a935a437424aaebf38814e38a689d361c9530e1486bb598c28f4ccc6",
+  "witness": {
+    "additional_bundles": 2,
+    "delayed_load": null,
+    "early_load_source_tick": 296,
+    "frames": [
+      {
+        "header": 7,
+        "protected_words": 2054,
+        "statically_checked_bundles": 889
+      },
+      {
+        "header": 8,
+        "protected_words": 2055,
+        "statically_checked_bundles": 889
+      }
+    ],
+    "inserted_mux_lanes": [],
+    "lanes": [
+      5,
+      6,
+      7
+    ],
+    "packed_select": {
+      "broadcast_tick": 305,
+      "insert_broadcast_before_tick": false,
+      "insert_select_after_tick": true,
+      "predicate_vector": 1288,
+      "select_tick": 317,
+      "temporary": 1257
+    },
+    "predicate_write_source_tick": 304,
+    "replays": [
+      {
+        "cycles": 889,
+        "header_words": 7,
+        "seed": 123
+      },
+      {
+        "cycles": 889,
+        "header_words": 7,
+        "seed": 9241
+      },
+      {
+        "cycles": 889,
+        "header_words": 8,
+        "seed": 123
+      },
+      {
+        "cycles": 889,
+        "header_words": 8,
+        "seed": 9241
+      }
+    ],
+    "selects_at_existing_dates": {},
+    "source_load_tick": 317,
+    "stride": -4,
+    "tape_sha256": "4a3bd45a620d3e4f9117b8c9a8aab51185180b035e764a348c9a309cf7abb4df",
+    "temporary": 1257
+  }
+}
