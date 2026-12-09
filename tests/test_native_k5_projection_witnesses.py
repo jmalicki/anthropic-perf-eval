@@ -22,6 +22,7 @@ def read_inputs():
     return raw, original, repaired
 
 
+@pytest.mark.deep  # Replays archived research inputs (docs/research); deep tier (CLAUDE.md, test tiers).
 def test_all_81_repaired_witnesses_and_source_bit_changes():
     raw, original, repaired = read_inputs()
     result = REPLAY(raw, repaired, original)
@@ -30,6 +31,7 @@ def test_all_81_repaired_witnesses_and_source_bit_changes():
     assert result["alu_counts_by_v"] == {"12": {35: 24, 36: 2, 37: 1}, "13": {27: 26, 28: 1}, "14": {19: 27}}
 
 
+@pytest.mark.deep  # Replays archived research inputs (docs/research); deep tier (CLAUDE.md, test tiers).
 def test_release_choice_replay_distinguishes_selected_and_issued_ternary_alu():
     raw, _, _ = read_inputs()
     study = runpy.run_path(str(STUDY / "k5_release_choice.py"))
@@ -47,6 +49,7 @@ def test_release_choice_replay_distinguishes_selected_and_issued_ternary_alu():
     assert result["selected_ternary_alu_outside_startup"] == {"c2167": 27, "c28": 27, "c50": 18}
 
 
+@pytest.mark.deep  # Replays archived research inputs (docs/research); deep tier (CLAUDE.md, test tiers).
 def test_replay_rejects_missing_or_changed_cases():
     raw, original, repaired = read_inputs()
     bad = list(repaired)
@@ -65,6 +68,7 @@ def test_replay_rejects_missing_or_changed_cases():
         REPLAY(raw, bad, original)
 
 
+@pytest.mark.deep  # Replays archived research inputs (docs/research); deep tier (CLAUDE.md, test tiers).
 def test_repair_producer_reconstructs_first_archived_case():
     raw, original, repaired = read_inputs()
     state = REPAIR["prepare"](raw)
@@ -77,9 +81,9 @@ def test_repair_producer_reconstructs_first_archived_case():
     [
         (0, "width", 5, "original receipt geometry"),
         (0, "sites", [0, 1, 2], "original receipt ternary"),
-        (0, "source_mode_indices", [[0], [1], [2]], "original receipt ternary"),
+        pytest.param(0, "source_mode_indices", [[0], [1], [2]], "original receipt ternary", marks=pytest.mark.deep),
         (1, "status", "INFEASIBLE", "original receipt contains"),
-        (1, "alu", -99, "original receipt service count"),
+        pytest.param(1, "alu", -99, "original receipt service count", marks=pytest.mark.deep),
     ],
 )
 def test_original_comparison_metadata_cannot_be_forged(location, field, value, message):

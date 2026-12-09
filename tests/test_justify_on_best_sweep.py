@@ -1,7 +1,7 @@
 """The justification sweep of docs/CRITICAL_PATH.md is reproducible: rebuilding every row of
 docs/emission_plans/justify_on_best_sweep.json (scripts/justify_on_best_sweep.py; 16-round
 greedy builds, each proved and validated) gives the recorded cycles, and failures stay
-failures. 62 builds: CI only."""
+failures. 62 builds: deep tier (daily), with test_recorded_sweep_holds_the_doc_headline on every PR."""
 
 import json
 import os
@@ -15,6 +15,7 @@ from scripts import justify_on_best_sweep as sweep  # noqa: E402
 
 
 @pytest.mark.ci_only
+@pytest.mark.deep  # 161 s in CI; the headline rows are pinned on every PR by test_justify_on_best_pin.py
 @pytest.mark.timeout(600)  # 62 builds, about 70 s in CI: above the global 120 s on a slow runner
 def test_justify_on_best_sweep_reproduces_the_recorded_rows():
     with open(sweep.DATA) as f:

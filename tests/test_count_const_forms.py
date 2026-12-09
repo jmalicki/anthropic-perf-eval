@@ -220,11 +220,17 @@ def test_reduced_stage2_keeps_every_optimal_encoding_with_alu_forms(kernel_2r16)
     assert cmp["same_set"]
 
 
-def test_whole_program_free_const_choice_is_certified_only_with_alu_forms(kernel_2r16):
+def test_whole_program_free_const_choice_is_refused_without_alu_forms(kernel_2r16):
     from solver.count_bounds import pipeline
 
     with pytest.raises(from_ssa.CutRefused, match="ALU-derived"):
         pipeline.stage1(kernel_2r16)
+
+
+@pytest.mark.deep  # a min and a max CP-SAT solve per count record (69 s in CI with the refusal)
+def test_whole_program_free_const_choice_is_certified_with_alu_forms(kernel_2r16):
+    from solver.count_bounds import pipeline
+
     cert = pipeline.stage1(kernel_2r16, time_limit=0.1, det_time=0.1, forms=("load", "add_imm", "alu"))
     assert cert["U"] is not None and "contradiction" not in cert
 

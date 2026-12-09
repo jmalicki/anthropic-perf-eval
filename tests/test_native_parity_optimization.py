@@ -5,6 +5,11 @@ from hashlib import sha256
 import subprocess
 import sys
 
+import pytest
+
+# Replays archived research inputs (docs/research); deep tier (CLAUDE.md, test tiers).
+pytestmark = pytest.mark.deep
+
 
 def test_parity_optimization_identities():
     root = Path(__file__).resolve().parents[1]

@@ -5,6 +5,8 @@ import importlib.util
 import json
 from pathlib import Path
 
+import pytest
+
 
 def test_deficit_factorization_matches_weighted_floor():
     import z3
@@ -22,6 +24,7 @@ def test_deficit_factorization_matches_weighted_floor():
         assert solver.check() == z3.unsat
 
 
+@pytest.mark.deep  # Replays archived research inputs (docs/research); deep tier (CLAUDE.md, test tiers).
 def test_w6_witness_satisfies_nested_and_split_floors():
     root = Path(__file__).resolve().parents[1]
     folder = root / "docs/research/native-k5-startup"
@@ -59,6 +62,7 @@ def test_w6_witness_satisfies_nested_and_split_floors():
     assert sum(values[var.index] for var in factored_symbols["deficits"]) <= 3
 
 
+@pytest.mark.deep  # Replays archived research inputs (docs/research); deep tier (CLAUDE.md, test tiers).
 def test_wrong_branch_hint_is_rejected(tmp_path):
     import pytest
 

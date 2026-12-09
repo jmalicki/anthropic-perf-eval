@@ -83,6 +83,7 @@ def test_native_chain_on_both_layouts_stores_only_into_the_indices_region(layout
     assert row["contract"]["allowed"] == {"frame-preserving": True, "graded": True}
 
 
+@pytest.mark.deep  # 33 s in CI; the native chain is proved at one group on every PR (the tests above)
 def test_native_chain_matches_the_861_form_where_load_binds():
     # Four groups, background with FLOW at half: the 861 form takes 43, the gather 56.
     row = rungs.run("native-chain", 4, 480, 240, 80, 20)

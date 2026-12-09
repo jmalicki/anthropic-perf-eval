@@ -5,6 +5,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
+# Replays archived research inputs (docs/research); deep tier (CLAUDE.md, test tiers).
+pytestmark = pytest.mark.deep
+
 
 def test_native_scalar_prefix_cases():
     cases = Path(__file__).with_name("native_scalar_prefix_cases.py").resolve()
