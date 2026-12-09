@@ -1,0 +1,10 @@
+uniform pressure=false observer=false original chosen=0 cycles=6 VALU=1 FLOW=1 LOAD=5 STORE=1 scratch=9 deterministic=0.0000027758000000000006
+uniform pressure=false observer=false forced chosen=1 cycles=13 VALU=0 FLOW=8 LOAD=7 STORE=10 scratch=20 deterministic=0.03592878782114195
+uniform pressure=false observer=false open chosen=0 cycles=6 VALU=1 FLOW=1 LOAD=5 STORE=1 scratch=9 deterministic=0.0014448886000000116
+uniform pressure=true observer=false original chosen=0 cycles=21 VALU=82 FLOW=1 LOAD=5 STORE=1 scratch=65 deterministic=0.00007014400000000003
+uniform pressure=true observer=false forced chosen=1 cycles=20 VALU=81 FLOW=8 LOAD=7 STORE=10 scratch=74 deterministic=0.00006162019999999989
+uniform pressure=true observer=false open chosen=1 cycles=20 VALU=81 FLOW=8 LOAD=7 STORE=10 scratch=74 deterministic=0.005698140365630118
+uniform pressure=false observer=true original chosen=0 cycles=8 VALU=1 FLOW=2 LOAD=6 STORE=2 scratch=18 deterministic=0.007418022248837249
+uniform pressure=false observer=true forced chosen=1 cycles=15 VALU=0 FLOW=9 LOAD=8 STORE=11 scratch=21 deterministic=0.04413320598306465
+uniform pressure=false observer=true open chosen=0 cycles=8 VALU=1 FLOW=2 LOAD=6 STORE=2 scratch=17 deterministic=0.0015046218000000203
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1099 filtered out

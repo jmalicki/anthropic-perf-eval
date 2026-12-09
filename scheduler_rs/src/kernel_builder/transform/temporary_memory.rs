@@ -330,6 +330,32 @@ impl TemporaryMemory {
         Ok(())
     }
 
+    /// Find original observers before and after a reversible Tree-relative block.
+    #[cfg(all(test, feature = "cpsat"))]
+    pub(super) fn reversible_tree(&self, start: i64, site: usize) -> Result<(Vec<usize>, Vec<usize>), String> {
+        let nodes = self.layout.n_nodes.ok_or("unknown tree size")?;
+        let first = start - nodes;
+        let end = first + VLEN as i64;
+        let mut earlier = Vec::new();
+        let mut later = Vec::new();
+        for access in &self.accesses {
+            let physical = access.physical.as_ref().ok_or("unproved original access extent")?;
+            // ValueFacts interprets standard ABI header pointers. Original stores must not
+            // invalidate these facts or introduce a trap before our restore.
+            if access.writes && physical.start < -nodes {
+                return Err("original might write the input header".into());
+            }
+            if physical.start < end && first < physical.end {
+                if access.index < site {
+                    earlier.push(access.index);
+                } else {
+                    later.push(access.index);
+                }
+            }
+        }
+        Ok((earlier, later))
+    }
+
     pub(super) fn has_checked_addresses(&self) -> bool {
         self.infer_bounds
     }
