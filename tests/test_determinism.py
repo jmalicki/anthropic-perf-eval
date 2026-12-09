@@ -85,7 +85,12 @@ def test_vbroadcast_elimination_model_is_reproducible(tmp_path):
     so the row's terms came out in a different order in every process (8 literals at 2x16).
     Three processes, so a chance match of two hash orders cannot hide a regression."""
     extra = [
-        "--rounds", "2", "--batch-size", "16", "--cpsat-deterministic-time", "0.2",
+        "--rounds",
+        "2",
+        "--batch-size",
+        "16",
+        "--cpsat-deterministic-time",
+        "0.2",
         "--enable-eliminate-vbroadcast",
     ]
     builds = [_build(tmp_path, tag, extra) for tag in "abc"]
