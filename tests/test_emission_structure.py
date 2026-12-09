@@ -119,6 +119,7 @@ def test_table_by_instantiation_refuses_unsupported_contexts(context):
 
 
 @pytest.mark.ci_only
+@pytest.mark.deep  # 94 s in CI; test_table_by_instantiation_equals_calibrated checks the same at batch 32 on every PR
 @pytest.mark.timeout(1800)
 def test_table_by_instantiation_equals_calibrated_32_groups(tmp_path):
     """The parity gate at the shape of the recorded results (144 probe builds, a few minutes)."""
