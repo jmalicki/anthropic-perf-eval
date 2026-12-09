@@ -1,4 +1,10 @@
-"""Z3 proofs of emission rewrites (verification/rewrites.py) and a guard that they are not vacuous."""
+"""Guards around the Z3 proofs of emission rewrites (verification/rewrites.py): they are not vacuous,
+their constants match emission, and their timeout precedence.
+
+The proofs themselves run in the proofs step (`./scripts/test.sh proofs`, verification/verify.py),
+which checks every REWRITE_CHECKS row against EXPECT_SAT and fails on a mismatch, an unknown or an
+error; this file does not run them a second time.
+"""
 
 import os
 import sys
@@ -10,12 +16,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 pytest.importorskip("z3")
 
 from verification import rewrites  # noqa: E402
-
-
-@pytest.mark.parametrize("name,desc,check", rewrites.REWRITE_CHECKS, ids=[c[0] for c in rewrites.REWRITE_CHECKS])
-def test_rewrite(name, desc, check):
-    _, result, _, _ = check()
-    assert result == ("sat" if name in rewrites.EXPECT_SAT else "unsat"), desc
 
 
 def test_rewrite_timeout_precedence(monkeypatch):
