@@ -5,11 +5,17 @@ Two checks:
 - Every PR (seconds): the checked-in executable `kernel.json.gz` has its recorded instruction
   digest, passes the unmodified upstream harness with `--strict` at 880 cycles, and keeps the
   frame-preserving memory contract on both header layouts.
-- Deep tier (daily; about 10 minutes locally): rebuild the whole chain from main with no input
-  but the checked-in plans and receipts, and require the checked-in kernel byte for byte. The
-  chain is the one recorded for the 880 result: the stage-1 883 plan through the native compiler
-  (883), cold retiming (881), the post-scheduling passes (881) and pooled reallocation (880).
-  Every step's instruction digest is asserted, so a failure names the step that changed.
+- Deep tier (daily), two tests:
+  - From the checked-in 881 tape (docs/research/881-constant-issue/native-cold-881.json.gz, the
+    cold-retiming output recorded for the 880 result): the post-scheduling passes and pooled
+    reallocation, none of them CP-SAT, must reproduce the checked-in 880 kernel byte for byte.
+    Every step's instruction digest is asserted, so a failure names the step that changed.
+  - From main: the stage-1 883 plan through the native compiler must give the recorded 883 tape
+    (asserted), then cold retiming (CP-SAT) runs on it. CP-SAT outcomes are not reproducible
+    across platforms and OR-Tools builds (on the Linux runner the flow-calendar budget ran out
+    where macOS recovered 881), so that step is reported, not pinned: the test xfails with the
+    stage report when retiming does not recover, and otherwise requires a valid tape of at most
+    881 cycles, noting whether it is the recorded one.
 
 Digests are SHA-256 of `json.dumps(instrs, separators=(",", ":"))`, bundle insertion order
 (docs/research/packed-pooled-880/receipt.json `ordered_sha256`).
@@ -28,8 +34,12 @@ ROOT = Path(__file__).resolve().parents[1]
 RECORD = ROOT / "docs/research/packed-pooled-880"
 PLAN_883 = ROOT / "docs/studies/stage1-graded-883-plan.json"
 TARGET_880 = ROOT / "docs/research/881-constant-issue/target-880.json"
+TAPE_881 = ROOT / "docs/research/881-constant-issue/native-cold-881.json.gz"
 
 KERNEL_880 = "98fd3b71b24a49beb43809840dd21fd42f6946bfbe6cfcd9fafad7b792877c7c"
+KERNEL_883 = "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b"
+KERNEL_881 = "a7c4d095e843e93476879451eab80ddef3f61ac51f533675aea724a5e299f4a2"
+TAPE_881_FILE_SHA256 = "459a45208c0c4a9a51db8731dfa6fadbe49303b11209ae57aa8ec3d6068f2428"
 
 
 def instruction_digest(path):
@@ -131,55 +141,18 @@ POST_SCHEDULING = [
 
 
 @pytest.mark.deep
-@pytest.mark.timeout(3600)  # about 10 minutes locally (cold retiming alone about 4)
-def test_880_chain_rebuilds_the_checked_in_kernel(tmp_path):
-    # 1. Native compiler: the stage-1 883 plan, PROVED and PASSED inside build_one.
-    native = tmp_path / "native"
-    run(
-        "native 883",
-        [
-            sys.executable,
-            "-m",
-            "scripts.research.greedy_neighbourhood",
-            "--plan",
-            str(PLAN_883),
-            "--control-only",
-            "--only",
-            "plan/justify10",
-            "--out",
-            str(native),
-        ],
-        1200,
-    )
-    kernel_883 = native / "control.plan.justify10.kernel.json"
-    assert instruction_digest(kernel_883) == "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b"
-
-    # 2. Cold retiming 883 -> 881 (CP-SAT, one worker, deterministic budgets).
-    kernel_881 = tmp_path / "recovered881.json"
-    stages = tmp_path / "stages881.json"
-    run(
-        "cold retiming",
-        [
-            sys.executable,
-            "-m",
-            "scripts.research.cold_native_retiming",
-            str(kernel_883),
-            "--out",
-            str(kernel_881),
-            "--report",
-            str(stages),
-        ],
-        2400,
-    )
-    report = json.loads(stages.read_text())
-    assert report["status"] == "recovered", report["status"]
-    # The only wall-clock limit in the chain (operand sharing, 300 s for a 1.0 deterministic budget)
-    # must not be what stopped it: then the result would depend on the runner's speed.
-    assert report["stages"]["operand_sharing"]["stop"] != "wall-clock backstop"
-    assert instruction_digest(kernel_881) == "a7c4d095e843e93476879451eab80ddef3f61ac51f533675aea724a5e299f4a2"
+@pytest.mark.timeout(3600)  # about 6 minutes locally
+def test_880_chain_from_the_881_tape_rebuilds_the_checked_in_kernel(tmp_path):
+    # The checked-in tape is the file the recorded run produced (native-cold-route.md): its
+    # instruction digest and the SHA-256 of the uncompressed file.
+    assert instruction_digest(TAPE_881) == KERNEL_881
+    raw = gzip.decompress(TAPE_881.read_bytes())
+    assert hashlib.sha256(raw).hexdigest() == TAPE_881_FILE_SHA256
+    kernel_881 = tmp_path / "recorded881.json"
+    kernel_881.write_bytes(raw)
     check_upstream_strict(kernel_881, 881)
 
-    # 3. Post-scheduling passes, 881 -> 881 (the tape the pooled reallocation starts from).
+    # Post-scheduling passes, 881 -> 881 (the tape the pooled reallocation starts from).
     previous = kernel_881
     for step, module, extra, name, digest in POST_SCHEDULING:
         out = tmp_path / name
@@ -222,7 +195,7 @@ def test_880_chain_rebuilds_the_checked_in_kernel(tmp_path):
     assert instruction_digest(literal) == "490003c5b9a06c36f0c9ca9dd3e2f152fe778cf93a695a5a2d46b060c8eb40fb"
     assert literal.read_bytes() == gzip.decompress((RECORD / "source.json.gz").read_bytes())
 
-    # 4. Pooled reallocation 881 -> 880: the checked-in executable, byte for byte.
+    # Pooled reallocation 881 -> 880: the checked-in executable, byte for byte.
     pooled = tmp_path / "pooled880"
     run(
         "pooled reallocation",
@@ -240,3 +213,71 @@ def test_880_chain_rebuilds_the_checked_in_kernel(tmp_path):
     assert instruction_digest(pooled / "kernel.json") == KERNEL_880
     assert (pooled / "kernel.json").read_bytes() == gzip.decompress((RECORD / "kernel.json.gz").read_bytes())
     check_upstream_strict(pooled / "kernel.json", 880)
+
+
+@pytest.mark.deep
+@pytest.mark.timeout(3600)  # about 5 minutes locally (cold retiming about 4)
+def test_native_883_then_cold_retiming(tmp_path):
+    # Native compiler: the stage-1 883 plan, PROVED and PASSED inside build_one. Greedy and
+    # deterministic: pinned.
+    native = tmp_path / "native"
+    run(
+        "native 883",
+        [
+            sys.executable,
+            "-m",
+            "scripts.research.greedy_neighbourhood",
+            "--plan",
+            str(PLAN_883),
+            "--control-only",
+            "--only",
+            "plan/justify10",
+            "--out",
+            str(native),
+        ],
+        1200,
+    )
+    kernel_883 = native / "control.plan.justify10.kernel.json"
+    assert instruction_digest(kernel_883) == KERNEL_883
+
+    # Cold retiming 883 -> 881: CP-SAT on deterministic budgets, one worker. Reported, not pinned.
+    kernel_881 = tmp_path / "recovered881.json"
+    stages = tmp_path / "stages881.json"
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "scripts.research.cold_native_retiming",
+            str(kernel_883),
+            "--out",
+            str(kernel_881),
+            "--report",
+            str(stages),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=2400,
+    )
+    assert stages.exists(), f"cold retiming wrote no report:\n{result.stdout[-3000:]}\n{result.stderr[-3000:]}"
+    report = json.loads(stages.read_text())
+    summary = {
+        name: {k: v for k, v in stage.items() if k in ("status", "stop", "cycles", "instruction_sha256")}
+        | {k: v for k, v in stage.items() if "deterministic" in k or k in ("dtime", "target_ticks")}
+        for name, stage in report["stages"].items()
+    }
+    print(json.dumps({"status": report["status"], "stages": summary}, indent=1))
+    if report["status"] != "recovered":
+        pytest.xfail(f"cold retiming did not recover 881 on this platform: {report['status']}; {summary}")
+    assert result.returncode == 0, result.stderr[-3000:]
+    # The only wall-clock limit in the chain (operand sharing, 300 s for a 1.0 deterministic budget)
+    # must not be what stopped it: then the result would depend on the runner's speed.
+    assert report["stages"]["operand_sharing"]["stop"] != "wall-clock backstop"
+    cycles = report["stages"]["output"]["cycles"]
+    assert cycles <= 881, cycles
+    check_upstream_strict(kernel_881, cycles)
+    digest = instruction_digest(kernel_881)
+    print(
+        f"cold retiming: {cycles} cycles, digest {digest}",
+        "(the recorded tape)" if digest == KERNEL_881 else f"(differs from the recorded {KERNEL_881})",
+    )
