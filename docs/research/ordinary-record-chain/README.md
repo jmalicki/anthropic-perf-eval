@@ -286,7 +286,8 @@ proved releases and drains, with no source-date caps.
 
 The continuous threshold LP retains every precedence and all 441 lag cuts,
 with service slack as its objective. A zero-slack optimum passes the
-(10^{-6}) solution check and leaves 27,252 fractional thresholds. This
+1e-6 solution check (26,805 fractional thresholds in the archived run;
+the count depends on the optimum the solver returns). This
 shows that the LP does not refute 200. The fixed physical 200–201 interval
 is unchanged. [Receipt](h200-relaxation-receipt.json)
 
@@ -297,8 +298,11 @@ window proof directly.
 ```sh
 PYTHONHASHSEED=0 PYTHONPATH=packages/cpsat_lab:. \
   python docs/research/ordinary-record-chain/h200_relaxation.py \
-  short-chain.kernel.json --out "$RESULTS/h200-relaxation"
+  short-chain.kernel.json --out h200-relaxation-results
 ```
+
+The receipt records neither the hash seed nor the OR-Tools version of the
+archived run.
 
 The `--neighborhoods` mode checks whether 200 can be reached by compressing
 this particular 201-cycle witness. Letting every issue stay or move one tick
