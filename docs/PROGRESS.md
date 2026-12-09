@@ -2,7 +2,7 @@
 
 **Current numbers are in [PERFORMANCE.md](PERFORMANCE.md): 880 overall (the 883 plan below, CP-SAT retiming to 881, then physical tape passes), reproduced from main on 2026-12-08. This page is the history up to 891.**
 
-The native plan incumbent when this page was last revised was **891 simulator cycles** ([plan](studies/stage1-graded-891-plan.json), pinned by `tests/test_891_incumbent_pin.py`; predecessor 894, `tests/test_894_incumbent_pin.py`; the 895 plan below is an earlier incumbent). The [frontier closeout](research/compiler-frontier-closeout.md) records the stronger-frame 888 reconstruction, indirect dispatch, and the evidence and remaining obligations for 860. The sections on the 902 plan below preserve its historical measurements and design proposals.
+The native plan incumbent when this page was last revised was **891 simulator cycles** ([plan](studies/stage1-graded-891-plan.json), pinned by `tests/test_891_incumbent_pin.py`; predecessor 894, [plan](studies/stage1-graded-address-894-plan.json); the 895 plan below is an earlier incumbent). The [frontier closeout](research/compiler-frontier-closeout.md) records the stronger-frame 888 reconstruction, indirect dispatch, and the evidence and remaining obligations for 860. The sections on the 902 plan below preserve its historical measurements and design proposals.
 
 The 902 milestone was recorded on 2026-11-30. Kernel scores on this page use **benchmark simulator cycles** (`machine.cycle`). The benchmark is 16 rounds, batch 256, height 10. Schedule lengths are diagnostics and do not appear here. [PR #132](https://github.com/jmalicki/anthropic-perf-eval/pull/132) ("Report the simulator count as the headline cycle number", merged) made this the only number the tools report.
 
