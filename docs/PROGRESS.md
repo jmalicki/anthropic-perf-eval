@@ -16,7 +16,7 @@ All comparisons on this page use the **frozen benchmark**: the unmodified upstre
 | Previous best on main | 935 | main (merged at `4aef10e6`) | [stage1-packet-935-plan.json](studies/stage1-packet-935-plan.json) | [composed-packet-plans.md](studies/composed-packet-plans.md) |
 | Earlier native milestone | 902 | main, from [#131](https://github.com/jmalicki/anthropic-perf-eval/pull/131) (merged) | [stage1-portable-address-902-plan.json](studies/stage1-portable-address-902-plan.json) | [stage1-portable-address-carry.md](studies/stage1-portable-address-carry.md) |
 | Earlier native incumbent | 895 | main | [895 plan](studies/stage1-graded-address-895-plan.json) | [R7 bank-site replay](studies/stage1-r7-bank-sites.md) |
-| Current native incumbent | **891** | main, from [#291](https://github.com/jmalicki/anthropic-perf-eval/pull/291) | [891 plan](studies/stage1-graded-891-plan.json) | pin `tests/test_891_incumbent_pin.py` |
+| Native incumbent when this page was last revised | **891** | main, from [#291](https://github.com/jmalicki/anthropic-perf-eval/pull/291) | [891 plan](studies/stage1-graded-891-plan.json) | pin `tests/test_891_incumbent_pin.py` |
 | Public reference (Sakauma) | 880 | not ours | [pinned source](https://github.com/Sakauma/my_original_performance_takehome/tree/cb2e0554735ef7d0dfde1a04bc2c12c4bb2ed38d) | [REFERENCE_880_KERNEL.md](REFERENCE_880_KERNEL.md) |
 
 The 902 kernel:
