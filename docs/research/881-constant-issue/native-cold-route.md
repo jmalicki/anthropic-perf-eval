@@ -19,7 +19,7 @@ The reserve plan regenerated the source instructions byte for byte, with SHA-256
 | Final contraction and encoding | 72.85460223 | 881 executed cycles |
 | Total | **81.99015541** | **Verified physical tape** |
 
-The final ordered instruction SHA-256 is `a7c4d095e843e93476879451eab80ddef3f61ac51f533675aea724a5e299f4a2`. The 881 physical rows all contained instructions and all counted as cycles. The output matched the previously measured maximum-slack result byte for byte in a comparison after emission. It passed strict upstream correctness and all eight speed thresholds. Both header layouts preserved the memory frame and wrote exactly 256 index words and 256 value words.
+The final ordered instruction SHA-256 is `a7c4d095e843e93476879451eab80ddef3f61ac51f533675aea724a5e299f4a2`. A rerun on main `f07406999` (2026-12-08, macOS arm64) emitted the same tape but consumed 79.55 deterministic units in total, the final contraction 70.41 instead of 72.85: deterministic time is not exactly portable between machines or OR-Tools builds even when the output is. The run took about 4 minutes of wall time. [Performance table and the full chain to 880](../../PERFORMANCE.md#reproduce-the-880-kernel). The 881 physical rows all contained instructions and all counted as cycles. The output matched the previously measured maximum-slack result byte for byte in a comparison after emission. It passed strict upstream correctness and all eight speed thresholds. Both header layouts preserved the memory frame and wrote exactly 256 index words and 256 value words.
 
 ## Reproduction
 

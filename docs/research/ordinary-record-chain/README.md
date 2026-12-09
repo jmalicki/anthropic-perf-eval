@@ -38,7 +38,9 @@ to those physical forms.
 
 ## Full ordinary input
 
-**Not receipted in this PR.** The full-size figures in this section, in
+**Reproduced on main `f07406999` (2026-12-08)** with the two `generate_ssa_kernel.py` commands under "Reproduction" (run with `uv run`, plus `--validate`): the greedy build gives 888 with ordered instruction digest `8418d02a…` (the digest below) and record-chain choice `3/5/7/child-first`; the CP-SAT build returns the same tape at 888 with bound 885 after 2.00012 deterministic units. Both are PROVED and PASSED, pass `./scripts/check_upstream.sh --strict`, and hold the frame-preserving contract on both layouts. The greedy build took about 8 minutes of wall time, the CP-SAT build about 4.5. [Performance table](../../PERFORMANCE.md). The other full-size claims below (per-trial cycle counts, charged work) were not rechecked.
+
+**Originally not receipted.** The full-size figures in this section, in
 "Charged physical work" and in the certificate paragraph (889 to 888,
 the CP-SAT incumbents and bounds, the per-trial cycle counts, the charged
 work, and the ABI replay claims at height 10) come from runs whose outputs

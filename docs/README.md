@@ -1,10 +1,11 @@
 # Documentation index
 
-Start with the first four pages. Each later section lists the canonical page first.
+Start with the first five pages. Each later section lists the canonical page first.
 
 ## Start here
 
-- [PROGRESS.md](PROGRESS.md): the current benchmark number (simulator cycles), how it reached main, how to reproduce the best kernel, and what stands between it and 880.
+- [PERFORMANCE.md](PERFORMANCE.md): the best kernel of each approach (880 overall), with contracts, validation, reproduction commands and what limits each one. Canonical for current numbers.
+- [PROGRESS.md](PROGRESS.md): how the native number came down to 902 and 891, with the history of those PRs.
 - [ARCHITECTURE.md](ARCHITECTURE.md): today's pipeline (Stage 1 plan search, emission and transforms, greedy and CP-SAT scheduling, address assignment), and the intended two-model CP-SAT design, with implemented parts marked apart from design-only parts.
 - [REFERENCE_880_KERNEL.md](REFERENCE_880_KERNEL.md): what the public 880-cycle kernel does, round by round, and which parts we reproduce.
 - [ISA_REFERENCE.md](ISA_REFERENCE.md): the machine.
