@@ -112,13 +112,13 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           workspaces: scheduler_rs -> target
-          key: test-deep
+          key: ci-test-deep
 
       - name: Create project venv
         run: uv sync --locked
 
       - name: Rust tests (all, with deep-tests)
-        run: ./scripts/test.sh rust
+        run: ./scripts/test.sh rust --profile ci-test
 
   python:
     name: Python tests, deep
@@ -149,13 +149,13 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           workspaces: scheduler_rs -> target
-          key: release
+          key: ci-ext
 
       - name: Create project venv
         run: uv sync --locked
 
-      - name: Build scheduler_rs (release)
-        run: ./scripts/build_scheduler_rs.sh --release
+      - name: Build scheduler_rs (ci-ext profile)
+        run: ./scripts/build_scheduler_rs.sh --profile ci-ext
 
       - name: Python tests (deep)
         run: ./scripts/test.sh python-deep

@@ -103,14 +103,15 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           workspaces: scheduler_rs -> target
-          key: test
+          key: ci-test
 
       # Creates .venv with the pinned Python (.python-version); the scripts point PYO3_PYTHON at it.
       - name: Create project venv
         run: uv sync --locked
 
+      # Optimised test build with assertions on (profile ci-test, scheduler_rs/Cargo.toml).
       - name: Rust tests (shallow)
-        run: ./scripts/test.sh rust-shallow
+        run: ./scripts/test.sh rust-shallow --profile ci-test
 
       # Warnings only, never fails the job (baseline not clean yet). Runs in this job so it
       # reuses the job's dependency cache instead of a second checkout and OR-Tools setup.
@@ -151,13 +152,15 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           workspaces: scheduler_rs -> target
-          key: release
+          key: ci-ext
 
       - name: Create project venv
         run: uv sync --locked
 
-      - name: Build scheduler_rs (release)
-        run: ./scripts/build_scheduler_rs.sh --release
+      # Profile ci-ext (scheduler_rs/Cargo.toml): release optimisation, no fat LTO, so the crate
+      # does not compile on one core for minutes. Local and benchmark builds keep --release.
+      - name: Build scheduler_rs (ci-ext profile)
+        run: ./scripts/build_scheduler_rs.sh --profile ci-ext
 
       - name: Python tests (shallow)
         run: ./scripts/test.sh python-shallow
