@@ -52,30 +52,32 @@ def test_two_staged_broadcasts_replay_with_a_restored_values_window(tmp_path):
     assert simulate_samples(shape | {"instrs": tape})["cycles"] == len(tape)
 
 
+RELOAD_GUARD_OPTIONS = {
+    "forest_height": 5,
+    "rounds": 3,
+    "batch_size": 16,
+    "values_only": True,
+    "no_cse_groups": True,
+    "cpsat_deterministic_time": 2.0,
+    "cpsat_workers": 1,
+    "cpsat_random_seed": 0,
+    "index_form": "mirrored",
+    "greedy_barriers": "none",
+    "execution_contract": "graded",
+    "memory_contract": "frame-preserving",
+    "verbose": False,
+}
+# A trivial valid bound suffices to exercise the native binding's guard
+# without routing a falsified certificate through the CLI's proof reader.
+TRIVIAL_FLOOR = {"value": 1}
+
+
 def test_native_rejects_full_graph_bounds_and_certified_restrictions_on_reload():
-    options = {
-        "forest_height": 5,
-        "rounds": 3,
-        "batch_size": 16,
-        "values_only": True,
-        "no_cse_groups": True,
-        "cpsat_deterministic_time": 2.0,
-        "cpsat_workers": 1,
-        "cpsat_random_seed": 0,
-        "index_form": "mirrored",
-        "greedy_barriers": "none",
-        "execution_contract": "graded",
-        "memory_contract": "frame-preserving",
-        "verbose": False,
-    }
-    # A trivial valid bound suffices to exercise the native binding's guard
-    # without routing a falsified certificate through the CLI's proof reader.
-    floor = {"value": 1}
-    original, _ = build_kernel_with_args(**options)
-    checked, _ = build_kernel_with_args(**options, cpsat_makespan_lower_bound=floor)
-    assert len(checked) == len(original)
+    """The binding refuses a certified bound or certified restrictions together with broadcast
+    reload before it solves anything."""
+    options = RELOAD_GUARD_OPTIONS
     with pytest.raises(RuntimeError, match="certified makespan lower bound.*structural alternatives"):
-        build_kernel_with_args(**options, broadcast_reload_limit=2, cpsat_makespan_lower_bound=floor)
+        build_kernel_with_args(**options, broadcast_reload_limit=2, cpsat_makespan_lower_bound=TRIVIAL_FLOOR)
 
     # Both current and archived count-bounds payloads carry provenance.
     for provenance in (
@@ -86,6 +88,13 @@ def test_native_rejects_full_graph_bounds_and_certified_restrictions_on_reload()
         with pytest.raises(RuntimeError, match="certified choice restrictions.*structural alternatives"):
             build_kernel_with_args(**options, broadcast_reload_limit=2, choice_restrictions=restriction)
 
+
+@pytest.mark.deep  # three CP-SAT builds (with the refusals above: 36 s in CI)
+def test_reload_guards_accept_a_bound_without_reload_and_manual_restrictions_with_it():
+    options = RELOAD_GUARD_OPTIONS
+    original, _ = build_kernel_with_args(**options)
+    checked, _ = build_kernel_with_args(**options, cpsat_makespan_lower_bound=TRIVIAL_FLOOR)
+    assert len(checked) == len(original)
     manual = {
         "fix_not": {"0": ["load"]},
         "scope": "manual forcing of a complete encoding vector (oracle, not certified)",
@@ -104,6 +113,7 @@ def test_native_rejects_reload_controls_before_parsing_a_cut():
         )
 
 
+@pytest.mark.deep  # a CP-SAT build per policy (under 17 s each in CI)
 @pytest.mark.parametrize("policy", ["auto_xor_masks", "auto_cached_pair_high"])
 def test_greedy_screen_turns_off_reload_without_losing_final_choice(policy):
     kwargs = {
