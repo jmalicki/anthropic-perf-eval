@@ -113,7 +113,8 @@ The first regions the plan targets are listed on [PROGRESS.md](PROGRESS.md#next-
 ## Further reading
 
 - [COMPILER_SUBSTRATES.md](COMPILER_SUBSTRATES.md): the pipeline as layers of reusable substrates, where benchmark facts leak into generic code, and the phase interface (alternatives, certificate, bound, hint).
-- [PROGRESS.md](PROGRESS.md): current numbers, the PR stack, reproduction.
+- [PERFORMANCE.md](PERFORMANCE.md): current numbers per approach and reproduction.
+- [PROGRESS.md](PROGRESS.md): history, the PR stack, reproduction of earlier milestones.
 - [REFERENCE_880_KERNEL.md](REFERENCE_880_KERNEL.md): what the public 880 kernel does, and what we reproduce.
 - [EMISSION_STRUCTURE_MODEL.md](EMISSION_STRUCTURE_MODEL.md): the Stage 1 model and its loop.
 - [TRANSFORM_PIPELINE_DESIGN.md](TRANSFORM_PIPELINE_DESIGN.md) and [TRANSFORM_PIPELINE_AS_BUILT.md](TRANSFORM_PIPELINE_AS_BUILT.md): how emission became a rewriting compiler.

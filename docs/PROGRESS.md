@@ -1,6 +1,8 @@
 # Benchmark progress
 
-The current native incumbent is **891 simulator cycles** ([plan](studies/stage1-graded-891-plan.json), pinned by `tests/test_891_incumbent_pin.py`; predecessor 894, `tests/test_894_incumbent_pin.py`; the 895 plan below is an earlier incumbent). The [frontier closeout](research/compiler-frontier-closeout.md) records the stronger-frame 888 reconstruction, indirect dispatch, and the evidence and remaining obligations for 860. The sections on the 902 plan below preserve its historical measurements and design proposals.
+**Current numbers are in [PERFORMANCE.md](PERFORMANCE.md): 880 overall (the 883 plan below, CP-SAT retiming to 881, then physical tape passes), reproduced from main on 2026-12-08. This page is the history up to 891.**
+
+The native plan incumbent when this page was last revised was **891 simulator cycles** ([plan](studies/stage1-graded-891-plan.json), pinned by `tests/test_891_incumbent_pin.py`; predecessor 894, `tests/test_894_incumbent_pin.py`; the 895 plan below is an earlier incumbent). The [frontier closeout](research/compiler-frontier-closeout.md) records the stronger-frame 888 reconstruction, indirect dispatch, and the evidence and remaining obligations for 860. The sections on the 902 plan below preserve its historical measurements and design proposals.
 
 The 902 milestone was recorded on 2026-11-30. Kernel scores on this page use **benchmark simulator cycles** (`machine.cycle`). The benchmark is 16 rounds, batch 256, height 10. Schedule lengths are diagnostics and do not appear here. [PR #132](https://github.com/jmalicki/anthropic-perf-eval/pull/132) ("Report the simulator count as the headline cycle number", merged) made this the only number the tools report.
 
@@ -14,7 +16,7 @@ All comparisons on this page use the **frozen benchmark**: the unmodified upstre
 | Previous best on main | 935 | main (merged at `4aef10e6`) | [stage1-packet-935-plan.json](studies/stage1-packet-935-plan.json) | [composed-packet-plans.md](studies/composed-packet-plans.md) |
 | Earlier native milestone | 902 | main, from [#131](https://github.com/jmalicki/anthropic-perf-eval/pull/131) (merged) | [stage1-portable-address-902-plan.json](studies/stage1-portable-address-902-plan.json) | [stage1-portable-address-carry.md](studies/stage1-portable-address-carry.md) |
 | Earlier native incumbent | 895 | main | [895 plan](studies/stage1-graded-address-895-plan.json) | [R7 bank-site replay](studies/stage1-r7-bank-sites.md) |
-| Current native incumbent | **891** | main, from [#291](https://github.com/jmalicki/anthropic-perf-eval/pull/291) | [891 plan](studies/stage1-graded-891-plan.json) | pin `tests/test_891_incumbent_pin.py` |
+| Native incumbent when this page was last revised | **891** | main, from [#291](https://github.com/jmalicki/anthropic-perf-eval/pull/291) | [891 plan](studies/stage1-graded-891-plan.json) | pin `tests/test_891_incumbent_pin.py` |
 | Public reference (Sakauma) | 880 | not ours | [pinned source](https://github.com/Sakauma/my_original_performance_takehome/tree/cb2e0554735ef7d0dfde1a04bc2c12c4bb2ed38d) | [REFERENCE_880_KERNEL.md](REFERENCE_880_KERNEL.md) |
 
 The 902 kernel:
