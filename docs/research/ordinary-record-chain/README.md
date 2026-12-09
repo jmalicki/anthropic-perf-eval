@@ -17,8 +17,10 @@ before the chooser emits a source. The native `emit_cached_level_select`
 and `emit_select_tree` build the selector from the real staged Tree nodes
 and canonical path bits.
 
-The chooser tries child-first and root-first contiguous triples. It uses
-the requested batch size to bound complete eight-word loads, and calls the
+For each field order (child-first and root-first) the chooser walks
+records two levels apart from the first boundary and tries every prefix
+of two or more records the walk admits (at full size, the two- and
+three-record chains). It uses the requested batch size to bound complete eight-word loads, and calls the
 existing native provider to check full setup writes, permissions and
 overlaps. The emitted lookup must have a typed RAW edge to a real setup
 store. A record may use Indices and already-read input Values when the
@@ -35,6 +37,17 @@ memory epochs. It permits new clocks in either layout. Its bounds apply
 to those physical forms.
 
 ## Full ordinary input
+
+**Not receipted in this PR.** The full-size figures in this section, in
+"Charged physical work" and in the certificate paragraph (889 to 888,
+the CP-SAT incumbents and bounds, the per-trial cycle counts, the charged
+work, and the ABI replay claims at height 10) come from runs whose outputs
+are not checked in; `reduced-receipt.json` covers only the reduced joint
+solver rows below. Rerun the commands under "Reproduction" to check them.
+The height-6, batch-104, seven-round chain selection is pinned by
+`tests/test_ordinary_packet_layout.py::test_joint_packets_can_choose_adjacent_records_without_a_three_level_band`,
+which also replays the selected kernel on both simulators and checks it
+symbolically against its SSA program.
 
 At height 10, batch 256 and 16 rounds, the three record tables start at
 Indices offsets 0, 24 and 120. The last writes through offset 503 and its
@@ -89,8 +102,9 @@ deterministic units. Each input tape is a complete witness on its own.
 The separate-block formulation keeps both sets of constraints active
 with independent engine calendars, and links only the selected block's
 end to the objective. An inactive block can always use its source
-witness. All listed incumbents pass symbolic and physical replay on
-both headers. The larger case retains a 26-cycle open gap with separate
+witness. `reduced-receipt.json` records status, bounds and code digests
+only, not validation; replay each solver output with the
+`--validate-only` loop under "Reproduction" before relying on it. The larger case retains a 26-cycle open gap with separate
 blocks.
 
 The CP-SAT Lab builder accepts these same fixed-binding graphs and validates each witness against its own lags and per-engine capacity. It builds both the guarded interval model and the separate blocks from the same inputs. Each model uses a shared witness horizon of 219 and a proved path floor of 174 for the open choice. Only the chosen block must fit the optimized end. In the separate form every other block can use its validated witness.
