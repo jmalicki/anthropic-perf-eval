@@ -125,7 +125,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-24.04  # must match the OR-Tools archive (setup-ortools)
-    timeout-minutes: 60
+    timeout-minutes: 90  # python-deep took 26 min on 2026-12-09; the tier moves add about 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
