@@ -139,6 +139,37 @@ def _positive_cycle(components, arcs):
     return None
 
 
+def _component_dependencies(jobs, components, arcs):
+    """Acyclic predecessor maps {clock: {pred: lag}} over zero-lag components.
+
+    Clocks in one zero-lag component are equal under the arm, so an arc into or
+    out of one member holds for every member. The strongest lag per ordered
+    component pair is kept, in order of the pair's first arc, and each pair is
+    expanded once. Every map then has the same keys, values and insertion order
+    as expanding each arc separately. Between singleton components this is
+    exactly the original arc.
+    """
+    pair_lags = {}
+    for before, after, lag in arcs:
+        if components[before] == components[after]:
+            continue  # a zero-lag arc inside a component; the chain below keeps it
+        pair = components[before], components[after]
+        pair_lags[pair] = max(pair_lags.get(pair, lag), lag)
+    dependencies = {clock: {} for clock in jobs}
+    for (sources, targets), lag in pair_lags.items():
+        for target in targets:
+            pred = dependencies[target]
+            for source in sources:
+                pred[source] = max(pred.get(source, 0), lag)
+    for members in sorted(set(components.values())):
+        # The equalities become one chain of zero-lag arcs, which is acyclic.
+        # Dropping the reverse direction is a relaxation: the release and tail
+        # bounds see every member, but not that they share one tick.
+        for first, second in pairwise(members):
+            dependencies[second].setdefault(first, 0)
+    return dependencies
+
+
 def _arm(model, end, resources, arcs, literal, facts, implied_clocks):
     fixed = {lit if lit >= 0 else ~lit: int(lit >= 0) for lit in facts}
     active = set().union(*(edges for guard, edges in arcs.items() if guard <= facts))
@@ -164,23 +195,7 @@ def _arm(model, end, resources, arcs, literal, facts, implied_clocks):
         # The arm's own arcs force some clock strictly after itself, so the arm
         # has no solution and contributes no floor.
         return {"literal": literal, "positive_cycle": cycle, "floor": None}
-    dependencies = {clock: {} for clock in jobs}
-    for before, after, lag in arcs_between_jobs:
-        if components[before] == components[after]:
-            continue  # a zero-lag arc inside a component; the chain below keeps it
-        # Clocks in one zero-lag component are equal under this arm, so an arc
-        # into or out of one member holds for every member. Between singleton
-        # components this is exactly the original arc.
-        for target in components[after]:
-            pred = dependencies[target]
-            for source in components[before]:
-                pred[source] = max(pred.get(source, 0), lag)
-    for members in sorted(set(components.values())):
-        # The equalities become one chain of zero-lag arcs, which is acyclic.
-        # Dropping the reverse direction is a relaxation: the release and tail
-        # bounds see every member, but not that they share one tick.
-        for first, second in pairwise(members):
-            dependencies[second].setdefault(first, 0)
+    dependencies = _component_dependencies(jobs, components, arcs_between_jobs)
     clocks = list(TopologicalSorter(dependencies).static_order())
     positions = {clock: i for i, clock in enumerate(clocks)}
     predecessors = [{positions[p]: lag for p, lag in dependencies[c].items()} for c in clocks]

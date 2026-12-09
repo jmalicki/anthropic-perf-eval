@@ -290,6 +290,47 @@ class ZeroLagCycleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "infeasible"):
             case_issue_floor(model, **args)
 
+    def test_pair_expansion_matches_per_arc_expansion(self):
+        # Certificates replay byte for byte, so the per-pair expansion must give
+        # the same maps as expanding every arc, insertion order included.
+        def per_arc(jobs, components, arcs):
+            dependencies = {clock: {} for clock in jobs}
+            for before, after, lag in arcs:
+                if components[before] == components[after]:
+                    continue
+                for target in components[after]:
+                    pred = dependencies[target]
+                    for source in components[before]:
+                        pred[source] = max(pred.get(source, 0), lag)
+            for members in sorted(set(components.values())):
+                for first, second in itertools.pairwise(members):
+                    dependencies[second].setdefault(first, 0)
+            return dependencies
+
+        rng = random.Random(932)
+        merged = 0
+        for _ in range(500):
+            jobs = rng.sample(range(40), rng.randint(1, 12))
+            groups = {}
+            for clock in jobs:
+                groups.setdefault(rng.randrange(max(1, len(jobs) // 2)), []).append(clock)
+            components = {c: tuple(sorted(members)) for members in groups.values() for c in members}
+            merged += any(len(c) > 1 for c in components.values())
+            arcs = sorted(
+                {
+                    (u, v, 0 if components[u] == components[v] else rng.randint(0, 3))
+                    for _ in range(rng.randint(0, 3 * len(jobs)))
+                    for u, v in [rng.sample(jobs, 2) if len(jobs) > 1 else (jobs[0], jobs[0])]
+                    if u != v
+                }
+            )
+            expected = per_arc(jobs, components, arcs)
+            actual = case_floor_module._component_dependencies(jobs, components, arcs)
+            self.assertEqual(
+                [(c, list(p.items())) for c, p in actual.items()], [(c, list(p.items())) for c, p in expected.items()]
+            )
+        self.assertGreater(merged, 300)
+
     def test_random_floors_never_exceed_arm_optimum(self):
         rng = random.Random(20261208)
         checked = infeasible_arms = 0
