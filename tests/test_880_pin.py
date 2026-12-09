@@ -48,7 +48,9 @@ def run(step, args, timeout):
 
 
 def check_upstream_strict(kernel, cycles):
-    result = run("check_upstream --strict", ["sh", "scripts/check_upstream.sh", "--strict", "--kernel", str(kernel)], 600)
+    result = run(
+        "check_upstream --strict", ["sh", "scripts/check_upstream.sh", "--strict", "--kernel", str(kernel)], 600
+    )
     reported = {line.split()[-1] for line in result.stdout.splitlines() if line.startswith("CYCLES:")}
     assert reported == {str(cycles)}, reported
 
@@ -83,19 +85,48 @@ def test_checked_in_880_kernel_is_strict_and_frame_preserving(tmp_path):
 # (step name, module, arguments after the input, output, instruction digest). Each step reads the
 # previous step's output; T stands for the temporary directory.
 POST_SCHEDULING = [
-    ("early uniform ports", "priced_port_materialization", [str(TARGET_880), "--early-uniform"], "c1.json",
-     "c8715c1bf048ec89e85296c2c93f84dcd6f4381621e5ee4e859591afa6e6d130"),
-    ("startup port exchange", "startup_port_exchange", [str(TARGET_880)], "c2.json",
-     "d024ade672c0f77789846222e02853def25ba8f2f24c6d460059ade6b4f704ed"),
-    ("ports after exchange", "priced_port_materialization", [str(TARGET_880)], "c3.json",
-     "312d46a75903a7491464c24028c3126d733a581b087275dd9c3af2b778d827a2"),
-    ("header vector", "header_vector_materialization",
-     ["--prefer", "flow", "9", "10", "--prefer", "alu", "15", "16"], "c4.json",
-     "ab138af979fbec188cb7beceefab7b66a26c366a9b603a04af13666cc8673987"),
-    ("inverse affine flow", "inverse_affine_flow", [], "c5.json",
-     "343392ed229cb393d09aa919f527cd1b21357970099e05084777e88a035973f2"),
-    ("header scalar", "header_vector_materialization", ["--engine", "alu", "--prefer", "alu", "2", "877"], "c6.json",
-     "91a10e39293b4acb1d316d52779723e6e232c846e9c69837196f05d73103d085"),
+    (
+        "early uniform ports",
+        "priced_port_materialization",
+        [str(TARGET_880), "--early-uniform"],
+        "c1.json",
+        "c8715c1bf048ec89e85296c2c93f84dcd6f4381621e5ee4e859591afa6e6d130",
+    ),
+    (
+        "startup port exchange",
+        "startup_port_exchange",
+        [str(TARGET_880)],
+        "c2.json",
+        "d024ade672c0f77789846222e02853def25ba8f2f24c6d460059ade6b4f704ed",
+    ),
+    (
+        "ports after exchange",
+        "priced_port_materialization",
+        [str(TARGET_880)],
+        "c3.json",
+        "312d46a75903a7491464c24028c3126d733a581b087275dd9c3af2b778d827a2",
+    ),
+    (
+        "header vector",
+        "header_vector_materialization",
+        ["--prefer", "flow", "9", "10", "--prefer", "alu", "15", "16"],
+        "c4.json",
+        "ab138af979fbec188cb7beceefab7b66a26c366a9b603a04af13666cc8673987",
+    ),
+    (
+        "inverse affine flow",
+        "inverse_affine_flow",
+        [],
+        "c5.json",
+        "343392ed229cb393d09aa919f527cd1b21357970099e05084777e88a035973f2",
+    ),
+    (
+        "header scalar",
+        "header_vector_materialization",
+        ["--engine", "alu", "--prefer", "alu", "2", "877"],
+        "c6.json",
+        "91a10e39293b4acb1d316d52779723e6e232c846e9c69837196f05d73103d085",
+    ),
 ]
 
 
@@ -106,8 +137,18 @@ def test_880_chain_rebuilds_the_checked_in_kernel(tmp_path):
     native = tmp_path / "native"
     run(
         "native 883",
-        [sys.executable, "-m", "scripts.research.greedy_neighbourhood", "--plan", str(PLAN_883),
-         "--control-only", "--only", "plan/justify10", "--out", str(native)],
+        [
+            sys.executable,
+            "-m",
+            "scripts.research.greedy_neighbourhood",
+            "--plan",
+            str(PLAN_883),
+            "--control-only",
+            "--only",
+            "plan/justify10",
+            "--out",
+            str(native),
+        ],
         1200,
     )
     kernel_883 = native / "control.plan.justify10.kernel.json"
@@ -118,8 +159,16 @@ def test_880_chain_rebuilds_the_checked_in_kernel(tmp_path):
     stages = tmp_path / "stages881.json"
     run(
         "cold retiming",
-        [sys.executable, "-m", "scripts.research.cold_native_retiming", str(kernel_883),
-         "--out", str(kernel_881), "--report", str(stages)],
+        [
+            sys.executable,
+            "-m",
+            "scripts.research.cold_native_retiming",
+            str(kernel_883),
+            "--out",
+            str(kernel_881),
+            "--report",
+            str(stages),
+        ],
         2400,
     )
     report = json.loads(stages.read_text())
@@ -140,16 +189,34 @@ def test_880_chain_rebuilds_the_checked_in_kernel(tmp_path):
     packed = tmp_path / "c7.json"
     run(
         "early header lane packing",
-        [sys.executable, "-m", "scripts.research.early_header_lane_packing", str(previous),
-         "--output", str(packed), "--clocks", str(tmp_path / "c7-clocks.json")],
+        [
+            sys.executable,
+            "-m",
+            "scripts.research.early_header_lane_packing",
+            str(previous),
+            "--output",
+            str(packed),
+            "--clocks",
+            str(tmp_path / "c7-clocks.json"),
+        ],
         1200,
     )
     assert instruction_digest(packed) == "dbb19d418e9c48e12b6397844bbc703a595187b55f8cf63711cb07d9cdf7fee3"
     literal = tmp_path / "c8.json"
     run(
         "literal ports",
-        [sys.executable, "-m", "scripts.research.constant_splat_calendar", str(packed), "--mode", "literal-ports",
-         "--out", str(literal), "--report", str(tmp_path / "c8-report.json")],
+        [
+            sys.executable,
+            "-m",
+            "scripts.research.constant_splat_calendar",
+            str(packed),
+            "--mode",
+            "literal-ports",
+            "--out",
+            str(literal),
+            "--report",
+            str(tmp_path / "c8-report.json"),
+        ],
         1200,
     )
     assert instruction_digest(literal) == "490003c5b9a06c36f0c9ca9dd3e2f152fe778cf93a695a5a2d46b060c8eb40fb"
@@ -159,8 +226,15 @@ def test_880_chain_rebuilds_the_checked_in_kernel(tmp_path):
     pooled = tmp_path / "pooled880"
     run(
         "pooled reallocation",
-        [sys.executable, "-m", "scripts.research.pooled_physical_record", str(literal),
-         str(RECORD / "memory.json.gz"), str(pooled), "--audit-memory"],
+        [
+            sys.executable,
+            "-m",
+            "scripts.research.pooled_physical_record",
+            str(literal),
+            str(RECORD / "memory.json.gz"),
+            str(pooled),
+            "--audit-memory",
+        ],
         1200,
     )
     assert instruction_digest(pooled / "kernel.json") == KERNEL_880
