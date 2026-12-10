@@ -10,7 +10,8 @@ integer work per bucket and class, zero outside the buckets [S_b, E_b] overlaps:
 
 - classes: load, store, flow (fixed), valu (non-shiftable vector ops), alu (native scalar ops),
   sh (shiftable vector ops: each goes to VALU or to 8 ALU lanes), sel (SelectChoice: flow
-  vselect or `select_fma_vector_ops` VALU ops), cst (ConstChoice: load or flow add_imm).
+  vselect or `select_fma_vector_ops` VALU ops), cst (ConstChoice: load, flow add_imm, or one
+  scalar ALU op for an ALU-derived encoding).
 - capacity per bucket of B cycles: load <= 2B, store <= 2B, flow <= B, VALU <= 6B,
   ALU lanes <= 12B (exact counts; the per-cycle packing inside a bucket is the fine stage's).
 - precedence between blocks with an edge: S_succ >= S_pred + 1 and E_succ >= E_pred + 1.
@@ -313,9 +314,13 @@ def build_coarse(
                     use[k]["valu"].append(kf * y)
                 elif c == "cst":
                     y = m.new_int_var(0, n, f"cstf{b}_{k}")  # constants by add_imm (flow)
-                    m.add(y <= w)
-                    use[k]["load"].append(w - y)
+                    # ALU-derived encodings (N-way ConstChoice): one scalar ALU op each. Without
+                    # this share a schedule that derives constants on the ALU was excluded.
+                    z = m.new_int_var(0, n, f"csta{b}_{k}")
+                    m.add(y + z <= w)
+                    use[k]["load"].append(w - y - z)
                     use[k]["flow"].append(y)
+                    use[k]["alu"].append(z)
     for k in range(K):
         for e, cap in CAP.items():
             if use[k][e] and "cap" not in drop:
