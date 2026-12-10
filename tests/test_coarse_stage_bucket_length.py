@@ -14,6 +14,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 RESEARCH = Path(__file__).resolve().parents[1] / "scripts" / "research"
 
 SNIPPET = r"""
@@ -41,6 +43,7 @@ print(json.dumps(dict(status=s.status_name(st), makespan=s.value(v["M"]), horizo
 """
 
 
+@pytest.mark.deep
 def test_coarse_makespan_can_drop_below_the_last_bucket():
     out = subprocess.run(
         [sys.executable, "-c", SNIPPET, str(RESEARCH)], capture_output=True, text=True, check=True
