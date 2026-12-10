@@ -235,8 +235,13 @@ def build_coarse(
     M = m.new_int_var(0, horizon, "makespan")
     length = []
     for k in range(K):
+        # Cycles of bucket k before the makespan: min(B, max(0, M - B*k)). Stating only
+        # `ln <= M - B*k` with ln >= 0 forced M >= B*(K-1), so no plan could be more than
+        # B-1 cycles shorter than the horizon.
         ln = m.new_int_var(0, B, f"len_{k}")
-        m.add(ln <= M - B * k)
+        room = m.new_int_var(0, horizon, f"room_{k}")
+        m.add_max_equality(room, [0, M - B * k])
+        m.add(ln <= room)
         length.append(ln)
     S, E, o, a_, z_ = {}, {}, {}, {}, {}
     use = defaultdict(lambda: defaultdict(list))  # bucket -> engine -> [expr]

@@ -16,6 +16,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 RESEARCH = Path(__file__).resolve().parents[1] / "scripts" / "research"
 
 SNIPPET = r"""
@@ -40,6 +42,7 @@ print(json.dumps(dict(status=s.status_name(s.solve(m)))))
 """
 
 
+@pytest.mark.deep
 def test_constants_may_be_derived_on_the_alu():
     out = subprocess.run(
         [sys.executable, "-c", SNIPPET, str(RESEARCH)], capture_output=True, text=True, check=True
