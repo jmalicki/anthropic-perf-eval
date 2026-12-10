@@ -1,0 +1,145 @@
+"""Lane compaction (--cpsat-lane-compaction) removes only rows the LANE-compact proof covers.
+
+Two exports of one build, sorted lanes, without and with compaction. The test checks on the
+real model what verification/lane_model.py (LANE-compact-implied) assumes:
+
+* the variables, objective, hints and search strategies are identical;
+* the compact model's rows are the sorted model's rows minus some (multiset, by content);
+* every removed row is linear and one-sided, mentions exactly one lane of some op, and its
+  witness (the same row on the end lane the rule picks: lane 0 if it grows with the lane,
+  lane 7 otherwise) is in the compact model, with the same enforcement and other terms;
+* every lane order row is still present, unconditional;
+* every remaining row that mentions lanes has a proved shape (tests/test_cpsat_lane_model.py
+  LaneRows, with the uniform rows now present on one lane only).
+"""
+
+import collections
+import os
+import re
+import sys
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+
+from test_cpsat_lane_model import LANE_VAR, LANES, _export  # noqa: E402
+
+INF = 2**63 - 1
+NINF = -(2**63)
+
+
+def _row(c):
+    return (
+        c.WhichOneof("constraint"),
+        tuple(sorted(c.enforcement_literal)),
+        str(getattr(c, c.WhichOneof("constraint"))) if c.WhichOneof("constraint") else "",
+    )
+
+
+def _lanes(model):
+    lane = {}
+    for i, v in enumerate(model.variables):
+        m = LANE_VAR.match(v.name or "")
+        if m:
+            lane[i] = (int(m.group(1)), int(m.group(2)))
+    index = {(op, k): i for i, (op, k) in lane.items()}
+    return lane, index
+
+
+def _check(plain, compact):
+    assert [str(v) for v in plain.variables] == [str(v) for v in compact.variables]
+    assert str(plain.objective) == str(compact.objective)
+    assert str(plain.solution_hint) == str(compact.solution_hint)
+    assert [str(s) for s in plain.search_strategy] == [str(s) for s in compact.search_strategy]
+
+    before = collections.Counter(_row(c) for c in plain.constraints if c.WhichOneof("constraint") != "interval")
+    after = collections.Counter(_row(c) for c in compact.constraints if c.WhichOneof("constraint") != "interval")
+    assert not (after - before), "the compact model has rows the sorted model lacks"
+    # Interval rows are kept one for one (their indices are remapped, their content is not).
+    assert [str(c) for c in plain.constraints if c.WhichOneof("constraint") == "interval"] == [
+        str(c) for c in compact.constraints if c.WhichOneof("constraint") == "interval"
+    ]
+    removed_keys = before - after
+    assert removed_keys, "lane compaction removed nothing: the test checks nothing"
+
+    lane, index = _lanes(plain)
+    kept = collections.Counter(
+        (tuple(sorted(c.enforcement_literal)), tuple(zip(c.linear.vars, c.linear.coeffs)), tuple(c.linear.domain))
+        for c in compact.constraints
+        if c.WhichOneof("constraint") == "linear"
+    )
+    removed = [c for c in plain.constraints if c.WhichOneof("constraint") == "linear" and removed_keys[_row(c)] > 0]
+    problems = []
+    for c in removed:
+        terms = list(zip(c.linear.vars, c.linear.coeffs))
+        dom = tuple(c.linear.domain)
+        lower = len(dom) == 2 and dom[1] == INF and dom[0] != NINF
+        upper = len(dom) == 2 and dom[0] == NINF and dom[1] != INF
+        if not (lower or upper):
+            problems.append(f"{c.name}: not one-sided")
+            continue
+        by_op = collections.defaultdict(list)
+        for pos, (v, k) in enumerate(terms):
+            if v in lane:
+                by_op[lane[v][0]].append((pos, lane[v][1], k))
+        witnessed = False
+        for op, hits in by_op.items():
+            if len(hits) != 1:
+                continue
+            pos, lane_i, coeff = hits[0]
+            end = 0 if (lower and coeff > 0) or (upper and coeff < 0) else LANES - 1
+            if lane_i == end:
+                continue
+            w_terms = list(terms)
+            w_terms[pos] = (index[(op, end)], coeff)
+            if kept[(tuple(sorted(c.enforcement_literal)), tuple(w_terms), dom)] > 0:
+                witnessed = True
+                break
+        if not witnessed:
+            problems.append(f"{c.name}: no end-lane witness in the compact model")
+    assert not problems, problems[:20]
+
+    order = [c for c in compact.constraints if re.match(r"lane_order_\d+_\d+$", c.name)]
+    ops = {op for op, _ in lane.values()}
+    assert len(order) == (LANES - 1) * len(ops)
+    assert all(not c.enforcement_literal for c in order)
+
+    # The build's own guard (the same Rust predicate) selects exactly the rows this test
+    # just verified independently.
+    import scheduler_rs
+
+    chains = [[index[(op, k)] for k in range(LANES)] for op in sorted(ops)]
+    guard = scheduler_rs.lane_compaction_removable_rows(plain.SerializeToString(), chains)
+    assert sorted(_row(plain.constraints[i]) for i in guard) == sorted(_row(c) for c in removed)
+    return len(removed)
+
+
+@pytest.mark.deep
+@pytest.mark.timeout(900)
+@pytest.mark.parametrize(
+    "cfg",
+    [
+        ["--rounds", "3"],
+        ["--rounds", "5"],
+        ["--rounds", "3", "--select-choice", "fma"],
+        ["--rounds", "3", "--enable-eliminate-vbroadcast"],
+        ["--rounds", "3", "--cpsat-lane-model", "sorted-pinned"],
+    ],
+    ids=["3r", "5r", "3r-fma", "3r-vb-elim", "3r-sorted-pinned"],
+)
+def test_lane_compaction_removes_only_witnessed_rows(tmp_path, cfg):
+    lane_model = [] if "--cpsat-lane-model" in cfg else ["--cpsat-lane-model", "sorted"]
+    plain = _export(tmp_path, "plain", [*cfg, *lane_model])
+    compact = _export(tmp_path, "compact", [*cfg, *lane_model, "--cpsat-lane-compaction"])
+    assert _check(plain, compact) > 0
+
+
+def test_lane_compaction_requires_sorted_lanes():
+    import json
+
+    import scheduler_rs
+
+    with pytest.raises(Exception, match="lane_compaction requires"):
+        scheduler_rs.resolve_cpsat_tuning(json.dumps({"lane_compaction": True}))

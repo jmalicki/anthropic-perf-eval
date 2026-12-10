@@ -5651,6 +5651,23 @@ pub fn schedule_ssa_cpsat(
             );
         }
     }
+    if tuning.lane_compaction && tuning.lane_model.sorted() && window.is_none() {
+        // After precedence compaction, so the order rows it checks are the final ones.
+        let chains: Vec<Vec<i32>> = times
+            .iter()
+            .map(|t| t.lanes().iter().map(|lane| lane.index()).collect::<Vec<i32>>())
+            .filter(|lanes| !lanes.is_empty())
+            .collect();
+        let started = std::time::Instant::now();
+        let removed = super::lane_compaction::compact_sorted_lanes(model.proto_mut(), &chains);
+        if verbose {
+            eprintln!(
+                "  CP-SAT lane compaction: removed {} constraints in {:.3}s",
+                removed,
+                started.elapsed().as_secs_f64()
+            );
+        }
+    }
 
     for (target, base, guards, alt_indices, name) in select_pair_rows {
         let c = model.add_ge(target, base);

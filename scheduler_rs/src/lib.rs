@@ -36,6 +36,8 @@ fn scheduler_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("ScratchAllocationFailed", m.py().get_type::<python::ScratchAllocationFailed>())?;
     m.add_function(wrap_pyfunction!(python::optional_constraint_group_names, m)?)?;
     m.add_function(wrap_pyfunction!(python::resolve_cpsat_tuning, m)?)?;
+    #[cfg(feature = "cpsat")]
+    m.add_function(wrap_pyfunction!(python::lane_compaction_removable_rows, m)?)?;
     m.add_function(wrap_pyfunction!(python::ordinary_packet_layouts, m)?)?;
     m.add_function(wrap_pyfunction!(python::derive_tree_access_cost_table, m)?)?;
     m.add_class::<python::OptionalConstraintGroupPy>()?;
