@@ -948,3 +948,25 @@ uv run python -m scripts.run_symmetry_measurement --jobs 3 --time-limit 3600 \
 
 The output directory contains the `symmetry_seeds.json` index and generated
 `symmetry_seeds.md` report alongside each cell's result JSON, log, schedule and kernel.
+
+## 11. LP-heavy subsolvers gate the interleaved batches (December 2026)
+
+On the shaped warm start (`--greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --merge-hash-stages --index-form mirrored --cached-select bits --cpsat-split-shift-hint --cpsat-greedy-bounds policy-only`), budget 20, 8 interleaved workers, `main` at `3829eaa15`, three seeds (`--cpsat-random-seed 1..3`). Every kernel was PROVED and PASSED.
+
+| Configuration | 4r / b64 (greedy 105) | 6r / b64 (greedy 156) |
+|---|---|---|
+| default objective (`makespan+tiebreak`) | 105 / 105 / 105 | 156 / 156 / 156 |
+| default objective, LP and full workers out (`lns` below) | 100 / 105 / 105 | 156 / 156 / 156 |
+| `--cpsat-objective makespan` | 84 / 81 / 86 | 156 / 156 / 156 |
+| makespan, `--cpsat-ignore-subsolvers max_lp,max_lp_sym,reduced_costs,pseudo_costs` | 83 / 80 / 85 | 147 / 149 / 152 |
+| makespan, `lns`: also without `core,fixed,default_lp,quick_restart` | 80 / 81 / 82 | 145 / 151 / 150 |
+| makespan, `--cpsat-subsolvers no_lp` | 81 / 81 / 80 | 144 / 144 / 151 |
+| capacity floor | 68..71 | 102 |
+
+- **Cause** (task timing table of the 6r / b64 makespan-only log): interleaved search waits for every task of a batch. The first task of `max_lp` and `max_lp_sym` took 5.5 and 6.0 deterministic units and `reduced_costs` 4.0, against the 1.0 per-task limit. So the whole budget of 20 was one batch, and the ten LNS neighbourhoods ran once or twice each for microseconds. This is the mechanism docs/CPSAT_FEATURE_SURVEY.md (item 1, section 2) proposed for 16 rounds, where those first tasks take 50 to 59 units.
+- At 4r / b64 the full-problem subsolvers used about 20.3 of 22.7 units, and all 12 improvements came from LNS.
+- **The cost:** those subsolvers carry the bound. At 6r / b64 the bound is 127 with them and 102 (the floor) without. Solver wall time per deterministic unit roughly doubles without them.
+- **The default objective does not improve the makespan in any cell.** Its incumbents improve only the tie-breaker.
+- Not changed here: the default objective and the default portfolio. Both are open decisions for the owner. A matched comparison on exported models is in docs/research/cpsat-search-diagnosis.md section 2.4.
+
+Reproduce: `uv run python -m scripts.run_cpsat_ablation --instances 4x64,6x64 --budget 20 --jobs 1 --name mix --config "NAME:SHAPE OPTIONS --cpsat-random-seed S"`, one config per row and seed.
