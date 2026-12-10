@@ -405,3 +405,118 @@ variables.
    greedy/CP-SAT there before 16 rounds.
 3. 16 rounds: Stage C from the 929 hint; acceptance = CP-SAT kernel < 929 (and the stretch goal
    <= 891), PROVED, PASSED, strict upstream; from the 891 hint, < 891.
+
+## 4. Stage C and the two-stage runner measured on current main (December 2026) [M]
+
+Acceptance step 2 above, at 2 and 4 rounds, batch 64. Neither staged pipeline beats the
+single-stage solve. Stage C itself had two bugs that made it exclude valid schedules (fixed
+separately, #941 and #942).
+
+**Setup.** The fine model is exported by the production pipeline at `3829eaa15` with the
+shaped greedy and the emission options of the best kernels:
+`--greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --merge-hash-stages --index-form mirrored --cached-select bits --cpsat-split-shift-hint --cpsat-greedy-bounds policy-only --cpsat-objective makespan`.
+The reference schedule is the greedy one: 52 cycles at 2 rounds, 105 at 4 rounds. Model sha256
+prefixes: `5c86fe9f44faa62c` (2r) and `993bd54d85153c85` (4r).
+
+Every arm runs `cpsat_plain.py` (preset `prod`, 4 workers, interleaved, pip OR-Tools 9.15) at
+the same total deterministic budget D and seed, through `scripts/research/staged_bench.py`:
+- `single`: the full model for D.
+- `two-stage`: the no-scratch relaxation (`make_variant --variants no-scratch`) for d1, then the
+  full model hinted with that solution for D minus what stage 1 used.
+- `coarse`: Stage C (bucket 8, radius 3, d1, 1 worker), then `apply_windows restrict`
+  (margin M), then the windowed full model for the rest.
+
+Results are model solutions, not lowered kernels. Interleaved batches overrun the budget, so
+"det to target" (from the incumbent trajectory, stage 1 included) is the fair column.
+
+| Instance (hint) | Arm | Makespan, seeds 0 / 1 / 2 | Det to the common target | Total det | Peak RSS |
+|---|---|---|---|---:|---:|
+| 2r (52), D = 5, d1 = 1 | single | 40 / 40 / 40 | 1.06 to 1.13 (to 40) | 6.1 | 0.7 GB |
+| | two-stage | 40 / 40 / 39 | 2.74 to 3.16 | 7.7 to 8.2 | 0.7 GB |
+| | coarse, margin 8 | none (UNKNOWN) | — | 9.8 | 0.65 GB |
+| | coarse, margin 16 | 40 / 40 / 40 | about 10 | 10.1 | 0.7 GB |
+| 4r (105), D = 20, d1 = 2 | single | 83 / 87 / 82 | 11.9 to 19.6 (to the seed's worst) | 20.5 | 1.8 GB |
+| | two-stage | 85 / 86 / 85 | 17.1 to 19.2 | 20.2 to 21.0 | 1.7 GB |
+| | coarse, margin 16 | none (UNKNOWN) | — | 24.6 | 1.7 GB |
+
+The 2r coarse rows were measured before and after both fixes with the same outcome. The 4r
+coarse row is after them (before them it was also UNKNOWN). With 30 deterministic units the 2r
+margin-8 windowed model still has no solution. The two-stage runner's no-scratch stage reaches only
+104 at 4r in its 2 units. Peak RSS is per process, the largest of the arm's steps.
+
+**Model size.** Stage C is small: 1,900 variables and 3,801 constraints (2r), 4,707 and 8,897
+(4r). It solves in 0.1 to 1.2 deterministic units and 0.2 to 0.3 GB. Neither staged arm makes
+the fine model smaller, which is what the solve pays for (variables / constraints after
+presolve):
+
+| Model | 2r | 4r |
+|---|---|---|
+| full | 2,186 / 8,265 | 4,824 / 17,871 |
+| no-scratch (two-stage, stage 1) | 1,904 / 7,982 | 4,116 / 17,098 |
+| windowed, margin 16 | 2,186 / 7,998 | 4,824 / 16,354 |
+
+**Why the coarse arm fails.** `apply_windows` narrows domains and drops every hint value
+outside them. At 2r, margin 8, that is 329 values. The windows exclude 57 of 290 issue cycles of
+the hint and 23 of 290 of the 40-cycle solution. The fine solve therefore starts with no feasible
+assignment and does not find one. The step the design depends on, realising the coarse plan as a
+complete hint with the greedy keyed by coarse block starts ("Stage C -> fine" above), was never
+built.
+
+**Bugs found (both excluded valid schedules).**
+1. Bucket length `len_k <= M - B*k` with `len_k >= 0` forced `M >= B*(K-1)`. The plan could
+   never beat the reference by B cycles or more: "OPTIMAL" at 48 (2r) and 104 (4r). With the fix
+   (#941) the plans are 31 and 74. The fine CP-SAT bounds are 33 and 69; the best fine
+   incumbents are 39 and 82.
+2. ConstChoice was offered only load and flow, not the ALU-derived encoding. The 4r 82-cycle
+   solution was INFEASIBLE in Stage C with `--check`, because its first bucket has 17 constants
+   and 8 loads against 16 + 8 slots. With #942 it passes `--check`.
+
+**Where Stage C can still exclude optima (not a relaxation).**
+- Block windows: reference ± radius buckets (H).
+- Scratch: a block's internal peak comes from the reference schedule. A cross-block value is
+  charged from its defining block's start to its last reader block's end (H).
+- A shifted op's 8 lanes, and the second op of a multiply-add select, are charged to the op's own
+  bucket. A split shift or an FMA that straddles a bucket boundary is mis-charged.
+- Select cost per block is `round(mean ops per select)`.
+
+Valid as written: the capacity counts (after #942), the critical-path rows, the block lag rows
+(`head + 1 + tail`) and the unit-latency op-time rows. The ASAP/ALAP rows are valid for the fine
+model, which itself carries the greedy + 15 cap.
+
+A proved relaxation needs four things:
+- drop the windows and the scratch rows, or replace the scratch rows with a liveness lower bound;
+- let lanes and the FMA's second op fall in the adjacent bucket;
+- charge each select its exact cost;
+- a Z3 check that the embedding of any fine schedule satisfies every row, as `verification/makespan_rows.py` does for the makespan rows.
+
+Even then the coarse optimum is a bound or an early stop. Windows centred on a plan that is
+optimistic by about 8 cycles (74 against 82) are too tight to contain a fine schedule.
+
+**Reading.** Stage C as built does not shrink or speed up the fine solve. The two-stage runner's
+relaxation is not easier enough to pay for its first stage. The model reduction measured
+elsewhere comes from pinning choices: with encodings fixed, a 16-round W = 50 window drops
+to zero optional intervals and proves OPTIMAL in 0.3 units, against 10-unit timeouts with them
+free (local pipeline pilot, `pilot/l5-experiment`). Retiming with the hint's choices fixed
+reaches 88 where the open model stays at 134 (docs/research/native-proof-strength/fixed-implementation-retiming.md).
+Pinning is a restriction: it gives up the optimum it excludes (55 against 53 on the sorted
+3-round export).
+
+Reproduce (each step in its own process; about 2 and 5 minutes):
+
+```sh
+S="--greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 \
+   --merge-hash-stages --index-form mirrored --cached-select bits --cpsat-split-shift-hint \
+   --cpsat-greedy-bounds policy-only --cpsat-objective makespan"
+for R in 2 4; do
+  CPSAT_EXPORT_MODEL=build/staged/r${R}b64.pb uv run generate_ssa_kernel.py --rounds $R --batch-size 64 $S \
+      --cpsat-deterministic-time 0.3 --cpsat-workers 1 --output-json build/staged/r${R}b64.sched.json --no-validate
+done   # the measured 2r export used 0.01 and 8 workers: same model and hint, the reference JSON differs in 25 cycles
+uv run python scripts/research/staged_bench.py build/staged/r2b64.pb build/staged/r2b64.sched.json \
+    --dtime 5 --d1 1 --seeds 0,1,2 --margin 16 --work build/staged/r2 --out build/staged/r2.json
+uv run python scripts/research/staged_bench.py build/staged/r4b64.pb build/staged/r4b64.sched.json \
+    --dtime 20 --d1 2 --seeds 0,1,2 --margin 16 --work build/staged/r4 --out build/staged/r4.json
+uv run python -m scripts.cpsat_model_sizes stats --presolve --markdown build/staged/r2b64.pb \
+    build/staged/r2/two-stage-s0.s1.pb build/staged/r2/coarse-s0.windowed.pb   # and the 4r counterparts
+```
+
+The margin-8 rows: the same `staged_bench.py` command with `--arms coarse --margin 8`.
