@@ -177,6 +177,8 @@ mod fork_join;
 mod issue_hint;
 #[cfg(feature = "cpsat")]
 mod precedence_compaction;
+#[cfg(feature = "cpsat")]
+pub(crate) mod lane_compaction;
 pub(crate) mod makespan_rows;
 pub(crate) mod resource_bounds;
 pub(crate) mod group_symmetry;

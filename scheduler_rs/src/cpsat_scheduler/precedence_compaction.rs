@@ -148,8 +148,19 @@ fn interval_references(constraint: Option<&mut Constraint>) -> [&mut [i32]; 2] {
 /// Call after the last use of any builder handles that refer to constraints.
 pub(super) fn compact_precedence(model: &mut CpModelProto) -> usize {
     let states = find_redundant_rows(model);
-    let removed = states.iter().filter(|&&state| state == RowState::Removed).count();
-    if removed == 0 {
+    let removed: Vec<bool> = states.iter().map(|&state| state == RowState::Removed).collect();
+    remove_rows(model, &removed)
+}
+
+/// Delete the rows marked in `removed` (indexed like `model.constraints`) and remap every
+/// interval reference of the rows kept. Removing an interval row that a kept row references
+/// is a caller error and leaves the model untouched, as does any malformed reference.
+///
+/// # Returns
+/// The number of rows deleted (0 when the model was left untouched).
+pub(super) fn remove_rows(model: &mut CpModelProto, removed: &[bool]) -> usize {
+    let count = removed.iter().filter(|&&r| r).count();
+    if count == 0 || removed.len() != model.constraints.len() {
         return 0;
     }
 
@@ -157,13 +168,13 @@ pub(super) fn compact_precedence(model: &mut CpModelProto) -> usize {
     let interval_indices: Vec<_> = model
         .constraints
         .iter()
-        .zip(&states)
-        .map(|(row, state)| {
+        .zip(removed)
+        .map(|(row, &gone)| {
             let index = match row.constraint {
-                Some(Constraint::Interval(_)) => Some(next),
+                Some(Constraint::Interval(_)) if !gone => Some(next),
                 _ => None,
             };
-            if *state != RowState::Removed {
+            if !gone {
                 next += 1;
             }
             index
@@ -177,9 +188,9 @@ pub(super) fn compact_precedence(model: &mut CpModelProto) -> usize {
         }
     }
 
-    let mut states = states.into_iter();
+    let mut gone = removed.iter();
     model.constraints.retain_mut(|row| {
-        if states.next() == Some(RowState::Removed) {
+        if gone.next() == Some(&true) {
             return false;
         }
         for index in interval_references(row.constraint.as_mut()).into_iter().flatten() {
@@ -187,7 +198,7 @@ pub(super) fn compact_precedence(model: &mut CpModelProto) -> usize {
         }
         true
     });
-    removed
+    count
 }
 
 #[cfg(test)]

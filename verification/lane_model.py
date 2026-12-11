@@ -53,7 +53,7 @@ Run:
 
 from __future__ import annotations
 
-from z3 import And, Bool, If, Implies, Int, Not, Solver, Sum
+from z3 import And, Bool, If, Implies, Int, Not, Or, Solver, Sum
 
 K = 8  # lanes per vector op (VLEN)
 ALU_CAP = 12
@@ -340,6 +340,67 @@ def check_dag_pin_sort(ctx=None):
     return ("LANE-sorted-pinned-dag", _dag_compare_exchange_steps(pinned=True, ctx=ctx), 0.0, {})
 
 
+# ----------------------------------------------------------------------------
+# Lane compaction (--cpsat-lane-compaction, cpsat_scheduler/lane_compaction.rs)
+# ----------------------------------------------------------------------------
+#
+# With sorted lanes the pass removes a one-sided row ``a * lane_k + E  (>= lb | <= ub)``
+# (enforced by literals ``e``; E is the rest of the row, every other term identical) when the
+# same row on the end lane chosen by the rule below is in the model. The end lane is never
+# removed and the lane order rows are checked to be present, so each removed row is implied
+# by rows that stay: the compact model has exactly the feasible assignments of the sorted
+# one. The checks below are over unbounded integers with a symbolic coefficient, rest and
+# bound: one query per side covers every row family of this shape (shift_alu_prec_*_valu,
+# _off, select_prec_*, vb_elim_*_prec_*, completion_ge_alu_*, scratch_shifted_start_ge_alu_*).
+
+
+def _end_lane_rule(lower_side, a):
+    """The pass's choice (lane_compaction.rs, `grows`): lane 0 when the row grows with the
+    lane (a lower bound with a > 0, or an upper bound with a < 0), lane K - 1 otherwise."""
+    return If(Or(And(lower_side, a > 0), And(Not(lower_side), a < 0)), 0, K - 1)
+
+
+def _compact_violation(solver, rule):
+    """Sorted lanes satisfy the row on the end lane ``rule`` picks, but not on some lane k."""
+    x, a, rest, bound, k = _lanes("o"), Int("a"), Int("rest"), Int("bound"), Int("k")
+    lower_side, enforced = Bool("lower_side"), Bool("enforced")
+
+    def holds(lane):
+        return Implies(enforced, If(lower_side, a * lane + rest >= bound, a * lane + rest <= bound))
+
+    end = rule(lower_side, a)
+    solver.add([x[i] <= x[i + 1] for i in range(K - 1)])
+    solver.add(a != 0, And(k >= 0, k < K))
+    solver.add(Or([And(end == j, holds(x[j])) for j in range(K)]))
+    solver.add(Or([And(k == j, Not(holds(x[j]))) for j in range(K)]))
+    return solver
+
+
+def check_compact_implied(ctx=None):
+    """The rule's end lane implies the same row on every lane, both sides, any coefficient.
+
+    Violation: sorted lanes, the row holds on the end lane and fails on some lane k.
+    """
+    return _result("LANE-compact-implied", _compact_violation(Solver(ctx=ctx), _end_lane_rule))
+
+
+def check_compact_wrong_end(ctx=None):
+    """Guard (expected SAT): keeping the opposite end lane instead would lose the row."""
+
+    def wrong(lower_side, a):
+        return K - 1 - _end_lane_rule(lower_side, a)
+
+    return _result("LANE-compact-wrong-end", _compact_violation(Solver(ctx=ctx), wrong))
+
+
+def check_compact_needs_order(ctx=None):
+    """Guard (expected SAT): without the lane order the end-lane row implies nothing."""
+    solver = Solver(ctx=ctx)
+    x, rest, bound = _lanes("o"), Int("rest"), Int("bound")
+    solver.add(x[0] + rest >= bound, Not(x[1] + rest >= bound))
+    return _result("LANE-compact-needs-order", solver)
+
+
 LANE_CHECKS = [
     ("LANE-sort-lanewise-precedence", "Sorted lanes keep same-index lane precedences", check_sort_lanewise_precedence),
     ("LANE-sort-uniform-bounds", "Sorted lanes keep per-op uniform bounds, min and max", check_sort_uniform_bounds),
@@ -366,9 +427,20 @@ LANE_CHECKS = [
         "Pinned model, all lane shapes: each compare-exchange step keeps feasibility",
         check_dag_pin_sort,
     ),
+    ("LANE-compact-implied", "Sorted lanes: the end-lane row implies the row on every lane", check_compact_implied),
+    (
+        "LANE-compact-wrong-end",
+        "Keeping the opposite end lane would lose rows (SAT = counterexample; the rule matters)",
+        check_compact_wrong_end,
+    ),
+    (
+        "LANE-compact-needs-order",
+        "Without the lane order the end-lane row implies nothing (SAT = counterexample)",
+        check_compact_needs_order,
+    ),
 ]
 
-EXPECT_SAT = {"LANE-sort-lane-specific-producers"}
+EXPECT_SAT = {"LANE-sort-lane-specific-producers", "LANE-compact-wrong-end", "LANE-compact-needs-order"}
 
 
 def main() -> int:

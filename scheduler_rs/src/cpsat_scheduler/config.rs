@@ -396,6 +396,11 @@ pub struct CpsatTuning {
     pub timetable_edge_finding_max_intervals: Option<i32>,
     /// Lane variables of shiftable ops: free (default), sorted, pinned or both.
     pub lane_model: CpsatLaneModel,
+    /// With a sorted lane model (`sorted`, `sorted-pinned`): remove each row that bounds a lane
+    /// alike for all lanes of an op except the one on the end lane that implies the others
+    /// (`lane_compaction.rs`; Z3 `LANE-compact-*` in verification/lane_model.py). Exact: the
+    /// feasible assignments do not change. Default off. Whole-kernel solves only.
+    pub lane_compaction: bool,
     /// `linearization_level` (default 2; CP-SAT's own default is 1). 0 = no LP, 1 = the
     /// linear constraints and some relaxations, 2 = also the relaxations and cuts of
     /// cumulatives, enforced constraints and others. Measured in docs/CPSAT_CONFIG_ABLATION.md.
@@ -615,6 +620,7 @@ impl Default for CpsatTuning {
             cumulative_propagators: Vec::new(),
             timetable_edge_finding_max_intervals: None,
             lane_model: CpsatLaneModel::default(),
+            lane_compaction: false,
             linearization_level: 2,
             probing_level: 2,
             makespan_rows: MakespanRows::None,
@@ -691,6 +697,9 @@ impl CpsatTuning {
             if matches!(target, IssueHintTarget::Explicit(n) if n < 0) || self.objective != CpsatObjective::Makespan {
                 return Err("issue_hint_target requires a nonnegative target and the makespan objective".into());
             }
+        }
+        if self.lane_compaction && !self.lane_model.sorted() {
+            return Err("cpsat tuning: lane_compaction requires lane_model sorted or sorted-pinned".into());
         }
         if self.workers < 1 {
             return Err(format!("cpsat tuning: workers must be at least 1, got {}", self.workers));

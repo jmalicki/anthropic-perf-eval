@@ -152,6 +152,24 @@ impl OptionalConstraintGroupPy {
     }
 }
 
+/// Rows of an exported CP-SAT model that lane compaction would remove (the runtime guard of
+/// `--cpsat-lane-compaction`, exposed so tests check the same predicate the build applies).
+///
+/// # Arguments
+/// * `model_bytes` - A serialized `CpModelProto`
+/// * `chains` - Lane variable indices of each shiftable op, lane 0 first
+///
+/// # Returns
+/// Constraint indices, ascending.
+#[cfg(feature = "cpsat")]
+#[pyfunction]
+pub fn lane_compaction_removable_rows(model_bytes: &[u8], chains: Vec<Vec<i32>>) -> PyResult<Vec<usize>> {
+    use prost::Message;
+    let model = cp_sat::proto::CpModelProto::decode(model_bytes)
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(format!("not a CpModelProto: {e}")))?;
+    Ok(crate::cpsat_scheduler::lane_compaction::implied_lane_rows(&model, &chains))
+}
+
 /// Resolve CP-SAT tuning options against their defaults.
 ///
 /// # Arguments

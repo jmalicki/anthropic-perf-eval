@@ -156,6 +156,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_cumulative_propagators", "cumulative_propagators"),
     ("cpsat_ttef_max_intervals", "timetable_edge_finding_max_intervals"),
     ("cpsat_lane_model", "lane_model"),
+    ("cpsat_lane_compaction", "lane_compaction"),
     ("cpsat_linearization_level", "linearization_level"),
     ("cpsat_probing_level", "probing_level"),
     ("cpsat_makespan_rows", "makespan_rows"),
@@ -1151,6 +1152,10 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "lane_0 <= ... <= lane_7 (removes the 8! lane permutations of each op). pinned: an "
                             "unshifted op's lanes equal its cycle, and lane precedences carry no shift literal. "
                             "sorted-pinned: both. Neither loses a schedule (verification/lane_model.py).")
+    group.add_argument("--cpsat-lane-compaction", action=argparse.BooleanOptionalAction, default=None,
+                       help="With --cpsat-lane-model sorted or sorted-pinned: drop the rows that bound every lane "
+                            "of an op alike except the one on the end lane, which implies the others given the "
+                            "lane order (exact; verification/lane_model.py LANE-compact-*). Default: off.")
     group.add_argument("--cpsat-linearization-level", type=int, choices=[0, 1, 2], default=None,
                        help="CP-SAT linearization_level (default: 2; CP-SAT's own default is 1). 2 adds the "
                             "LP relaxations and cuts of cumulatives; see docs/CPSAT_CONFIG_ABLATION.md.")
