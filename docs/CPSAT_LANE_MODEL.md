@@ -83,6 +83,34 @@ consistently along each chain; `tests/test_cpsat_lane_model.py` fails until then
   sorted and pinned. A future per-lane hint (the split-shift hint) must hint lanes in
   non-decreasing order and an unshifted op's lanes at its cycle.
 
+## 1b. Lane compaction (`--cpsat-lane-compaction`)
+
+With sorted lanes (`sorted`, `sorted-pinned`), every row that bounds all lanes of an op alike
+(the "same bound on every lane", min and max shapes of the table above) is implied, for every
+lane, by its copy on one end lane: lane 0 if the row grows with the lane, lane 7 otherwise.
+`cpsat_scheduler/lane_compaction.rs` removes the other copies after precedence compaction.
+It recognises the rows by shape on the finished model and checks that the lane order rows are
+present and unconditional. Element-wise rows and two-sided rows are kept. A row that mentions
+lanes of two ops can be removed through one op while serving as the witness of the other;
+witness chains strictly decrease the number of non-end lanes, so every removed row is implied
+by rows that stay.
+
+Proof: `LANE-compact-implied` (UNSAT, symbolic coefficient, rest, bound and enforcement), with
+the guards `LANE-compact-wrong-end` and `LANE-compact-needs-order` (SAT), in
+`verification/lane_model.py`. A Rust property test compares feasible sets by enumeration on
+random small models. `tests/test_cpsat_lane_compaction.py` (deep) checks real exports against
+the build's own guard (`scheduler_rs.lane_compaction_removable_rows`).
+
+| 4 rounds / batch 64 (shaped) | free | sorted | sorted + compaction |
+|---|---:|---:|---:|
+| Constraints | 22,003 | 19,483 | 16,011 |
+| Presolved constraints | 17,871 | 15,415 | 11,991 |
+| Peak RSS (8 workers, budget 20, one run) | 1.73 GB | 1.90 GB | 1.89 GB |
+
+At 6 rounds / batch 64 the presolved constraints are 28,827, 24,483 and 18,803, with peak RSS
+1.94, 1.90 and 1.95 GB. At these sizes the rows are not what holds the memory: one CP-SAT
+worker uses 0.37 GB and eight use 1.94 GB, so RAM follows the number of full-problem workers.
+
 ## 2. Measurements
 
 Measured with `scripts/run_cpsat_ablation.py` (skill

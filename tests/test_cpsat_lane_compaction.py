@@ -5,9 +5,12 @@ real model what verification/lane_model.py (LANE-compact-implied) assumes:
 
 * the variables, objective, hints and search strategies are identical;
 * the compact model's rows are the sorted model's rows minus some (multiset, by content);
-* every removed row is linear and one-sided, mentions exactly one lane of some op, and its
-  witness (the same row on the end lane the rule picks: lane 0 if it grows with the lane,
-  lane 7 otherwise) is in the compact model, with the same enforcement and other terms;
+* every removed row is linear and one-sided and resolves to the compact model through a chain
+  of witnesses: for some op of which it holds exactly one lane, the same row on the end lane
+  the rule picks (lane 0 if it grows with the lane, lane 7 otherwise; same enforcement and
+  other terms) exists, and is either kept or itself removed and resolved the same way. A row
+  that mentions lanes of two ops can be a witness for one and removed through the other
+  (lane_compaction.rs, module doc: the chains strictly decrease the number of non-end lanes);
 * every lane order row is still present, unconditional;
 * every remaining row that mentions lanes has a proved shape (tests/test_cpsat_lane_model.py
   LaneRows, with the uniform rows now present on one lane only).
@@ -65,40 +68,64 @@ def _check(plain, compact):
     assert removed_keys, "lane compaction removed nothing: the test checks nothing"
 
     lane, index = _lanes(plain)
+
+    def key(enforcement, terms, dom):
+        return (tuple(sorted(enforcement)), tuple(terms), tuple(dom))
+
     kept = collections.Counter(
-        (tuple(sorted(c.enforcement_literal)), tuple(zip(c.linear.vars, c.linear.coeffs)), tuple(c.linear.domain))
+        key(c.enforcement_literal, zip(c.linear.vars, c.linear.coeffs), c.linear.domain)
         for c in compact.constraints
         if c.WhichOneof("constraint") == "linear"
     )
+    in_plain = collections.Counter(
+        key(c.enforcement_literal, zip(c.linear.vars, c.linear.coeffs), c.linear.domain)
+        for c in plain.constraints
+        if c.WhichOneof("constraint") == "linear"
+    )
     removed = [c for c in plain.constraints if c.WhichOneof("constraint") == "linear" and removed_keys[_row(c)] > 0]
-    problems = []
-    for c in removed:
-        terms = list(zip(c.linear.vars, c.linear.coeffs))
-        dom = tuple(c.linear.domain)
+
+    def witnesses(k):
+        """The end-lane witnesses of row key k, one per op of which it holds exactly one non-end lane."""
+        enforcement, terms, dom = k
         lower = len(dom) == 2 and dom[1] == INF and dom[0] != NINF
         upper = len(dom) == 2 and dom[0] == NINF and dom[1] != INF
         if not (lower or upper):
-            problems.append(f"{c.name}: not one-sided")
-            continue
+            return None
         by_op = collections.defaultdict(list)
-        for pos, (v, k) in enumerate(terms):
+        for pos, (v, coeff) in enumerate(terms):
             if v in lane:
-                by_op[lane[v][0]].append((pos, lane[v][1], k))
-        witnessed = False
+                by_op[lane[v][0]].append((pos, lane[v][1], coeff))
+        out = []
         for op, hits in by_op.items():
             if len(hits) != 1:
                 continue
             pos, lane_i, coeff = hits[0]
             end = 0 if (lower and coeff > 0) or (upper and coeff < 0) else LANES - 1
-            if lane_i == end:
-                continue
-            w_terms = list(terms)
-            w_terms[pos] = (index[(op, end)], coeff)
-            if kept[(tuple(sorted(c.enforcement_literal)), tuple(w_terms), dom)] > 0:
-                witnessed = True
-                break
-        if not witnessed:
-            problems.append(f"{c.name}: no end-lane witness in the compact model")
+            if lane_i != end:
+                w_terms = list(terms)
+                w_terms[pos] = (index[(op, end)], coeff)
+                out.append((enforcement, tuple(w_terms), dom))
+        return out
+
+    resolved = {}
+
+    def resolves(k):
+        """k is kept, or has a witness (present in the sorted model) that resolves."""
+        if kept[k] > 0:
+            return True
+        if k not in resolved:
+            resolved[k] = False  # the witness count strictly decreases, so no cycle; guard anyway
+            ws = witnesses(k) or []
+            resolved[k] = any(in_plain[w] > 0 and resolves(w) for w in ws)
+        return resolved[k]
+
+    problems = []
+    for c in removed:
+        k = key(c.enforcement_literal, zip(c.linear.vars, c.linear.coeffs), c.linear.domain)
+        if witnesses(k) is None:
+            problems.append(f"{c.name}: not one-sided")
+        elif not resolves(k):
+            problems.append(f"{c.name}: no witness chain to the compact model")
     assert not problems, problems[:20]
 
     order = [c for c in compact.constraints if re.match(r"lane_order_\d+_\d+$", c.name)]

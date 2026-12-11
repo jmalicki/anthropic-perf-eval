@@ -15,16 +15,24 @@
 //!   domain, with the chain's end lane instead (`lane_0` if the row is `>= lb` and `a > 0` or
 //!   `<= ub` and `a < 0`, `lane_7` otherwise).
 //!
-//! The row is then implied (Z3: `LANE-compact-*` in `verification/lane_model.py`), and the
-//! witness is never itself removed (an end lane is never a candidate). The chain rows are
-//! checked to be present, unconditional, in the final model before any chain is used; a
-//! chain whose order rows are missing is left alone. Rows that mention two lanes of one chain
-//! (the order rows themselves) or a two-sided domain (the pinned lanes, the interval binding)
-//! are never candidates. Rows mentioning lanes of two different chains (`shift_alu_prec_*_on`,
-//! lane `i` after lane `i`) have no witness with identical other terms, so they are kept.
+//! The row is then implied by its witness and the lane order (Z3: `LANE-compact-*` in
+//! `verification/lane_model.py`). The chain rows are checked to be present, unconditional, in
+//! the final model before any chain is used; a chain whose order rows are missing is left
+//! alone, and order rows are never removed (they mention two lanes of one chain). Rows with a
+//! two-sided domain (the pinned lanes, the interval binding) are never candidates. Element-wise
+//! rows (`shift_alu_prec_*_on`, lane `i` after lane `i` of another op) have no witness with
+//! identical other terms, so they are kept.
 //!
-//! The rewrite keeps exactly the same feasible assignments: every removed row is implied by
-//! rows that stay. Variables, domains, hints, objective and search strategies are untouched.
+//! A witness can itself be removed when its row mentions lanes of two chains: it is on the end
+//! lane of chain A but may be a non-end member of chain B's group, removed through B's own
+//! witness. That stays sound by induction. Count, for a row, the chains of which it holds a
+//! non-end lane: a removed row's witness has one fewer (the same lane of every other chain,
+//! the end lane of the chain it was grouped by). So witnesses form chains that strictly
+//! decrease this count and end at a row with no non-end lane, which is never removed. Each
+//! removed row is implied by the rows kept: follow its witness chain, one Z3 step per link.
+//!
+//! The rewrite keeps exactly the same feasible assignments. Variables, domains, hints,
+//! objective and search strategies are untouched.
 
 use cp_sat::proto::{constraint_proto::Constraint, ConstraintProto, CpModelProto};
 use std::collections::BTreeMap;
