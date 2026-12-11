@@ -33,12 +33,19 @@ INF = 2**63 - 1
 NINF = -(2**63)
 
 
-def _row(c):
-    return (
-        c.WhichOneof("constraint"),
-        tuple(sorted(c.enforcement_literal)),
-        str(getattr(c, c.WhichOneof("constraint"))) if c.WhichOneof("constraint") else "",
-    )
+def _row(c, model):
+    """Content key of a constraint. Rows that reference intervals by index (cumulative,
+    no_overlap) are keyed by the referenced intervals' content: deleting rows before an
+    interval renumbers it, so the raw indices differ between the two models."""
+    kind = c.WhichOneof("constraint")
+    body = getattr(c, kind) if kind else None
+    if kind in ("cumulative", "no_overlap"):
+        body = type(body)()
+        body.CopyFrom(getattr(c, kind))
+        resolved = tuple(str(model.constraints[i]) for i in body.intervals)
+        del body.intervals[:]
+        return (kind, tuple(sorted(c.enforcement_literal)), str(body), resolved)
+    return (kind, tuple(sorted(c.enforcement_literal)), str(body) if kind else "", ())
 
 
 def _lanes(model):
@@ -57,8 +64,10 @@ def _check(plain, compact):
     assert str(plain.solution_hint) == str(compact.solution_hint)
     assert [str(s) for s in plain.search_strategy] == [str(s) for s in compact.search_strategy]
 
-    before = collections.Counter(_row(c) for c in plain.constraints if c.WhichOneof("constraint") != "interval")
-    after = collections.Counter(_row(c) for c in compact.constraints if c.WhichOneof("constraint") != "interval")
+    before = collections.Counter(_row(c, plain) for c in plain.constraints if c.WhichOneof("constraint") != "interval")
+    after = collections.Counter(
+        _row(c, compact) for c in compact.constraints if c.WhichOneof("constraint") != "interval"
+    )
     assert not (after - before), "the compact model has rows the sorted model lacks"
     # Interval rows are kept one for one (their indices are remapped, their content is not).
     assert [str(c) for c in plain.constraints if c.WhichOneof("constraint") == "interval"] == [
@@ -82,7 +91,9 @@ def _check(plain, compact):
         for c in plain.constraints
         if c.WhichOneof("constraint") == "linear"
     )
-    removed = [c for c in plain.constraints if c.WhichOneof("constraint") == "linear" and removed_keys[_row(c)] > 0]
+    removed = [
+        c for c in plain.constraints if c.WhichOneof("constraint") == "linear" and removed_keys[_row(c, plain)] > 0
+    ]
 
     def witnesses(k):
         """The end-lane witnesses of row key k, one per op of which it holds exactly one non-end lane."""
@@ -139,7 +150,7 @@ def _check(plain, compact):
 
     chains = [[index[(op, k)] for k in range(LANES)] for op in sorted(ops)]
     guard = scheduler_rs.lane_compaction_removable_rows(plain.SerializeToString(), chains)
-    assert sorted(_row(plain.constraints[i]) for i in guard) == sorted(_row(c) for c in removed)
+    assert sorted(_row(plain.constraints[i], plain) for i in guard) == sorted(_row(c, plain) for c in removed)
     return len(removed)
 
 
