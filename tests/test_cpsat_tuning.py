@@ -303,6 +303,21 @@ def test_lane_model_reaches_the_model_and_run_options(tmp_path):
         _parse(["--cpsat-lane-model", "sorted_pinned"])
 
 
+@pytest.mark.deep
+@pytest.mark.timeout(600)
+def test_explicit_off_lane_compaction_is_the_default_model(tmp_path):
+    """--no-cpsat-lane-compaction is the same model as omitting the switch, and the switch on
+    removes rows (tests/test_cpsat_lane_compaction.py checks which) and is recorded."""
+    sorted_lanes = ["--cpsat-lane-model", "sorted"]
+    _, base, _, _ = _run(tmp_path, "base", sorted_lanes)
+    _, off, _, _ = _run(tmp_path, "off", [*sorted_lanes, "--no-cpsat-lane-compaction"])
+    assert not _model_diff(base, off)
+    _, on, sched, _ = _run(tmp_path, "on", [*sorted_lanes, "--cpsat-lane-compaction"])
+    assert len(diff_cpsat_models.load(str(on)).constraints) < len(diff_cpsat_models.load(str(base)).constraints)
+    with open(sched) as f:
+        assert json.load(f)["run_options"]["cpsat_tuning"]["lane_compaction"] is True
+
+
 def _hints(model):
     return dict(zip(model.solution_hint.vars, model.solution_hint.values))
 

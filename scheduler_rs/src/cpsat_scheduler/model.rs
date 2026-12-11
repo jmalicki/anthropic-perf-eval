@@ -594,8 +594,13 @@ pub fn schedule_ssa_cpsat(
         hint_select_choice_vselect_by_default,
         ref tuning,
     } = config;
-    if tuning.issue_hint_target.is_some() || tuning.pooled_issue_flow_weight.is_some() {
+    if tuning.issue_hint_target.is_some()
+        || tuning.pooled_issue_flow_weight.is_some()
+        || (tuning.lane_compaction && hints.window.is_none())
+    {
         // Public Rust callers can construct the tuning without the JSON binding's validation.
+        // Lane compaction without sorted lanes would otherwise be skipped silently (window
+        // probes never compact, so they are not rejected for it).
         tuning.validate()?;
     }
 

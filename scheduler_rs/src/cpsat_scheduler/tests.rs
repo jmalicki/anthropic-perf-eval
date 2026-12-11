@@ -28,6 +28,19 @@ mod ssa_tests {
 
     #[cfg(feature = "cpsat")]
     #[test]
+    fn lane_compaction_direct_call_rejects_unsorted_lanes() {
+        for lane_model in [CpsatLaneModel::Free, CpsatLaneModel::Pinned] {
+            let config = SsaCpsatConfig {
+                tuning: CpsatTuning { lane_compaction: true, lane_model, ..Default::default() },
+                ..Default::default()
+            };
+            let error = schedule_ssa_cpsat(&[], config, SsaCpsatHints::default(), None).unwrap_err();
+            assert!(error.contains("lane_compaction requires"), "{error}");
+        }
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
     fn issue_stage_skips_free_timing_cut_even_with_empty_live_ins() {
         let mut emit = SsaEmitContext::new();
         let a = emit.emit_const(1);
