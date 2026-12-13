@@ -36,3 +36,23 @@ uv run --locked sh scripts/check_upstream.sh --strict --kernel "$run/replay/kern
 uv run --locked python -m scripts.research.retiming_price_certificate \
   "$run/replay/kernel.json" "$dir/target-879.json"
 ```
+
+## Without the memory archive, from the header-scalar tape
+
+`--lift-memory` derives the memory edges by lifting the source on both header layouts, the same lift that `--audit-memory` compares the archive with, so the [memory edges](memory.json.gz) are not needed: on the source above it emits the same kernel. Pooled reallocation also reaches 880 two steps earlier in the chain. From the header-scalar tape c6 (instruction digest `91a10e39…`, the output of the sixth post-scheduling step in `tests/test_880_pin.py`) it gives **880** cycles, ordered digest `62c3676c5b1e1196c101c469e5cd16eb9790c2ece1ed074169609d6d02d5761f`, with two synchronous VALU-to-ALU shifts and 975 peak live words. That kernel passes the strict vendored upstream suite and the frame-preserving memory contract on both layouts. So the early lane-packing replay and the literal-port step are not needed for 880. Pooled reallocation from the lane-packed tape c7 stays at 881.
+
+| Pooled reallocation input | Window lanes | Excess one cycle shorter | Result |
+| --- | ---: | ---: | ---: |
+| Native 883 | 52,591 | −29 | 883 |
+| Cold-retimed 881 and the first five steps (c1 to c5) | 52,528 to 52,498 | +28 to −2 | 881 |
+| c6 header scalar | 52,494 | −6 | **880** |
+| c7 lane packing | 52,492 | −8 | 881 |
+| c8 literal ports (the source above) | 52,492 | −8 | **880** |
+
+Dropping any one of the first six steps leaves 881 (excess −4 to +13). `scripts/research/window_lanes.py` prints these counts for any tape, and `--lift-memory` adds them to the receipt. They count the arithmetic lanes issued in ticks [3, rows − 2) at the tape's own clocks, against the capacity of that window one cycle shorter (the arithmetic window of the [880 price certificate](../881-constant-issue/target-880.json)). This is an empirical indicator, not a bound: retiming can move work into the head and tail, and both the native 883 and c7 have negative excess yet keep their length.
+
+```sh
+run=$(mktemp -d)
+uv run --locked python -m scripts.research.pooled_physical_record C6_TAPE "$run/c6" --lift-memory
+uv run --locked python -m scripts.research.window_lanes C6_TAPE "$run/c6/kernel.json"
+```

@@ -1,4 +1,10 @@
-"""Replay a pooled clock and scratch allocation on a dual-header physical graph."""
+"""Replay a pooled clock and scratch allocation on a dual-header physical graph.
+
+The memory edges come from a saved receipt (``SOURCE MEMORY OUTPUT``), checked against the source,
+or, with ``--lift-memory`` (``SOURCE OUTPUT``), from lifting the source on both header layouts, the
+same lift ``--audit-memory`` compares a receipt with. Either way the output is replayed
+symbolically against the source on both layouts and sampled on 64 seeds per layout.
+"""
 
 from __future__ import annotations
 
@@ -18,6 +24,9 @@ from scripts.research.constant_issue_repair import (
 )
 from scripts.research.core_guided_retiming import check_frame
 from scripts.research.stored_d9_reallocate import reallocate
+from scripts.research.window_lanes import window_lanes
+
+LIFTED = "lifted both-header physical alias graph"
 
 
 def physical_graph(tape, receipt, *, audit: bool) -> Graph:
@@ -38,6 +47,15 @@ def physical_graph(tape, receipt, *, audit: bool) -> Graph:
         memory[src, dst] = lag
     if audit and lift_source(tape)[1].memory != memory:
         raise ValueError("independent dual-header lift differs from the saved receipt")
+    return graph_with_memory(tape, ops, memory)
+
+
+def lifted_graph(tape) -> Graph:
+    """The physical graph with memory edges lifted from the source on both header layouts."""
+    return graph_with_memory(tape, checked_ops(tape), lift_source(tape)[1].memory)
+
+
+def graph_with_memory(tape, ops, memory) -> Graph:
     edges, raw = scratch_edges(ops)
     for edge, lag in memory.items():
         edges[edge] = max(lag, edges.get(edge, 0))
@@ -54,17 +72,35 @@ def issue_counts(tape) -> dict[str, int]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
-    parser.add_argument("memory", type=Path)
+    parser.add_argument("memory", type=Path, nargs="?", help="saved memory receipt (omit with --lift-memory)")
     parser.add_argument("output", type=Path)
     parser.add_argument(
         "--audit-memory", action="store_true", help="independently lift the two original header layouts"
     )
+    parser.add_argument(
+        "--lift-memory",
+        action="store_true",
+        help="derive the memory edges by lifting the source on both header layouts instead of reading a receipt",
+    )
     args = parser.parse_args()
+    if args.lift_memory and args.memory is not None:
+        parser.error("--lift-memory replaces the memory receipt; give SOURCE OUTPUT only")
+    if not args.lift_memory and args.memory is None:
+        parser.error("give a memory receipt (SOURCE MEMORY OUTPUT) or --lift-memory")
+    if args.lift_memory and args.audit_memory:
+        parser.error(
+            "--audit-memory checks a saved receipt against the lift; it has nothing to check with --lift-memory"
+        )
 
     source = read_json(args.source)
-    memory = read_json(args.memory)
-    graph = physical_graph(source, memory, audit=args.audit_memory)
-    result = reallocate(source, graph, args.output, pooled=True, memory_source="both-header physical alias graph")
+    if args.lift_memory:
+        memory = None
+        graph = lifted_graph(source)
+    else:
+        memory = read_json(args.memory)
+        graph = physical_graph(source, memory, audit=args.audit_memory)
+    label = LIFTED if args.lift_memory else "both-header physical alias graph"
+    result = reallocate(source, graph, args.output, pooled=True, memory_source=label)
     candidate = read_json(args.output / "kernel.json")
     verify_reference(candidate, source)
     seeds = list(range(20_000, 20_064))
@@ -77,7 +113,7 @@ def main() -> None:
     }
     report = {
         **result,
-        "source_ordered_sha256": memory["source_sha256"],
+        "source_ordered_sha256": instruction_digest(source["instrs"]) if memory is None else memory["source_sha256"],
         "ordered_sha256": instruction_digest(candidate["instrs"]),
         "source_cycles": len(source["instrs"]),
         "source_issues": issue_counts(source),
@@ -86,6 +122,11 @@ def main() -> None:
         "symbolic_memory_equal": True,
         "layouts": layouts,
     }
+    if args.lift_memory:
+        report["window_lanes"] = {
+            "source": window_lanes(source["instrs"]),
+            "result": window_lanes(candidate["instrs"]),
+        }
     (args.output / "receipt.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report), flush=True)
 
