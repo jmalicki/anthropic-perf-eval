@@ -124,6 +124,7 @@ def main() -> None:
     }
     if args.lift_memory:
         report["window_lanes"] = {
+            "kind": "indicator (not a bound; scripts/research/window_lanes.py)",
             "source": window_lanes(source["instrs"]),
             "result": window_lanes(candidate["instrs"]),
         }
