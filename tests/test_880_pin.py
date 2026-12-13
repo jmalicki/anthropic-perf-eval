@@ -9,7 +9,9 @@ Two checks:
   - From the checked-in 881 tape (docs/research/881-constant-issue/native-cold-881.json.gz, the
     cold-retiming output recorded for the 880 result): the post-scheduling passes and pooled
     reallocation, none of them CP-SAT, must reproduce the checked-in 880 kernel byte for byte.
-    Every step's instruction digest is asserted, so a failure names the step that changed.
+    Every step's instruction digest is asserted, so a failure names the step that changed. On the
+    way, pooled reallocation from the header-scalar tape (c6) with memory edges lifted from the
+    tape (`--lift-memory`, no memory archive) must give 880 at its recorded digest.
   - From main: the stage-1 883 plan through the native compiler must give the recorded 883 tape
     (asserted), then cold retiming (CP-SAT) runs on it. CP-SAT outcomes are not reproducible
     across platforms and OR-Tools builds (on the Linux runner the flow-calendar budget ran out
@@ -40,6 +42,8 @@ KERNEL_880 = "98fd3b71b24a49beb43809840dd21fd42f6946bfbe6cfcd9fafad7b792877c7c"
 KERNEL_883 = "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b"
 KERNEL_881 = "a7c4d095e843e93476879451eab80ddef3f61ac51f533675aea724a5e299f4a2"
 TAPE_881_FILE_SHA256 = "459a45208c0c4a9a51db8731dfa6fadbe49303b11209ae57aa8ec3d6068f2428"
+# Pooled reallocation of c6 (instruction digest 91a10e39...) with lifted memory edges.
+KERNEL_880_FROM_C6_LIFTED = "62c3676c5b1e1196c101c469e5cd16eb9790c2ece1ed074169609d6d02d5761f"
 
 
 def instruction_digest(path):
@@ -141,7 +145,7 @@ POST_SCHEDULING = [
 
 
 @pytest.mark.deep
-@pytest.mark.timeout(3600)  # about 6 minutes locally
+@pytest.mark.timeout(3600)  # about 8 minutes locally
 def test_880_chain_from_the_881_tape_rebuilds_the_checked_in_kernel(tmp_path):
     # The checked-in tape is the file the recorded run produced (native-cold-route.md): its
     # instruction digest and the SHA-256 of the uncompressed file.
@@ -159,6 +163,19 @@ def test_880_chain_from_the_881_tape_rebuilds_the_checked_in_kernel(tmp_path):
         run(step, [sys.executable, "-m", f"scripts.research.{module}", str(previous), *extra, "--out", str(out)], 1200)
         assert instruction_digest(out) == digest, step
         previous = out
+
+    # Pooled reallocation from c6 with memory edges lifted from the tape (no memory archive):
+    # 880 already, without the lane packing and literal-port steps below.
+    lifted = tmp_path / "pooled880-c6-lifted"
+    run(
+        "pooled reallocation from c6, lifted memory",
+        [sys.executable, "-m", "scripts.research.pooled_physical_record", str(previous), str(lifted), "--lift-memory"],
+        1200,
+    )
+    assert instruction_digest(lifted / "kernel.json") == KERNEL_880_FROM_C6_LIFTED
+    check_upstream_strict(lifted / "kernel.json", 880)
+    check_frame_preserving(lifted / "kernel.json")
+
     packed = tmp_path / "c7.json"
     run(
         "early header lane packing",
