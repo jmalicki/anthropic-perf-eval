@@ -69,7 +69,7 @@ def issue_counts(tape) -> dict[str, int]:
     return dict(sorted(Counter(op.engine for op in checked_ops(tape)).items()))
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("memory", type=Path, nargs="?", help="saved memory receipt (omit with --lift-memory)")
@@ -82,7 +82,18 @@ def main() -> None:
         action="store_true",
         help="derive the memory edges by lifting the source on both header layouts instead of reading a receipt",
     )
-    args = parser.parse_args()
+    return parser
+
+
+def parse(parser: argparse.ArgumentParser, argv=None) -> argparse.Namespace:
+    # Intermixed: with the optional middle positional, plain parse_args would split
+    # `SOURCE MEMORY --audit-memory OUTPUT` (accepted before --lift-memory existed) at the flag.
+    return parser.parse_intermixed_args(argv)
+
+
+def main() -> None:
+    parser = build_parser()
+    args = parse(parser)
     if args.lift_memory and args.memory is not None:
         parser.error("--lift-memory replaces the memory receipt; give SOURCE OUTPUT only")
     if not args.lift_memory and args.memory is None:

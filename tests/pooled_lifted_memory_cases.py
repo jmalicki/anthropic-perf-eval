@@ -79,6 +79,25 @@ def test_memory_source_arguments_are_exclusive(monkeypatch, capsys, argv, messag
     assert message in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    "argv, memory, lift, audit",
+    [
+        (["S", "M", "--audit-memory", "O"], "M", False, True),  # the form accepted before --lift-memory
+        (["S", "M", "O", "--audit-memory"], "M", False, True),
+        (["--audit-memory", "S", "M", "O"], "M", False, True),
+        (["S", "M", "O"], "M", False, False),
+        (["S", "O", "--lift-memory"], None, True, False),
+        (["S", "--lift-memory", "O"], None, True, False),
+    ],
+)
+def test_receipt_and_lifted_forms_parse_with_flags_anywhere(argv, memory, lift, audit):
+    args = pooled_physical_record.parse(pooled_physical_record.build_parser(), argv)
+    assert args.source == Path("S")
+    assert args.memory == (None if memory is None else Path(memory))
+    assert args.output == Path("O")
+    assert (args.lift_memory, args.audit_memory) == (lift, audit)
+
+
 def test_lifted_memory_equals_a_receipt_of_the_same_lift(small_kernel, tmp_path):
     source = read_json(small_kernel)
     lifted = tmp_path / "lifted"
