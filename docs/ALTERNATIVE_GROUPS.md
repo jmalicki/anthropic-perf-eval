@@ -200,3 +200,21 @@ Nothing blocks the generalisation. What moves:
 - `apply_resolution` dispatches by group kind.
 
 #293 ships as is (one-op implementations, same engine), and the refactor comes with the first W3 group.
+
+## Greedy-only resolution (`--greedy-alt-policy`)
+
+A greedy-only build used to offer no groups, so it always scheduled implementation 0. `kernel_builder/pipeline/passes/resolve_alt_groups.rs` lets it choose once, before the greedy runs. It offers groups, picks one implementation per group, and rewrites the program with `unplaced_resolution` (absent producers computed to a fixpoint), `resolve` and `install_resolved`. The greedy then schedules an ordinary program; the greedy core is unchanged. The option is greedy-only and rejected with CP-SAT, which owns the groups there. The default is `off`.
+
+| Policy | Choice |
+| --- | --- |
+| `off` (default) | nothing offered |
+| `first` | implementation 0 everywhere; the program comes back unchanged |
+| `floor` | group by group, the implementation with the lowest capacity floor of the emission (pooled arithmetic lanes, LOAD, FLOW, STORE); ties keep implementation 0 |
+| `last` | every group's last implementation (ablation; exercises the resolution path end to end) |
+
+Offered today: Boolean-select FMAs (`boolean_select_fma`, single deltas), covered by R24 and R4. Not offered, because no class lemma covers their implementations: `constant_materialization`, `constant_dag`, `semantic_splat`, `resident_scalar_const`. A later source plugs in by appending its groups in `resolve_alt_groups::offer` and naming its lemma.
+
+On the stage-1 883 plan (`tests/test_greedy_alt_policy.py`):
+- `first` gives the recorded 883 byte for byte.
+- `floor` keeps all 124 offered selects on FLOW and gives the same 883. An FMA adds eight vector lanes, and arithmetic lanes bind this emission's floor.
+- `last` takes all 124: 900 cycles, PROVED and PASSED.

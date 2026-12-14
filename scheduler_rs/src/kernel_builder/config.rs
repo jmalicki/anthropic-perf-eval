@@ -2505,6 +2505,10 @@ pub struct CompilerConfig {
     pub greedy_store_fanout_first: bool,
     /// Where the greedy materialises ConstChoices (default: `Default`); greedy-only.
     pub greedy_const_policy: super::ssa_greedy::ConstPolicy,
+    /// Greedy-only: offer and resolve alternative groups before the greedy schedules
+    /// (`--greedy-alt-policy`; default `Off`, no groups offered). See
+    /// `pipeline::passes::resolve_alt_groups`.
+    pub greedy_alt_policy: super::pipeline::passes::resolve_alt_groups::GreedyAltPolicy,
     /// Wavefront: a different stagger for the first groups (default: none).
     pub greedy_early_stagger: Option<super::ssa_greedy::EarlyStagger>,
     /// Encodings forced by `--const-choice`, `--select-choice`, `--valu-shift` in a greedy-only
@@ -2902,6 +2906,7 @@ impl Default for CompilerConfig {
             greedy_alu_priority: super::ssa_greedy::AluPriority::Key,
             greedy_store_fanout_first: false,
             greedy_const_policy: super::ssa_greedy::ConstPolicy::Default,
+            greedy_alt_policy: super::pipeline::passes::resolve_alt_groups::GreedyAltPolicy::Off,
             greedy_early_stagger: None,
             greedy_forced: GreedyForcedChoices::default(),
             pressure_thresholds: PressureThresholds::default(),

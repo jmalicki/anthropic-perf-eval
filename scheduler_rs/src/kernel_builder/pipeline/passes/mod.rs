@@ -11,6 +11,7 @@ pub mod filter_dead;
 pub mod greedy;
 pub mod hint_passes;
 pub mod lower;
+pub mod resolve_alt_groups;
 pub mod transform;
 
 #[cfg(feature = "cpsat")]
@@ -28,6 +29,7 @@ pub use filter_dead::FilterDeadStoresPass;
 pub use greedy::{GreedyJustifyPass, GreedySchedulePass};
 pub use hint_passes::{ConstChoiceHintPass, ScheduleWithFixedChoicesPass, SelectChoiceHintPass, ValuShiftHintPass};
 pub use lower::LowerToOpsPass;
+pub use resolve_alt_groups::ResolveAltGroupsPass;
 pub use transform::TransformPass;
 
 #[cfg(feature = "cpsat")]

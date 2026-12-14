@@ -308,6 +308,7 @@ def main():
                           ("greedy_select_overflow", "never"), ("greedy_budget_force", "same-cycle"),
                           ("greedy_alu_priority", "key"), ("greedy_store_fanout_first", False),
                           ("greedy_const_policy", "default"),
+                          ("greedy_alt_policy", "off"),
                           ("greedy_early_stagger", None)):
         if getattr(args, name, default) != default:
             print(f"  {name}={getattr(args, name)}")
