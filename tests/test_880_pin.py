@@ -260,7 +260,25 @@ def test_priced_chain_without_hand_arguments(tmp_path):
     )
     report = json.loads((out / "report.json").read_text())
     assert report["status"] == "done", report
-    assert report["prices"]["status"] == "capacity_infeasible"
+    prices = report["prices"]
+    assert prices["status"] == "capacity_infeasible"
+    assert prices["deficit"] == 19
+    # The discovered certificate is the archived one without its two weight-1 FLOW and LOAD rows.
+    archived = json.loads(TARGET_880.read_text())
+    dropped = [
+        {"resource": "flow", "start": 2, "stop": 4, "weight": 1},
+        {"resource": "load", "start": 2, "stop": 5, "weight": 1},
+    ]
+    assert all(row in archived["prices"] for row in dropped)
+    key = lambda row: (row["resource"], row["start"], row["stop"], row["weight"])
+    found = prices["certificate"]
+    assert sorted(found["prices"], key=key) == sorted((r for r in archived["prices"] if r not in dropped), key=key)
+    assert (found["horizon"], found["earlier"], found["later"]) == (
+        archived["horizon"],
+        archived["earlier"],
+        archived["later"],
+    )
+    assert found["project_valu_shift"] == archived["project_valu_shift"]
     stages = report["stages"]
     assert stages["c0"]["instruction_sha256"] == KERNEL_881
     for step, _, _, name, digest in POST_SCHEDULING[:5]:

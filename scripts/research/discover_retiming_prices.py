@@ -165,6 +165,9 @@ def write_certificate(destination: Path, certificate: Certificate) -> None:
             raise FileExistsError(f"certificate path appeared during discovery: {destination}") from exc
 
 
+DEFAULT_ENDPOINTS = (4, 2)  # unit buckets at the head and at the tail of the horizon
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path, help="compact graph, kernel_lift graph or native tape JSON")
@@ -174,7 +177,7 @@ def main() -> int:
     parser.add_argument("--horizon", type=int, required=True)
     parser.add_argument("--advance", type=int, help="maximum ticks earlier than the original issue")
     parser.add_argument("--delay", type=int, help="maximum ticks later than the original issue")
-    parser.add_argument("--endpoints", type=int, nargs=2, metavar=("HEAD", "TAIL"), default=(4, 2))
+    parser.add_argument("--endpoints", type=int, nargs=2, metavar=("HEAD", "TAIL"), default=DEFAULT_ENDPOINTS)
     parser.add_argument("--interior-width", type=int, help="maximum width of an interior bucket")
     parser.add_argument("--deterministic-time", type=float, default=32.0)
     parser.add_argument(

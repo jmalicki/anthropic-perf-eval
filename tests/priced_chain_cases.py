@@ -121,3 +121,89 @@ def test_a_tape_without_a_certificate_stops_before_rewriting(tmp_path):
     assert list(report["stages"]) == ["c0"]
     assert json.loads((tmp_path / "chain" / "report.json").read_text())["status"] == "no_certificate"
     assert not (tmp_path / "chain" / "certificate.json").exists()
+    cli = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "scripts.research.priced_chain",
+            str(kernel),
+            "--out-dir",
+            str(tmp_path / "cli"),
+            "--price-deterministic-time",
+            "4",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    assert cli.returncode == 1, cli.stdout[-2000:] + cli.stderr[-2000:]
+    assert json.loads((tmp_path / "cli" / "report.json").read_text())["status"] == "no_certificate"
+
+
+# The cut: the covers tape already lacks the issues the covers retire, so a package that still
+# overflows a row by e needs (retired there) + e retirements, and a row only grows.
+RETIRED = [(1, "alu", ["+", 1, 2, 3]), (15, "alu", ["-", 4, 5, 6]), (19, "load", ["const", 7, 5])]
+
+
+def test_cut_counts_retirements_already_made_on_the_row():
+    assert priced_chain.strengthen({}, RETIRED, [(15, "alu", 1)]) == {("alu", 15): 2}
+    assert priced_chain.strengthen({}, RETIRED, [(9, "flow", 1)]) == {("flow", 9): 1}
+
+
+def test_cut_replaces_a_weaker_row_and_keeps_the_others():
+    required = {("alu", 15): 1, ("load", 19): 1}
+    assert priced_chain.strengthen(required, RETIRED, [(15, "alu", 2)]) == {("alu", 15): 3, ("load", 19): 1}
+
+
+def test_cut_that_does_not_strengthen_is_none():
+    assert priced_chain.strengthen({("alu", 15): 3}, RETIRED, [(15, "alu", 1)]) is None
+    assert priced_chain.strengthen({("alu", 15): 2}, RETIRED, [(15, "alu", 1)]) is None
+
+
+def test_rows_are_sorted_engine_tick_count():
+    assert priced_chain.as_rows({("load", 19): 1, ("alu", 15): 2}) == (("alu", 15, 2), ("load", 19, 1))
+
+
+def stub_passes(monkeypatch, recovers, blocked):
+    """Covers record the requirement; recovery succeeds when `recovers(required)` is true."""
+    calls = []
+
+    def materialize(tape, deterministic_time, required=()):
+        calls.append(required)
+        if any(count > 9 for _, _, count in required):
+            raise ValueError("required rows cannot be met: INFEASIBLE")
+        removed = [(tick, engine, ["-", 0, 0, 0]) for engine, tick, count in required for _ in range(count)]
+        return {"covers": required}, {"status": "OPTIMAL", "removed": removed}
+
+    def discover(covers):
+        lanes = 14 if recovers(covers["covers"]) else 0
+        return {"recovered": covers["covers"]}, {"removed_arithmetic_lanes": lanes}
+
+    monkeypatch.setattr(priced_chain.header_vector_materialization, "materialize", materialize)
+    monkeypatch.setattr(priced_chain.inverse_affine_flow, "discover", discover)
+    monkeypatch.setattr(priced_chain.inverse_affine_flow, "blocked", lambda covers: blocked)
+    return calls
+
+
+def test_loop_applies_the_derived_cut_and_recovers(monkeypatch):
+    stub_passes(monkeypatch, lambda required: required == (("alu", 15, 1),), [{"overflow": [(15, "alu", 1)]}])
+    covers, _, recovered, recovery, tried = priced_chain.select_and_recover({}, 1.0, 8)
+    assert covers == {"covers": (("alu", 15, 1),)}
+    assert recovery["removed_arithmetic_lanes"] == 14
+    assert [t["required"] for t in tried] == [[], [["alu", 15, 1]]]
+
+
+def test_loop_that_gives_up_keeps_the_first_attempt(monkeypatch):
+    # The cut grows by one each round and never recovers; at the limit the first covers return.
+    stub_passes(monkeypatch, lambda required: False, [{"overflow": [(15, "alu", 1)]}])
+    covers, _, _, recovery, tried = priced_chain.select_and_recover({}, 1.0, 3)
+    assert covers == {"covers": ()}
+    assert recovery["removed_arithmetic_lanes"] == 0
+    assert [t["required"] for t in tried] == [[], [["alu", 15, 1]], [["alu", 15, 2]], [["alu", 15, 3]]]
+
+
+def test_loop_without_a_cut_keeps_the_first_attempt(monkeypatch):
+    stub_passes(monkeypatch, lambda required: False, [])
+    covers, _, _, _, tried = priced_chain.select_and_recover({}, 1.0, 8)
+    assert covers == {"covers": ()} and len(tried) == 1

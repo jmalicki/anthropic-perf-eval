@@ -15,10 +15,12 @@ driver derives both:
 3. Header-vector covers and inverse-affine select recovery, coupled by capacity cuts: covers are
    chosen with the pass's own objective (retire as many issues as possible, then use as few new
    issues as possible). If no inverse-affine package then fits, each package that saves lanes,
-   fits the exact FLOW calendar and overflows only fixed rows of other engines yields a
-   requirement: retire that many issues of that engine at that tick. The covers are re-solved
-   under the first such requirement they can meet (packages in discovery order) and select
-   recovery runs again. This is a Benders-style loop with the exact repair check as oracle.
+   fits the exact FLOW calendar and overflows fixed-tick rows of non-FLOW engines yields a
+   requirement per row: retire the issues the covers already retire there plus the excess
+   (the excess is measured on the covers' tape). Rows only grow. The covers are re-solved under
+   the first strengthened requirement they can meet (packages in discovery order) and select
+   recovery runs again. This is a Benders-style loop with the exact repair check as oracle;
+   if no attempt recovers a select, the first attempt (no requirement) is kept.
 4. Header-scalar covers (the same pass on the ALU), default objective.
 5. Pooled reallocation with memory edges lifted from the tape (``pooled_physical_record``).
 
@@ -46,19 +48,17 @@ from scripts.research import (
 )
 from scripts.research.affine_select_repack import read_json
 from scripts.research.constant_issue_repair import instruction_digest
-from scripts.research.discover_retiming_prices import discover
+from scripts.research.discover_retiming_prices import DEFAULT_ENDPOINTS, discover
 from scripts.research.retiming_calendar import build_bucket_calendar, interval_ends
 from scripts.research.retiming_price_certificate import Graph
 from scripts.research.window_lanes import window_lanes
-
-ENDPOINTS = (4, 2)  # discover_retiming_prices defaults: head and tail bucket counts
 
 
 def certificate_for(tape, deterministic_time):
     """A checked price certificate excluding one cycle less than the tape, or None, and a report."""
     horizon = len(tape["instrs"]) - 1
     graph = Graph.from_json(tape, project_valu_shift=True)
-    calendar = build_bucket_calendar(graph, horizon, interval_ends(horizon, *ENDPOINTS, None))
+    calendar = build_bucket_calendar(graph, horizon, interval_ends(horizon, *DEFAULT_ENDPOINTS, None))
     found = discover(graph, calendar, deterministic_time)
     verification = found.verification
     report = {
@@ -78,38 +78,71 @@ def certificate_for(tape, deterministic_time):
     return found.certificate, report
 
 
+def strengthen(required, retired, overflow):
+    """The requirement rows after a package overflows the covers tape, or None if nothing grows.
+
+    `required` maps (engine, tick) to the issues the covers must retire there; `retired` lists
+    the (tick, engine, slot) rows the current covers retire; `overflow` lists the package's
+    (tick, engine, excess) rows measured on the covers tape. The covers tape already lacks the
+    `k` issues the covers retire at a row, so the package fits that row only if at least
+    `k + excess` are retired: that count replaces the row (a row only ever grows).
+    """
+    rows = dict(required)
+    grown = False
+    for tick, engine, excess in overflow:
+        already = sum(1 for t, e, _ in retired if (t, e) == (tick, engine))
+        need = already + excess
+        if need > rows.get((engine, tick), 0):
+            rows[engine, tick] = need
+            grown = True
+    return rows if grown else None
+
+
+def as_rows(required):
+    """Requirement rows in the (engine, tick, count) form `materialize` takes, sorted."""
+    return tuple(sorted((engine, tick, count) for (engine, tick), count in required.items()))
+
+
 def select_and_recover(tape, step_budget, cut_limit):
-    """Header-vector covers and inverse-affine recovery under derived capacity requirements."""
-    required: list[tuple[str, int, int]] = []
-    tried = []
+    """Header-vector covers and inverse-affine recovery under derived capacity requirements.
+
+    Returns the first attempt (no requirement) when no attempt recovers a select, so a failed
+    search never keeps covers chosen for a package that did not fit.
+    """
+    required: dict[tuple[str, int], int] = {}
+    tried, first = [], None
     while True:
         covers, cover_report = header_vector_materialization.materialize(
-            tape, deterministic_time=step_budget, required=tuple(required)
+            tape, deterministic_time=step_budget, required=as_rows(required)
         )
         recovered, recovery = inverse_affine_flow.discover(covers)
+        attempt = (covers, cover_report, recovered, recovery)
+        first = first or attempt
         tried.append(
             {
-                "required": [list(row) for row in required],
+                "required": [list(row) for row in as_rows(required)],
                 "removed_arithmetic_lanes": recovery["removed_arithmetic_lanes"],
             }
         )
-        if recovery["removed_arithmetic_lanes"] > 0 or len(tried) > cut_limit:
-            return covers, cover_report, recovered, recovery, tried
+        if recovery["removed_arithmetic_lanes"] > 0:
+            return (*attempt, tried)
+        if len(tried) > cut_limit:
+            return (*first, tried)
+        retired = [tuple(row[:2]) + (None,) for row in cover_report.get("removed", ())]
         for package in inverse_affine_flow.blocked(covers):
-            rows = [(engine, tick, excess) for tick, engine, excess in package["overflow"]]
-            candidate = sorted(set(required) | set(rows))
-            if candidate == sorted(required) or any(t["required"] == [list(r) for r in candidate] for t in tried):
+            candidate = strengthen(required, retired, package["overflow"])
+            if candidate is None or any(t["required"] == [list(r) for r in as_rows(candidate)] for t in tried):
                 continue
             try:
                 header_vector_materialization.materialize(
-                    tape, deterministic_time=step_budget, required=tuple(candidate)
+                    tape, deterministic_time=step_budget, required=as_rows(candidate)
                 )
             except ValueError:
                 continue
             required = candidate
             break
         else:
-            return covers, cover_report, recovered, recovery, tried
+            return (*first, tried)
 
 
 def run(source, out_dir: Path, *, price_budget=32.0, step_budget=2.0, cut_limit=8, pooled=True) -> dict:
@@ -166,7 +199,7 @@ def run(source, out_dir: Path, *, price_budget=32.0, step_budget=2.0, cut_limit=
     return report
 
 
-def main() -> None:
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("source", type=Path, help="physical kernel JSON (optionally gzipped)")
     parser.add_argument("--out-dir", type=Path, required=True, help="new directory for stage tapes and the report")
@@ -187,7 +220,9 @@ def main() -> None:
     except (OSError, ValueError) as error:
         parser.error(str(error))
     print(json.dumps(report, indent=1), flush=True)
+    # Like discover_retiming_prices: no certificate is a failure to the caller.
+    return 0 if report["status"] == "done" else 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
