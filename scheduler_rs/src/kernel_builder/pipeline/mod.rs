@@ -448,6 +448,12 @@ impl PipelineContext {
 
     /// Continue ordinary greedy scheduling after a validated unplaced rewrite.
     pub fn run_greedy_after_unplaced(&mut self) -> Result<(), String> {
+        // Opt-in (--greedy-alt-policy): offer alternative groups and resolve them before the
+        // greedy, which then schedules an ordinary program. Off by default: nothing runs.
+        if self.config.compiler.greedy_alt_policy != passes::resolve_alt_groups::GreedyAltPolicy::Off {
+            self.run_pass(&passes::ResolveAltGroupsPass)?;
+            self.run_pass(&ComputeDependenciesPass)?;
+        }
         self.run_pass(&ComputeBoundsPass)?;
         self.run_pass(&GreedySchedulePass)?;
 

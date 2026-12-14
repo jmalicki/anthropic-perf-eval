@@ -1332,6 +1332,13 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "or else any a + b that equals it (non-negative, below 2^31); else the default; "
                             "'alu-when-load-full' a load while a load slot is free, else ALU derivation, else "
                             "the default (docs/GREEDY_CONST_CHOICE.md)")
+    group.add_argument("--greedy-alt-policy", choices=["off", "first", "floor", "last"], default="off",
+                       help="Greedy-only: offer alternative groups before the greedy and resolve them "
+                            "(kernel_builder/pipeline/passes/resolve_alt_groups.rs). 'off' (default) offers "
+                            "none; 'first' offers and keeps implementation 0 (the program comes back "
+                            "unchanged); 'floor' picks, group by group, the implementation with the lowest "
+                            "capacity floor of the emission; 'last' (ablation) takes every group's last implementation. "
+                            "Offered: Boolean-select FMAs (R24, R4) only")
     group.add_argument("--greedy-store-fanout-first", action="store_true",
                        help="Prioritize ready stores by the number of memory reads depending on them.")
     group.add_argument("--greedy-alu-priority", choices=["key", "native-first"], default="key",
@@ -1526,6 +1533,10 @@ def check_encoding_option_combinations(get) -> None:
             owner = None
         if owner:
             raise ValueError(f"--greedy-const-policy {policy} is ignored when {owner} owns the ConstChoice encoding")
+    alt_policy = get("greedy_alt_policy", "off")
+    if alt_policy != "off" and not get("use_greedy", False):
+        raise ValueError(f"--greedy-alt-policy {alt_policy} is greedy-only: with CP-SAT the solver owns the "
+                         "alternative groups (add --use-greedy)")
 
 
 def args_to_build_kwargs(
@@ -1675,6 +1686,7 @@ def args_to_build_kwargs(
         "greedy_alu_priority": get("greedy_alu_priority", "key"),
         "greedy_store_fanout_first": get("greedy_store_fanout_first", False),
         "greedy_const_policy": get("greedy_const_policy", "default"),
+        "greedy_alt_policy": get("greedy_alt_policy", "off"),
         "greedy_early_stagger": get("greedy_early_stagger"),
         "pressure_soft_threshold": get("pressure_soft_threshold"),
         "pressure_critical_threshold": get("pressure_critical_threshold"),
@@ -1788,6 +1800,7 @@ def args_to_build_kwargs(
         "greedy_alu_priority": get("greedy_alu_priority", "key"),
         "greedy_store_fanout_first": get("greedy_store_fanout_first", False),
         "greedy_const_policy": get("greedy_const_policy", "default"),
+        "greedy_alt_policy": get("greedy_alt_policy", "off"),
         "greedy_early_stagger": get("greedy_early_stagger"),
         "pressure_soft_threshold": get("pressure_soft_threshold"),
         "pressure_critical_threshold": get("pressure_critical_threshold"),

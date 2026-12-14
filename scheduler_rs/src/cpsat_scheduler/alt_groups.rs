@@ -956,6 +956,67 @@ pub struct AltResolution {
     pub absent_producers: BTreeSet<usize>,
 }
 
+/// The resolution of a choice made without a schedule (the greedy-only resolver,
+/// `kernel_builder::pipeline::passes::resolve_alt_groups`): implementation `chosen[g]` for
+/// group `g`, and every optional producer absent unless some present op reads it. Presence of
+/// producers is computed to a fixpoint, so a producer read only by absent producers is absent.
+///
+/// # Returns
+/// `Err` when `chosen` has the wrong length or names an implementation a group does not have.
+pub fn unplaced_resolution(exp: &Expansion, chosen: &[usize]) -> Result<AltResolution, String> {
+    if chosen.len() != exp.groups.len() {
+        return Err(format!("{} choices for {} groups", chosen.len(), exp.groups.len()));
+    }
+    for (g, (&k, group)) in chosen.iter().zip(&exp.groups).enumerate() {
+        if k >= group.implementations.len() {
+            return Err(format!("group {}: no implementation {}", g, k));
+        }
+    }
+    let mut present: Vec<bool> = exp
+        .optional
+        .iter()
+        .map(|o| match o {
+            Some(Optional::Impl { g, k }) => chosen[*g] == *k,
+            _ => true,
+        })
+        .collect();
+    loop {
+        let mut changed = false;
+        for (i, o) in exp.optional.iter().enumerate() {
+            if let Some(Optional::Producer { readers }) = o {
+                if present[i] && !readers.iter().any(|&r| present[r]) {
+                    present[i] = false;
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    let absent_producers = exp
+        .optional
+        .iter()
+        .enumerate()
+        .filter(|(i, o)| matches!(o, Some(Optional::Producer { .. })) && !present[*i])
+        .map(|(i, _)| i)
+        .collect();
+    Ok(AltResolution { chosen: chosen.to_vec(), absent_producers })
+}
+
+/// Which expanded ops are present under a resolution (the same rule `resolve` applies).
+pub fn present_ops(exp: &Expansion, res: &AltResolution) -> Vec<bool> {
+    exp.optional
+        .iter()
+        .enumerate()
+        .map(|(i, o)| match o {
+            Some(Optional::Impl { g, k }) => res.chosen.get(*g) == Some(k),
+            Some(Optional::Producer { .. }) => !res.absent_producers.contains(&i),
+            None => true,
+        })
+        .collect()
+}
+
 /// Rewrite the program to the choice: drop the inline ops of every group whose implementation
 /// k > 0 was chosen, splice in that implementation's ops (cycles from `cycles`, indexed like
 /// the expansion) right after the group's last inline op, rename each template output VReg to
@@ -1361,6 +1422,30 @@ mod tests {
         let exp = Expansion::build(&ops, &[group], &is_store, None).unwrap();
         assert!(matches!(exp.optional[0], Some(Optional::Producer { .. })));
         assert!(matches!(exp.optional[1], Some(Optional::Producer { .. })));
+    }
+
+    #[test]
+    fn unplaced_resolution_drops_producers_transitively_and_checks_choices() {
+        let (mut ops, mut group) = program();
+        // The chain c1 -> c2 is read only by implementation 1's sub (as in the test above).
+        let v = VReg::vector;
+        ops.insert(0, op(7, Engine::Load, Opcode::Vload, Some(v(7)), &[], &[]));
+        ops.insert(1, op(8, Engine::Valu, Opcode::Add, Some(v(8)), &[v(7), v(7)], &[7]));
+        group.implementations[1].ops[0] = op(101, Engine::Valu, Opcode::Sub, Some(v(101)), &[v(2), v(8)], &[2, 8]);
+        let exp = Expansion::build(&ops, &[group], &is_store, None).unwrap();
+
+        let keep = unplaced_resolution(&exp, &[0]).unwrap();
+        assert_eq!(keep.absent_producers, BTreeSet::from([0, 1]), "both chain ops go when only the template read them");
+        let take = unplaced_resolution(&exp, &[1]).unwrap();
+        assert!(take.absent_producers.is_empty(), "the chosen template reads c2, which reads c1");
+        let absent: Vec<_> =
+            present_ops(&exp, &take).iter().zip(&exp.ops).filter(|(p, _)| !**p).map(|(_, o)| o.id).collect();
+        assert_eq!(absent, vec![4], "only the inline op is absent when the template is chosen");
+        let ids: Vec<_> = resolve(&exp, &vec![-1; exp.ops.len()], &keep).unwrap().iter().map(|o| o.id).collect();
+        assert!(!ids.contains(&7) && !ids.contains(&8) && !ids.contains(&101));
+
+        assert!(unplaced_resolution(&exp, &[]).is_err());
+        assert!(unplaced_resolution(&exp, &[2]).is_err());
     }
 
     #[test]
