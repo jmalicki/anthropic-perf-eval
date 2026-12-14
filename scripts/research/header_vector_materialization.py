@@ -157,7 +157,8 @@ def offers_for(state, targets, banks, width):
     return list(offers.values())
 
 
-def choose(offers, ops, preferred, budget, banks):
+def choose(offers, ops, preferred, budget, banks, required=()):
+    """Select recipes; `required` rows (engine, tick, count) must each retire at least `count` issues."""
     from ortools.sat.python import cp_model
 
     # Distinct placements of a recipe that retires the same definitions have
@@ -183,12 +184,19 @@ def choose(offers, ops, preferred, budget, banks):
         for i in key:
             replacements[i].append(gate)
     removed, hot = [], []
+    retired = {}
     for i, choices in replacements.items():
         active = model.new_bool_var("")
         model.add_max_equality(active, choices)
         removed.append(active)
+        retired[i] = active
         if any(ops[i].engine == port and start <= ops[i].cycle < stop for port, start, stop in preferred):
             hot.append(active)
+    for port, tick, count in required:
+        candidates = [a for i, a in retired.items() if ops[i].engine == port and ops[i].cycle == tick]
+        if len(candidates) < count:
+            return [], dict(status="INFEASIBLE", deterministic_time=0.0, distinct_covers=len(coverage))
+        model.add(sum(candidates) >= count)
     # Clear pressure windows, minimizing the number of new issues used to do so.
     # Among equal answers keep any other scalar definitions those issues supply.
     primary = sum(hot if preferred else removed)
@@ -259,7 +267,13 @@ def verify_rewrite(tape, source, result, retired, engine, added):
             raise ValueError(f"final memory differs under the {layout.forest_p}-word header")
 
 
-def materialize(tape, *, engine="valu", preferred=(), deterministic_time=1.0):
+def materialize(tape, *, engine="valu", preferred=(), deterministic_time=1.0, required=()):
+    """Materialize header-derived recipes.
+
+    `required` holds (engine, tick, count) capacity rows from a later pass (for example the
+    overflow that blocks an inverse-affine package): the selection must retire at least `count`
+    issues of that engine at that tick, or a ValueError is raised. Empty by default.
+    """
     if engine not in ("alu", "valu"):
         raise ValueError("expected an ALU or VALU materialization port")
     if not math.isfinite(deterministic_time) or deterministic_time <= 0:
@@ -272,10 +286,17 @@ def materialize(tape, *, engine="valu", preferred=(), deterministic_time=1.0):
             or not 0 <= start < stop
         ):
             raise ValueError("expected a scalar issue port and nonempty cycle interval")
+    for port, tick, count in required:
+        if port not in CAP or type(tick) is not int or type(count) is not int or tick < 0 or count < 1:
+            raise ValueError("expected required rows (engine, tick >= 0, count >= 1)")
     ops, targets, state, banks = analyze(tape, engine)
     offers = offers_for(state, targets, banks, VLEN if engine == "valu" else 1) if banks else []
-    selected, report = choose(offers, ops, preferred, deterministic_time, banks)
+    selected, report = choose(offers, ops, preferred, deterministic_time, banks, required)
     report["offers"] = len(offers)
+    if required:
+        report["required"] = [list(row) for row in required]
+        if report["status"] not in ("OPTIMAL", "FEASIBLE"):
+            raise ValueError(f"required rows cannot be met: {report['status']}")
     if not selected:
         return tape, report
     rewrites, removed = {}, set()

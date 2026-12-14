@@ -5,13 +5,16 @@ Two checks:
 - Every PR (seconds): the checked-in executable `kernel.json.gz` has its recorded instruction
   digest, passes the unmodified upstream harness with `--strict` at 880 cycles, and keeps the
   frame-preserving memory contract on both header layouts.
-- Deep tier (daily), two tests:
+- Deep tier (daily), three tests:
   - From the checked-in 881 tape (docs/research/881-constant-issue/native-cold-881.json.gz, the
     cold-retiming output recorded for the 880 result): the post-scheduling passes and pooled
     reallocation, none of them CP-SAT, must reproduce the checked-in 880 kernel byte for byte.
     Every step's instruction digest is asserted, so a failure names the step that changed. On the
     way, pooled reallocation from the header-scalar tape (c6) with memory edges lifted from the
     tape (`--lift-memory`, no memory archive) must give 880 at its recorded digest.
+  - From the same 881 tape, scripts/research/priced_chain.py with no hand-picked arguments
+    (discovered price certificate, derived cover requirements, lifted memory) must reach 880,
+    with the recorded chain's stage digests on the way.
   - From main: the stage-1 883 plan through the native compiler must give the recorded 883 tape
     (asserted), then cold retiming (CP-SAT) runs on it. CP-SAT outcomes are not reproducible
     across platforms and OR-Tools builds (on the Linux runner the flow-calendar budget ran out
@@ -44,6 +47,10 @@ KERNEL_881 = "a7c4d095e843e93476879451eab80ddef3f61ac51f533675aea724a5e299f4a2"
 TAPE_881_FILE_SHA256 = "459a45208c0c4a9a51db8731dfa6fadbe49303b11209ae57aa8ec3d6068f2428"
 # Pooled reallocation of c6 (instruction digest 91a10e39...) with lifted memory edges.
 KERNEL_880_FROM_C6_LIFTED = "62c3676c5b1e1196c101c469e5cd16eb9790c2ece1ed074169609d6d02d5761f"
+# scripts/research/priced_chain.py on TAPE_881 with no hand-picked arguments: c6 (header scalar,
+# default objective) and the pooled result with lifted memory.
+PRICED_CHAIN_C6 = "e9a78488a71f6280fff06b7f68ed87abd65e8cc536f167f3677fefa0fa409943"
+KERNEL_880_PRICED_CHAIN = "160dbcb0ca3b7326d31bf3b7e7df82a9c1cc9e38e0ac9f351ca91885c4ac5ec8"
 
 
 def instruction_digest(path):
@@ -230,6 +237,40 @@ def test_880_chain_from_the_881_tape_rebuilds_the_checked_in_kernel(tmp_path):
     assert instruction_digest(pooled / "kernel.json") == KERNEL_880
     assert (pooled / "kernel.json").read_bytes() == gzip.decompress((RECORD / "kernel.json.gz").read_bytes())
     check_upstream_strict(pooled / "kernel.json", 880)
+
+
+@pytest.mark.deep
+@pytest.mark.timeout(3600)  # about 3 minutes locally
+def test_priced_chain_without_hand_arguments(tmp_path):
+    """The chain with a discovered certificate and derived cover requirements reaches 880.
+
+    No archived price file, no `--prefer` windows, no memory archive: stages c1 to c5 must equal
+    the recorded chain's (POST_SCHEDULING), the one capacity cut must be the derived ALU row at
+    tick 15, and the pooled result must run in 880 cycles under the strict upstream suite.
+    """
+    raw = gzip.decompress(TAPE_881.read_bytes())
+    assert hashlib.sha256(raw).hexdigest() == TAPE_881_FILE_SHA256
+    tape = tmp_path / "recorded881.json"
+    tape.write_bytes(raw)
+    out = tmp_path / "chain"
+    run(
+        "priced chain",
+        [sys.executable, "-m", "scripts.research.priced_chain", str(tape), "--out-dir", str(out)],
+        2400,
+    )
+    report = json.loads((out / "report.json").read_text())
+    assert report["status"] == "done", report
+    assert report["prices"]["status"] == "capacity_infeasible"
+    stages = report["stages"]
+    assert stages["c0"]["instruction_sha256"] == KERNEL_881
+    for step, _, _, name, digest in POST_SCHEDULING[:5]:
+        assert stages[name.removesuffix(".json")]["instruction_sha256"] == digest, step
+    assert stages["c4"]["required"] == [["alu", 15, 1]]
+    assert stages["c6"]["instruction_sha256"] == PRICED_CHAIN_C6
+    assert report["cycles"] == 880
+    assert instruction_digest(out / "pooled" / "kernel.json") == KERNEL_880_PRICED_CHAIN
+    check_upstream_strict(out / "pooled" / "kernel.json", 880)
+    check_frame_preserving(out / "pooled" / "kernel.json")
 
 
 @pytest.mark.deep
