@@ -10,16 +10,36 @@
 //!
 //! # Offered groups
 //!
-//! Only transforms whose implementations rest on a proved rewrite and that need no CP-SAT tuning:
+//! Only transforms whose implementations rest on a proved rewrite and that need no CP-SAT tuning,
+//! offered in this order (`constant_materialization` refuses a program that already has groups):
 //!
+//! * `constant_materialization` (the shared constant-DAG form, `offer_shared`; needs
+//!   `CompilerConfig::transform_header`): a proved constant word produced another way.
+//!   `absolute-flow` (`add_imm(zero, w)`), `literal-load` (`const w`), `header-broadcast` (a lane
+//!   of the header vload through the zero word, broadcast), `original-literal-load` /
+//!   `original-literal-flow` (a ConstChoice's word as `const w` or `add_imm(zero, w)`, then the
+//!   same broadcast), and one ALU/VALU op on known constant words (`direct-`, `shared-`,
+//!   `earlier-<op>`, from `constant_dag`, with `one = zero == zero`). Lemmas: R42
+//!   (`R42-constant-recipes`: the recipe evaluator equals the machine for every opcode it uses,
+//!   `add_imm(zero, w) = w`, `zero == zero` is 1), R30 (header lanes), R21 and R25 (the operand
+//!   words `ValueFacts` proves). The header words themselves are the memory ABI's promise.
 //! * `boolean_select_fma` with single deltas (`individual = true`, not the factored shallow
-//!   form): a VSELECT on a Boolean selector as `multiply_add(c, yes - no, no)`. Lemmas: R24
+//!   form): a VSELECT on a Boolean selector as `multiply_add(c, delta, no)`. Lemmas: R24
 //!   (`R24-select-forms`, a Boolean multiply_add is a select) and R4 (`R4-fma-select`), with the
 //!   selector's Boolean status from the syntactic rule `boolean_definition` (comparisons, AND
-//!   with a bit, OR/XOR of bits, broadcast of a bit).
+//!   with a bit, OR/XOR of bits, broadcast of a bit). The delta step: both arms are broadcasts of
+//!   scalars with affine forms `base + offset` over one shared base, so `delta = yes - no` is the
+//!   constant `offset_yes - offset_no` (wrapping u32 subtraction), taken from a scalar already
+//!   proved to hold it, or computed as `zero - x` from a scalar x proved to hold `-delta`
+//!   (`zero_vreg` holds 0), or loaded with `const delta`; then broadcast (R21: linear forms are
+//!   exact modulo 2^32).
 //!
 //! Excluded because no class lemma covers their implementations (they rely on per-instance value
-//! facts): `constant_materialization`, `constant_dag`, `semantic_splat`, `resident_scalar_const`.
+//! facts): `semantic_splat`, `resident_scalar_const`.
+//!
+//! Each source is checked end to end on its own test fixture by
+//! [`assert_last_resolution_preserves_memory`] (interpreted memory before and after resolving
+//! every group to its last implementation).
 //!
 //! # Adding a source of groups (interface for later transforms)
 //!
@@ -38,7 +58,13 @@
 //!   ties to implementation 0. A global count: it does not see when an op can issue.
 //! * `Last`: every group takes its last implementation. An ablation and the end-to-end check of
 //!   the resolution path (`First` and a `Floor` that keeps implementation 0 never exercise it).
-
+//!
+//! # Cost
+//!
+//! `Floor` re-resolves the whole expansion for every implementation of every group: about
+//! groups x implementations x expanded ops x producer-fixpoint passes. It is fine for hundreds
+//! of groups on a 16-round program (seconds); a source that offers thousands needs an
+//! incremental floor instead.
 use crate::cpsat_scheduler::alt_groups::{install_resolved, present_ops, resolve, unplaced_resolution, Expansion};
 use crate::kernel_builder::pipeline::{Pass, PipelineContext};
 use crate::types::{Engine, SsaOp, VLEN};
@@ -69,10 +95,21 @@ impl GreedyAltPolicy {
     }
 }
 
-/// Offer the proved, tuning-free alternative groups. Returns how many were offered.
-pub(crate) fn offer(ctx: &mut PipelineContext) -> Result<usize, String> {
+/// Offer the proved, tuning-free alternative groups (module docs): returns the number offered by
+/// each source, `(constant_materialization, boolean_select_fma)`.
+pub(crate) fn offer(ctx: &mut PipelineContext) -> Result<(usize, usize), String> {
+    use crate::kernel_builder::transform::{boolean_select_fma, constant_materialization, values::MemoryLayout};
+    let compiler = &ctx.config.compiler;
+    let constants = match (compiler.transform_header, compiler.transform_n_nodes, compiler.transform_batch_size) {
+        (Some(header), Some(nodes), Some(batch)) => {
+            let layout = MemoryLayout::problem_with_tree(nodes, batch);
+            constant_materialization::offer_shared(ctx, &header, layout, &[], None, None)?
+        }
+        _ => 0,
+    };
     let first_vreg = ctx.vreg_count;
-    crate::kernel_builder::transform::boolean_select_fma::offer_boolean_select_fma(ctx, first_vreg, true, false, &[])
+    let selects = boolean_select_fma::offer_boolean_select_fma(ctx, first_vreg, true, false, &[])?;
+    Ok((constants, selects))
 }
 
 /// Issue counts of the present ops: (arithmetic lanes, load, flow, store).
@@ -135,7 +172,10 @@ impl Pass for ResolveAltGroupsPass {
         if !ctx.alt_groups.is_empty() || ctx.ops.iter().any(|op| op.cycle >= 0) {
             return Err("greedy alternative groups need an unplaced program without other groups".into());
         }
-        let offered = offer(ctx)?;
+        let (constants, selects) = offer(ctx)?;
+        let offered = constants + selects;
+        ctx.transform_sites.push(("greedy-alt-constant-offers".into(), constants));
+        ctx.transform_sites.push(("greedy-alt-select-offers".into(), selects));
         ctx.transform_sites.push(("greedy-alt-offers".into(), offered));
         if ctx.alt_groups.is_empty() {
             ctx.transform_sites.push(("greedy-alt-taken".into(), 0));
@@ -163,10 +203,73 @@ impl Pass for ResolveAltGroupsPass {
             &mut constraints,
             &mut cse_groups,
         )?;
+        // As the CP-SAT path: lane aliases a gather pack reserved for an untaken arm go too.
+        #[cfg(feature = "cpsat")]
+        ctx.discard_unused_gather_pack_inputs();
         ctx.alt_groups.clear();
         ctx.transform_sites.push(("greedy-alt-taken".into(), taken));
         Ok(format!("{:?}: {} of {} groups on another implementation", policy, taken, offered))
     }
+}
+
+/// Test support: interpret the program before and after `ResolveAltGroupsPass` with `Last` (every
+/// group on its last implementation) on each memory image; the final memories must agree.
+/// Resolution splices templates after their group and leaves setup producers where the offer put
+/// them, which the greedy orders by dependencies; the interpreter runs in list order, so both
+/// programs are put in a dependency order first. Returns the number of groups taken.
+#[cfg(test)]
+pub(crate) fn assert_last_resolution_preserves_memory(ctx: &mut PipelineContext, memories: &[Vec<u32>]) -> usize {
+    use crate::kernel_builder::ssa_program::SsaProgram;
+    use crate::kernel_builder::transform::interp;
+    use std::collections::{BTreeSet, HashMap};
+
+    fn dependency_order(ops: &[SsaOp]) -> Vec<SsaOp> {
+        let position: HashMap<usize, usize> = ops.iter().enumerate().map(|(i, op)| (op.id, i)).collect();
+        let mut waiting: Vec<usize> =
+            ops.iter().map(|op| op.dep_ids.iter().filter(|id| position.contains_key(id)).count()).collect();
+        let mut readers: Vec<Vec<usize>> = vec![Vec::new(); ops.len()];
+        for (i, op) in ops.iter().enumerate() {
+            for id in &op.dep_ids {
+                if let Some(&p) = position.get(id) {
+                    readers[p].push(i);
+                }
+            }
+        }
+        let mut ready: BTreeSet<usize> = (0..ops.len()).filter(|&i| waiting[i] == 0).collect();
+        let mut order = Vec::with_capacity(ops.len());
+        while let Some(i) = ready.pop_first() {
+            order.push(ops[i].clone());
+            for &r in &readers[i] {
+                waiting[r] -= 1;
+                if waiting[r] == 0 {
+                    ready.insert(r);
+                }
+            }
+        }
+        assert_eq!(order.len(), ops.len(), "dependency cycle");
+        order
+    }
+    let program = |ctx: &PipelineContext| SsaProgram {
+        ops: dependency_order(&ctx.ops),
+        vreg_def: ctx.vreg_def.clone(),
+        vreg_count: ctx.vreg_count,
+        const_alternatives: ctx.const_alternatives.clone(),
+        zero_vreg: ctx.zero_vreg,
+        vector_group_lanes: ctx.vector_group_lanes.clone(),
+    };
+    let before = program(ctx);
+    ctx.config.compiler.greedy_alt_policy = GreedyAltPolicy::Last;
+    // `resolve` rewrites readers' dependencies and the offers computed their templates'; the
+    // pipeline's full recomputation needs memory locations that bare fixtures lack.
+    ResolveAltGroupsPass.run(ctx).expect("resolution");
+    let after = program(ctx);
+    for memory in memories {
+        let (mut a, mut b) = (memory.clone(), memory.clone());
+        interp::run(&before, &mut a).expect("baseline runs");
+        interp::run(&after, &mut b).expect("resolved program runs");
+        assert_eq!(a, b, "resolved program writes different memory");
+    }
+    ctx.transform_sites.iter().rev().find(|(name, _)| name == "greedy-alt-taken").map_or(0, |(_, n)| *n)
 }
 
 #[cfg(test)]

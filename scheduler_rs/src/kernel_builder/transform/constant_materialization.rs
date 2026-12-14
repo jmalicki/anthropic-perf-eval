@@ -716,6 +716,29 @@ mod tests {
         ctx
     }
 
+    #[test]
+    fn greedy_resolution_of_constant_recipes_keeps_memory() {
+        use crate::kernel_builder::pipeline::passes::resolve_alt_groups::assert_last_resolution_preserves_memory;
+        for (vector_only, shared_select) in [(false, false), (true, false)] {
+            let mut ctx = fixture(vector_only, shared_select);
+            ctx.config.cpsat = None;
+            ctx.config.compiler.transform_header = Some(promise());
+            ctx.config.compiler.transform_n_nodes = Some(15);
+            ctx.config.compiler.transform_batch_size = Some(16);
+            // Header word 0 holds the promised K; the rest is arbitrary.
+            let memories: Vec<Vec<u32>> = (0..8u32)
+                .map(|seed| {
+                    let mut mem: Vec<u32> =
+                        (0..64u32).map(|i| i.wrapping_mul(2_654_435_761).wrapping_add(seed)).collect();
+                    mem[0] = K as u32;
+                    mem
+                })
+                .collect();
+            let taken = assert_last_resolution_preserves_memory(&mut ctx, &memories);
+            assert!(taken > 0, "vector_only={vector_only} shared_select={shared_select}: no group taken");
+        }
+    }
+
     fn promise() -> [Option<u32>; VLEN] {
         let mut lanes = [None; VLEN];
         lanes[0] = Some(K as u32);

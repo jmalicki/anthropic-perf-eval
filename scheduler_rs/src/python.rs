@@ -819,6 +819,8 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             transforms,
             transform_batch_size: Some(batch_size),
             transform_n_nodes: Some(n_nodes),
+            // The greedy build sets the header promise from its spec (build_and_schedule_greedy).
+            transform_header: None,
             early_branch_bit_groups,
             affine_packet_limit,
             pointer_immediate_limit,
