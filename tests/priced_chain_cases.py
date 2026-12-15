@@ -207,3 +207,48 @@ def test_loop_without_a_cut_keeps_the_first_attempt(monkeypatch):
     stub_passes(monkeypatch, lambda required: False, [])
     covers, _, _, _, tried = priced_chain.select_and_recover({}, 1.0, 8)
     assert covers == {"covers": ()} and len(tried) == 1
+
+
+def stub_chain(monkeypatch, recovers):
+    """Every pass of `run` stubbed: a fake certificate, identity passes, and a select recovery
+    that succeeds only when `recovers`."""
+    from types import SimpleNamespace
+
+    tape = {"instrs": [{"alu": [["+", 1, 1, 1]]}] * 12}
+    certificate = SimpleNamespace(prices=(), project_valu_shift=True)
+    monkeypatch.setattr(
+        priced_chain,
+        "certificate_for",
+        lambda source, budget: (certificate, {"status": "capacity_infeasible", "certificate": {}}),
+    )
+    monkeypatch.setattr(
+        priced_chain.priced_port_materialization, "select", lambda t, *a, **k: (t, {"removed_issues": 0})
+    )
+    monkeypatch.setattr(priced_chain.priced_port_materialization, "early_uniform", lambda t, prices: (t, {}))
+    monkeypatch.setattr(priced_chain.startup_port_exchange, "exchange", lambda t, prices: (t, {}))
+    monkeypatch.setattr(
+        priced_chain.header_vector_materialization,
+        "materialize",
+        lambda t, **k: (t, {"status": "OPTIMAL", "removed": []}),
+    )
+    lanes = 14 if recovers else 0
+    monkeypatch.setattr(
+        priced_chain.inverse_affine_flow, "discover", lambda t: (t, {"removed_arithmetic_lanes": lanes})
+    )
+    monkeypatch.setattr(priced_chain.inverse_affine_flow, "blocked", lambda t: [])
+    return tape
+
+
+def test_a_chain_whose_recovery_fails_reports_it(monkeypatch, tmp_path):
+    tape = stub_chain(monkeypatch, recovers=False)
+    report = priced_chain.run(tape, tmp_path / "chain", pooled=False)
+    assert report["recovered"] is False
+    assert report["status"] == "recovery_failed"
+    assert json.loads((tmp_path / "chain" / "report.json").read_text())["status"] == "recovery_failed"
+
+
+def test_a_recovered_chain_is_done(monkeypatch, tmp_path):
+    tape = stub_chain(monkeypatch, recovers=True)
+    report = priced_chain.run(tape, tmp_path / "chain", pooled=False)
+    assert report["recovered"] is True
+    assert report["status"] == "done"

@@ -183,6 +183,9 @@ def run(source, out_dir: Path, *, price_budget=32.0, step_budget=2.0, cut_limit=
     keep("c3", tape, removed_issues=ports.get("removed_issues"))
 
     covers, cover_report, tape, recovery, attempts = select_and_recover(tape, step_budget, cut_limit)
+    # A chain without a recovered select is not the route this driver claims; later stages still
+    # run (their tapes help diagnosis), but the report and the exit status say it failed.
+    report["recovered"] = recovery["removed_arithmetic_lanes"] > 0
     keep("c4", covers, removed=len(cover_report.get("removed", ())), required=cover_report.get("required", []))
     keep("c5", tape, removed_arithmetic_lanes=recovery["removed_arithmetic_lanes"], attempts=attempts)
     tape, scalar = header_vector_materialization.materialize(tape, engine="alu", deterministic_time=step_budget)
@@ -194,7 +197,7 @@ def run(source, out_dir: Path, *, price_budget=32.0, step_budget=2.0, cut_limit=
             key: receipt[key] for key in ("cycles", "ordered_sha256", "peak_live_words", "synchronous_shifts")
         }
         report["cycles"] = receipt["cycles"]
-    report["status"] = "done"
+    report["status"] = "done" if report["recovered"] else "recovery_failed"
     (out_dir / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     return report
 
