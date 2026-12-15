@@ -87,7 +87,6 @@ def prepare(raw, *, target=None, emit=None):
         )
         if target < incumbent:
             model.ClearField("solution_hint")
-    record("base", model)
     report["closure"] = close_temporal_domains(closed, makespan_limit=target)
     if target is not None:
         closed.constraints.add().CopyFrom(model.constraints[-1])
@@ -95,6 +94,7 @@ def prepare(raw, *, target=None, emit=None):
             closed.ClearField("solution_hint")
     if closed.solution_hint != model.solution_hint:
         raise ValueError("different hints across arms")
+    record("base", model)
     del model
     report["closed"] = measure(closed)
     record("dates", closed)

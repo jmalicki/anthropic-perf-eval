@@ -43,8 +43,8 @@ from z3 import And, Bool, If, Implies, Int, Ints, Not, Or
 from .rewrites import _refute
 
 
-def check_window():
-    a, b, lo, hi, k, c, x = Ints("a b lo hi k c x")
+def check_window(ctx=None):
+    a, b, lo, hi, k, c, x = Ints("a b lo hi k c x", ctx)
     affine_escape = And(
         lo <= x,
         x <= hi,
@@ -55,8 +55,8 @@ def check_window():
         Or(k * x + c < a, k * x + c >= b),
     )
 
-    p = Bool("present")
-    d, s, t, skipped = Ints("d s t skipped")
+    p = Bool("present", ctx)
+    d, s, t, skipped = Ints("d s t skipped", ctx)
 
     def before(tick):
         return If(And(p, s < tick), d, 0)
@@ -76,40 +76,42 @@ def check_window():
             increment > occupancy + skipped,
         ),
     )
-    pos, neg = Ints("pos neg")
+    pos, neg = Ints("pos neg", ctx)
     wrong_sign = If(p, pos, 0) + If(Not(p), neg, 0) != neg + (pos - neg) * If(p, 1, 0)
-    weight, lhs, rhs, g = Ints("weight lhs rhs g")
+    weight, lhs, rhs, g = Ints("weight lhs rhs g", ctx)
     value = c * If(p, 1, 0)
     wrong_extrema = Or(value < If(c < 0, c, 0), value > If(c > 0, c, 0))
     wrong_weight = And(weight >= 0, lhs <= rhs, weight * lhs > weight * rhs)
     wrong_rounding = And(g > 0, (g * lhs <= rhs) != (lhs <= rhs / g))
-    return _refute("K1-window", affine_escape, wrong_charge, wrong_sign, wrong_extrema, wrong_weight, wrong_rounding)
+    return _refute(
+        "K1-window", affine_escape, wrong_charge, wrong_sign, wrong_extrema, wrong_weight, wrong_rounding, ctx=ctx
+    )
 
 
-def check_guards():
+def check_guards(ctx=None):
     """Every conjunct must admit a witness. Independent symbols keep the controls separate."""
     # A capacity-one resource already has a mandatory unit job at tick 0.
     # Another job whose domain intersects [0,1) can legally run at tick 1.
-    s = Int("second_start")
+    s = Int("second_start", ctx)
     partial = And(0 <= s, s <= 1, 1 + If(s == 0, 1, 0) <= 1, 1 + If(s <= 1, 1, 0) > 1)
     # A source with two mandatory jobs at 0 is feasible if the resource is off.
-    enabled = Bool("enabled")
-    jobs = Int("jobs")
+    enabled = Bool("enabled", ctx)
+    jobs = Int("jobs", ctx)
     disabled = And(Implies(enabled, jobs <= 1), jobs == 2)
     # Even at a contained start, charging just one conjunct or flipping
     # polarity can charge an absent interval on top of the mandatory job.
-    p, q, r = Bool("p"), Bool("q"), Bool("r")
+    p, q, r = Bool("p", ctx), Bool("q", ctx), Bool("r", ctx)
     conjunction = And(1 + If(And(p, q), 1, 0) <= 1, 1 + If(p, 1, 0) > 1)
     polarity = And(1 + If(Not(r), 1, 0) <= 1, 1 + If(r, 1, 0) > 1)
     # An empty interval occupies no tick. A shared producer counts once.
-    size, readers, demand = Ints("size readers demand")
+    size, readers, demand = Ints("size readers demand", ctx)
     empty = And(size >= 0, demand > 0, 1 + If(0 < size, demand, 0) <= 1, 1 + demand > 1)
     shared = And(readers >= 1, If(readers > 0, 1, 0) <= 1, readers > 1)
     # Dropping a negative demand or using a negative multiplier can reverse
     # an inequality. The former is an arithmetic control outside CP-SAT.
-    omitted, weight = Ints("omitted weight")
+    omitted, weight = Ints("omitted weight", ctx)
     negative = And(2 + omitted <= 1, weight < 0, weight * 0 > weight * 1)
-    return _refute("K1-guards", And(partial, disabled, conjunction, polarity, empty, shared, negative))
+    return _refute("K1-guards", And(partial, disabled, conjunction, polarity, empty, shared, negative), ctx=ctx)
 
 
 RESOURCE_WINDOW_CHECKS = [

@@ -110,8 +110,13 @@ def derive(proto, cumulative_index, start, end):
         return None
     if not 0 <= cumulative_index < len(proto.constraints) or not -(1 << 63) <= start < end < 1 << 63:
         return None
+    jobs = list(_jobs(proto, cumulative_index))
+    if not jobs:
+        # Unsupported affine capacity may have a negative constant offset.
+        # Never interpret that offset alone as a capacity.
+        return None
     cap = proto.constraints[cumulative_index].cumulative.capacity.offset
-    row = _row(_jobs(proto, cumulative_index), cap, start, end)
+    row = _row(jobs, cap, start, end)
     return (dict(row[0]), row[1]) if row else None
 
 

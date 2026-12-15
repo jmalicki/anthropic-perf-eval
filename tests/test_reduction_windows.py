@@ -152,3 +152,14 @@ def test_overload_between_sampled_endpoints():
     proto.constraints[-1].cumulative.capacity.offset = 2
     windows, stats = census(proto)
     assert not windows and stats["all_fit"] == 1
+
+
+def test_negative_offset_of_affine_capacity_cannot_prove_overload():
+    proto = _model()
+    _issue(proto, coeff=0)
+    index = _resource(proto, -1, [1])
+    capacity = proto.constraints[index].cumulative.capacity
+    capacity.vars.append(3)
+    capacity.coeffs.append(1)
+    # x=3 gives a capacity of two, so the mandatory job fits.
+    assert derive(proto, index, 4, 5) is None
