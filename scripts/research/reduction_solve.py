@@ -83,9 +83,21 @@ def run(path, *, budget, seed, root, goal):
         p.fill_tightened_domains_in_response = True
 
     totals = {}
+    by_type = {}
+    presolved = False
 
     def log(message):
+        nonlocal presolved
         for line in message.splitlines():
+            line = line.strip()
+            if line.startswith("Presolved ") and " model " in line:
+                presolved = True
+            if not presolved:
+                continue
+            if match := PRESOLVE_PATTERNS["variables"].match(line):
+                totals["PresolvedNumVariables"] = int(match[1].replace("'", ""))
+            if match := PRESOLVE_PATTERNS["constraint"].match(line):
+                by_type[match[1]] = int(match[2].replace("'", ""))
             if match := PRESOLVE_PATTERNS["total"].match(line.strip()):
                 totals[match[1]] = int(match[2].replace("'", ""))
 
@@ -131,7 +143,7 @@ def run(path, *, budget, seed, root, goal):
         "peak_rss_bytes": rss if sys.platform == "darwin" else rss * 1024,
         "presolved": {
             "variables": totals.get("PresolvedNumVariables"),
-            "constraints": totals.get("PresolvedNumConstraints"),
+            "constraints": totals.get("PresolvedNumConstraints", sum(by_type.values()) if presolved else None),
         },
         "input_metrics": before,
         "root_metrics": after,

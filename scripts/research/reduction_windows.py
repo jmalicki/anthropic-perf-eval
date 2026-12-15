@@ -16,6 +16,7 @@ from collections import Counter
 from fractions import Fraction
 from math import gcd
 
+from packages.cpsat_lab.cpsat_lab.issue_bounds import _overload
 from packages.cpsat_lab.cpsat_lab.window_cover import _is_constant, _unit_start
 
 # Independent of the number of ticks in the horizon.
@@ -171,7 +172,11 @@ def _implied(row, retained):
 def census(proto):
     """Return retained (resource, start, end) triples and a reproducible funnel.
 
-    Each supported cumulative contributes at most 12 x 12 endpoint pairs.
+    Each supported cumulative contributes at most 12 x 12 endpoint pairs
+    plus one earliest-deadline overload witness for mandatory unit demands.
+    If all jobs (even incompatible alternatives) fit as independent units
+    on the hulls, no contained-domain window of this resource can cut a bit
+    assignment. This last check covers unsampled endpoints as well.
     Nontrivial means some assignment of the free guard bits violates the row.
     Distinct counts normalized rows, nonduplicate excludes direct linear copies.
     Dominated counts additional rows proved by a stronger same-normal source
@@ -181,6 +186,7 @@ def census(proto):
     """
     rows = {}
     scanned = resources = issues = nontrivial = 0
+    extra = all_fit = 0
     for index, constraint in enumerate(proto.constraints):
         if not constraint.HasField("cumulative"):
             continue
@@ -192,14 +198,22 @@ def census(proto):
         cap = constraint.cumulative.capacity.offset
         releases = _sample(j[0] for j in jobs)
         deadlines = _sample(j[1] for j in jobs)
-        for start in releases:
-            for end in deadlines:
-                if start >= end:
-                    continue
-                scanned += 1
-                if row := _row(jobs, cap, start, end):
-                    nontrivial += 1
-                    rows.setdefault(row, (index, start, end))
+        grid = [(a, b) for a in releases for b in deadlines if a < b]
+        units = [(a, b - 1, i) for i, (a, b, _, d) in enumerate(jobs) if d == 1]
+        mandatory = [job for job in units if jobs[job[2]][2] is None]
+        conflict = _overload(mandatory, cap)
+        if conflict is not None:
+            a, last, _ = conflict
+            if (a, last + 1) not in grid:
+                grid.append((a, last + 1))
+                extra += 1
+        elif len(units) == len(jobs) and _overload(units, cap) is None:
+            all_fit += 1
+        for start, end in grid:
+            scanned += 1
+            if row := _row(jobs, cap, start, end):
+                nontrivial += 1
+                rows.setdefault(row, (index, start, end))
 
     normals = {terms for terms, _ in rows}
     guards = {v for terms in normals for v, _ in terms}
@@ -232,6 +246,8 @@ def census(proto):
     return windows, {
         "resources": resources,
         "issues": issues,
+        "extra_overloads": extra,
+        "all_fit": all_fit,
         "scanned": scanned,
         "nontrivial": nontrivial,
         "distinct": len(rows),

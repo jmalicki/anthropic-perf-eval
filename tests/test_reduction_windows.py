@@ -55,6 +55,8 @@ def test_offset_reversed_holey_clock_signed_guards_and_rounding():
         {
             "resources": 1,
             "issues": 6,
+            "extra_overloads": 0,
+            "all_fit": 0,
             "scanned": 1,
             "nontrivial": 1,
             "distinct": 1,
@@ -137,3 +139,16 @@ def test_duplicate_references_are_not_double_charged_and_replay_validates_indice
     assert derive(proto, index, 1, 4) is None
     for args in ((-1, 1, 4), (index, 4, 1), (index, 4, 4), (0, 1, 4), (True, 1, 4)):
         assert derive(proto, *args) is None
+
+
+def test_overload_between_sampled_endpoints():
+    proto = _model()
+    for tick in [*range(24), 15]:
+        _issue(proto, offset=tick, coeff=0)
+    _resource(proto, 1, [1] * 25)
+    windows, stats = census(proto)
+    assert stats["extra_overloads"] == 1
+    assert derive(proto, *windows[0]) == ({}, -1)
+    proto.constraints[-1].cumulative.capacity.offset = 2
+    windows, stats = census(proto)
+    assert not windows and stats["all_fit"] == 1
