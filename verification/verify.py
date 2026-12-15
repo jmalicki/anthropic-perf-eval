@@ -67,6 +67,7 @@ from .rewrites import EXPECT_SAT as REWRITE_EXPECT_SAT, REWRITE_CHECKS, rewrite_
 from .allocation_conjectures import ALLOCATION_CHECKS, EXPECT_SAT as ALLOCATION_EXPECT_SAT
 from .static_bounds_proof import STATIC_BOUND_CHECKS, EXPECT_SAT as STATIC_BOUND_EXPECT_SAT
 from .window_rows_proof import WINDOW_ROW_CHECKS, EXPECT_SAT as WINDOW_ROW_EXPECT_SAT
+from .resource_window import RESOURCE_WINDOW_CHECKS, EXPECT_SAT as RESOURCE_WINDOW_EXPECT_SAT
 from .memory_alias import MEMORY_ALIAS_CHECKS
 from .temporary_memory import TEMPORARY_MEMORY_CHECKS, EXPECT_SAT as TEMPORARY_MEMORY_EXPECT_SAT
 from .makespan_rows import MAKESPAN_ROW_CHECKS, EXPECT_SAT as MAKESPAN_ROW_EXPECT_SAT
@@ -248,6 +249,7 @@ THEOREM_CHECKS += LANE_CHECKS
 THEOREM_CHECKS += STATIC_BOUND_CHECKS
 # Window rows of the structure loop (verification/window_rows_proof.py).
 THEOREM_CHECKS += WINDOW_ROW_CHECKS
+THEOREM_CHECKS += RESOURCE_WINDOW_CHECKS
 THEOREM_CHECKS.append(("CE1-interval-energy", "Registered Stage 2 to Stage 1 interval energy law", check_registered_rule))
 
 # Rules behind the exact memory-alias analysis of lifted kernels (verification/memory_alias.py).
@@ -333,6 +335,7 @@ def run_verification(
             *LANE_EXPECT_SAT,
             *STATIC_BOUND_EXPECT_SAT,
             *WINDOW_ROW_EXPECT_SAT,
+            *RESOURCE_WINDOW_EXPECT_SAT,
             *MAKESPAN_ROW_EXPECT_SAT,
             *MAKESPAN_ROW_CLASS_EXPECT_SAT,
             *GROUP_SYMMETRY_EXPECT_SAT,
