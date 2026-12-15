@@ -38,6 +38,20 @@ def test_recorded_sweep_holds_the_doc_headline():
     assert sum(sweep.outcome(r) == "fail" for r in tables["sweep"]) == 2
 
 
+def test_replay_commands_pin_historical_pause_contract(monkeypatch):
+    def check_options(options):
+        assert options["execution_contract"] == "per-yield-wrapped"
+        return {}
+
+    monkeypatch.setattr(sweep, "build", check_options)
+    with open(sweep.DATA) as f:
+        recorded = json.load(f)["tables"]
+    for name, rows in sweep.run(log=lambda *_: None).items():
+        for row, saved in zip(rows, recorded[name], strict=True):
+            assert "--execution-contract per-yield-wrapped" in row["command"]
+            assert row["command"] == saved["command"]
+
+
 def test_compare_reports_a_recorded_table_missing_its_last_row():
     """Cheap (no build): a recorded table with fewer rows than the rebuilt one is a change, not
     silently truncated by zip (review of #93)."""

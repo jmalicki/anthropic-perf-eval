@@ -6,6 +6,7 @@
 #   ./scripts/test.sh python     # pytest: every tests/test_*.py, plus solver/test_slot_utilization.py
 #   ./scripts/test.sh proofs     # Z3: liveness theorems, rewrite identities, allocation conjectures, static makespan bounds, memory-alias rules
 #   ./scripts/test.sh kernel     # greedy 2-round and 16-round builds with replay + validation
+#   ./scripts/test.sh benchmark  # native 883 build and archived 880 replay, both strict and frame-preserving
 #   ./scripts/test.sh upstream   # 16-round greedy kernel on the unmodified upstream simulator and tests
 #   ./scripts/test.sh ci-only    # pytest -m 'ci_only and not deep': 16-round pin builds (CI; not part of 'all')
 #   ./scripts/test.sh lint       # ruff check, ty check, formatting ratchet (seconds; no build, no test slot)
@@ -96,6 +97,7 @@ run_proofs() {
 run_kernel() {
   for rounds in 2 16; do
     uv run generate_ssa_kernel.py --rounds "$rounds" --use-greedy --validate -q \
+      --execution-contract graded --memory-contract frame-preserving \
       --output-json "scheduler_output_test_${rounds}r.json" \
       --save-kernel "kernel_test_${rounds}r.json" "$@"
   done
@@ -135,10 +137,17 @@ case "$suite" in
   python-deep) run_python -m deep "$@" ;;
   proofs) run_proofs "$@" ;;
   kernel) run_kernel "$@" ;;
+  benchmark)
+    # Select both tests explicitly and override the default ci_only deselection.
+    # Missing pins must fail, so do not use run_ci_only (it allows empty selections).
+    uv run pytest -v -m 'not deep' \
+      'tests/test_891_incumbent_pin.py::test_graded_plan_replays_proved_passed_and_strict[883-]' \
+      tests/test_880_pin.py::test_checked_in_880_kernel_is_strict_and_frame_preserving
+    ;;
   upstream) run_upstream "$@" ;;
   ci-only) run_ci_only "$@" ;;
   lint) run_lint "$@" ;;
   clippy) run_clippy "$@" ;;
   all) for s in rust python proofs kernel upstream; do "$(pwd)/scripts/test.sh" "$s"; done ;;
-  *) echo "unknown suite '$suite' (rust | rust-shallow | python | python-shallow | python-deep | proofs | kernel | upstream | ci-only | lint | clippy | all)" >&2; exit 2 ;;
+  *) echo "unknown suite '$suite' (rust | rust-shallow | python | python-shallow | python-deep | proofs | kernel | benchmark | upstream | ci-only | lint | clippy | all)" >&2; exit 2 ;;
 esac

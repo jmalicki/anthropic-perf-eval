@@ -374,7 +374,8 @@ def test_executed_count_mismatch_is_reported(capsys):
     assert validate_kernel(instrs, 10, 16, 2, 123)
 
 
-def test_cli_prints_one_cycle_number(tmp_path, monkeypatch, capfd):
+@pytest.mark.parametrize("contract, pauses", [(None, 0), ("per-yield-wrapped", 2)])
+def test_cli_prints_one_cycle_number(tmp_path, monkeypatch, capfd, contract, pauses):
     """generate_ssa_kernel.py prints one cycle number, the simulator count, and the speedup from
     it. The default (non -q) output keeps the schedule report's engine table, emitted ops and
     floor, but no line in scheduled cycles (schedule length, gap, round spans) and no bundle
@@ -386,6 +387,8 @@ def test_cli_prints_one_cycle_number(tmp_path, monkeypatch, capfd):
     monkeypatch.chdir(tmp_path)
     argv = ["generate_ssa_kernel.py", "--use-greedy", "--rounds", "2", "--batch-size", "16",
             "--validate", "--no-dataflow-check", "--save-kernel", "k.json"]
+    if contract:
+        argv += ["--execution-contract", contract]
     for quiet in (False, True):
         monkeypatch.setattr(sys, "argv", argv + (["-q"] if quiet else []))
         assert generate_ssa_kernel.main() == 0
@@ -394,6 +397,8 @@ def test_cli_prints_one_cycle_number(tmp_path, monkeypatch, capfd):
         headline = int(re.search(r"^  Cycles: (\d+)$", out, re.M).group(1))
         instrs, _ = generate_ssa_kernel.load_kernel_from_json("k.json")
         assert headline == simulator_cycles(instrs)[0]
+        assert generate_ssa_kernel.pause_op_count(instrs) == pauses
+        assert f"Contract: execution {contract or 'graded'}, memory frame-preserving" in out
         assert f"Speedup: {generate_ssa_kernel.BASELINE / headline:.1f}x" in out
         assert "Instructions:" not in out and "Gap" not in out and "[diagnostic]" not in out and "!!" not in out
         assert "Capacity floor for this emission" in out or "Emission floor" in out
@@ -411,9 +416,9 @@ def test_cli_prints_one_cycle_number(tmp_path, monkeypatch, capfd):
     monkeypatch.setattr(sys, "argv", argv + ["--show-scheduled-cycles"])
     assert generate_ssa_kernel.main() == 0
     out = capfd.readouterr().out
-    line = re.search(r"\[diagnostic\] (\d+) bundles: (\d+) scheduled cycles \+ 2 pause bundles - (\d+) empty bundle", out)
-    assert int(line.group(1)) == len(instrs) == int(line.group(2)) + 2
-    assert int(line.group(2)) + 2 - int(line.group(3)) == headline
+    line = re.search(rf"\[diagnostic\] (\d+) bundles: (\d+) scheduled cycles \+ {pauses} pause bundles - (\d+) empty bundle", out)
+    assert int(line.group(1)) == len(instrs) == int(line.group(2)) + pauses
+    assert int(line.group(2)) + pauses - int(line.group(3)) == headline
     assert "Gap: achieved" in out and "Round  first" in out and "scheduled cycles)" in out
 
 
@@ -745,7 +750,7 @@ def test_no_pause_kernel_breaks_the_per_yield_debug_harness():
     """The pauses are a contract with reference_kernel2's two yields: with enable_pause=True and one
     run() per yield (perf_takehome / test_optimized style), the default kernel matches the
     reference memory at the first yield and a --no-pause kernel does not (it has run to the end).
-    --no-pause is therefore opt-in and documented as breaking that harness."""
+    The CLI defaults to graded, while the checkpoint harness requests pauses."""
     import problem
 
     def first_yield_matches(instrs):
