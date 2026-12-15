@@ -35,9 +35,16 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import asdict
+import gzip
+import hashlib
 import json
 import math
 from pathlib import Path
+import subprocess
+
+import ortools
+from ortools.glop.parameters_pb2 import GlopParameters
+from ortools.sat.sat_parameters_pb2 import SatParameters
 
 from scripts.research import (
     header_vector_materialization,
@@ -46,7 +53,6 @@ from scripts.research import (
     priced_port_materialization,
     startup_port_exchange,
 )
-from scripts.research.affine_select_repack import read_json
 from scripts.research.constant_issue_repair import instruction_digest
 from scripts.research.discover_retiming_prices import DEFAULT_ENDPOINTS, discover
 from scripts.research.retiming_calendar import build_bucket_calendar, interval_ends
@@ -63,6 +69,15 @@ def certificate_for(tape, deterministic_time):
     verification = found.verification
     report = {
         "horizon": horizon,
+        "scope": "fixed physical graph, both headers, synchronous VALU shift projection",
+        "solver": "GLOP",
+        "workers": 1,
+        "random_seed": GlopParameters().random_seed,
+        "deterministic_budget": deterministic_time,
+        # pywraplp exposes the iteration count, but no consumed deterministic time.
+        "deterministic_time": None,
+        "lp_iterations": found.lp_iterations,
+        "total_slack": found.total_slack,
         "solver_status": found.solver_status,
         "status": verification.status if verification is not None else "unresolved",
     }
@@ -103,6 +118,12 @@ def as_rows(required):
     return tuple(sorted((engine, tick, count) for (engine, tick), count in required.items()))
 
 
+def solve_stats(report):
+    """Objective and bound refer to this pass's local objective, never to simulator cycles."""
+    keys = ("status", "deterministic_time", "objective", "objective_bound")
+    return {key: report[key] for key in keys if key in report}
+
+
 def select_and_recover(tape, step_budget, cut_limit):
     """Header-vector covers and inverse-affine recovery under derived capacity requirements.
 
@@ -111,16 +132,16 @@ def select_and_recover(tape, step_budget, cut_limit):
     """
     required: dict[tuple[str, int], int] = {}
     tried, first = [], None
+    covers, cover_report = header_vector_materialization.materialize(tape, deterministic_time=step_budget)
+    seen = set()
     while True:
-        covers, cover_report = header_vector_materialization.materialize(
-            tape, deterministic_time=step_budget, required=as_rows(required)
-        )
         recovered, recovery = inverse_affine_flow.discover(covers)
         attempt = (covers, cover_report, recovered, recovery)
         first = first or attempt
         tried.append(
             {
                 "required": [list(row) for row in as_rows(required)],
+                "cover_solve": solve_stats(cover_report),
                 "removed_arithmetic_lanes": recovery["removed_arithmetic_lanes"],
             }
         )
@@ -128,16 +149,19 @@ def select_and_recover(tape, step_budget, cut_limit):
             return (*attempt, tried)
         if len(tried) > cut_limit:
             return (*first, tried)
-        retired = [tuple(row[:2]) + (None,) for row in cover_report.get("removed", ())]
+        retired = cover_report.get("removed", ())
         for package in inverse_affine_flow.blocked(covers):
             candidate = strengthen(required, retired, package["overflow"])
-            if candidate is None or any(t["required"] == [list(r) for r in as_rows(candidate)] for t in tried):
+            if candidate is None or as_rows(candidate) in seen:
                 continue
+            rows = as_rows(candidate)
+            seen.add(rows)
             try:
-                header_vector_materialization.materialize(
-                    tape, deterministic_time=step_budget, required=as_rows(candidate)
+                covers, cover_report = header_vector_materialization.materialize(
+                    tape, deterministic_time=step_budget, required=rows
                 )
-            except ValueError:
+            except header_vector_materialization.RequiredRowsUnavailable as error:
+                tried[-1].setdefault("rejected_covers", []).append(error.report)
                 continue
             required = candidate
             break
@@ -145,7 +169,9 @@ def select_and_recover(tape, step_budget, cut_limit):
             return (*first, tried)
 
 
-def run(source, out_dir: Path, *, price_budget=32.0, step_budget=2.0, cut_limit=8, pooled=True) -> dict:
+def run(
+    source, out_dir: Path, *, price_budget=32.0, step_budget=2.0, cut_limit=8, pooled=True, input_sha256=None
+) -> dict:
     for name, budget in (("price", price_budget), ("step", step_budget)):
         if not math.isfinite(budget) or budget <= 0:
             raise ValueError(f"{name} deterministic budget must be finite and positive")
@@ -164,8 +190,27 @@ def run(source, out_dir: Path, *, price_budget=32.0, step_budget=2.0, cut_limit=
         }
 
     keep("c0", source)
+    try:
+        revision = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=Path(__file__).resolve().parents[2], text=True, stderr=subprocess.DEVNULL
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        revision = None
     certificate, price_report = certificate_for(source, price_budget)
-    report = {"prices": price_report, "stages": stages}
+    report = {
+        "source_revision": revision,
+        "input_sha256": input_sha256,
+        "ortools_version": ortools.__version__,
+        "cp_sat": {
+            "workers": 1,
+            "random_seed": SatParameters().random_seed,
+            "deterministic_budget_per_pass": step_budget,
+        },
+        "cut_limit": cut_limit,
+        "pooled_requested": pooled,
+        "prices": price_report,
+        "stages": stages,
+    }
     if certificate is None:
         report["status"] = "no_certificate"
         (out_dir / "report.json").write_text(json.dumps(report, indent=2) + "\n")
@@ -176,11 +221,11 @@ def run(source, out_dir: Path, *, price_budget=32.0, step_budget=2.0, cut_limit=
 
     tape, ports = priced_port_materialization.select(source, prices, step_budget, project_valu_shift=shift)
     tape, uniform = priced_port_materialization.early_uniform(tape, prices)
-    keep("c1", tape, removed_issues=ports.get("removed_issues"), early_uniform=bool(uniform))
+    keep("c1", tape, removed_issues=ports.get("removed_issues"), early_uniform=bool(uniform), solve=solve_stats(ports))
     tape, exchange = startup_port_exchange.exchange(tape, [asdict(price) for price in prices])
     keep("c2", tape, exchanged=bool(exchange))
     tape, ports = priced_port_materialization.select(tape, prices, step_budget, project_valu_shift=shift)
-    keep("c3", tape, removed_issues=ports.get("removed_issues"))
+    keep("c3", tape, removed_issues=ports.get("removed_issues"), solve=solve_stats(ports))
 
     covers, cover_report, tape, recovery, attempts = select_and_recover(tape, step_budget, cut_limit)
     # A chain without a recovered select is not the route this driver claims; later stages still
@@ -188,8 +233,12 @@ def run(source, out_dir: Path, *, price_budget=32.0, step_budget=2.0, cut_limit=
     report["recovered"] = recovery["removed_arithmetic_lanes"] > 0
     keep("c4", covers, removed=len(cover_report.get("removed", ())), required=cover_report.get("required", []))
     keep("c5", tape, removed_arithmetic_lanes=recovery["removed_arithmetic_lanes"], attempts=attempts)
+    if not report["recovered"]:
+        # Preserve the failed recovery even if a later diagnostic pass raises or is interrupted.
+        report["status"] = "recovery_failed"
+        (out_dir / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     tape, scalar = header_vector_materialization.materialize(tape, engine="alu", deterministic_time=step_budget)
-    keep("c6", tape, removed=len(scalar.get("removed", ())))
+    keep("c6", tape, removed=len(scalar.get("removed", ())), solve=solve_stats(scalar))
 
     if pooled:
         receipt = pooled_physical_record.record(tape, out_dir / "pooled")
@@ -212,9 +261,13 @@ def main() -> int:
     parser.add_argument("--no-pooled", action="store_true", help="stop before pooled reallocation")
     args = parser.parse_args()
     try:
+        raw = args.source.read_bytes()
+        if args.source.suffix == ".gz":
+            raw = gzip.decompress(raw)
         report = run(
-            read_json(args.source),
+            json.loads(raw),
             args.out_dir,
+            input_sha256=hashlib.sha256(raw).hexdigest(),
             price_budget=args.price_deterministic_time,
             step_budget=args.step_deterministic_time,
             cut_limit=args.cut_limit,

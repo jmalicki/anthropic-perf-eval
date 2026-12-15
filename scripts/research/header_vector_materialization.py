@@ -24,6 +24,14 @@ TICK = 1
 OPS = (*BINARY, ">>", "<<")
 
 
+class RequiredRowsUnavailable(ValueError):
+    """No incumbent for this cut. A rejected rewrite is a separate error."""
+
+    def __init__(self, report):
+        super().__init__(f"no cover for required rows: {report['status']}")
+        self.report = report
+
+
 @dataclass(frozen=True)
 class Target:
     index: int
@@ -231,6 +239,8 @@ def choose(offers, ops, preferred, budget, banks, required=()):
     return selected, dict(
         status=solver.status_name(status),
         deterministic_time=solver.response_proto.deterministic_time,
+        objective=solver.objective_value if status in (cp_model.OPTIMAL, cp_model.FEASIBLE) else None,
+        objective_bound=solver.best_objective_bound if status in (cp_model.OPTIMAL, cp_model.FEASIBLE) else None,
         distinct_covers=len(coverage),
     )
 
@@ -295,8 +305,10 @@ def materialize(tape, *, engine="valu", preferred=(), deterministic_time=1.0, re
     report["offers"] = len(offers)
     if required:
         report["required"] = [list(row) for row in required]
+        if report["status"] in ("INFEASIBLE", "UNKNOWN"):
+            raise RequiredRowsUnavailable(report)
         if report["status"] not in ("OPTIMAL", "FEASIBLE"):
-            raise ValueError(f"required rows cannot be met: {report['status']}")
+            raise ValueError(f"cover solve failed: {report['status']}")
     if not selected:
         return tape, report
     rewrites, removed = {}, set()

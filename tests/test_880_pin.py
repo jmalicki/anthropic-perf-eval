@@ -260,7 +260,10 @@ def test_priced_chain_without_hand_arguments(tmp_path):
     )
     report = json.loads((out / "report.json").read_text())
     assert report["status"] == "done", report
+    assert report["input_sha256"] == TAPE_881_FILE_SHA256
+    assert report["recovered"] is True
     prices = report["prices"]
+    assert prices["horizon"] == 880
     assert prices["status"] == "capacity_infeasible"
     assert prices["deficit"] == 19
     # The discovered certificate is the archived one without its two weight-1 FLOW and LOAD rows.
@@ -283,7 +286,12 @@ def test_priced_chain_without_hand_arguments(tmp_path):
     assert stages["c0"]["instruction_sha256"] == KERNEL_881
     for step, _, _, name, digest in POST_SCHEDULING[:5]:
         assert stages[name.removesuffix(".json")]["instruction_sha256"] == digest, step
-    assert stages["c4"]["required"] == [["alu", 15, 1]]
+    for stage, evidence in stages.items():
+        assert instruction_digest(out / f"{stage}.json") == evidence["instruction_sha256"], stage
+    initial, repaired = stages["c5"]["attempts"]
+    assert initial["required"] == [] and initial["removed_arithmetic_lanes"] == 0
+    assert repaired["required"] == stages["c4"]["required"] == [["alu", 15, 1]]
+    assert repaired["removed_arithmetic_lanes"] > 0
     assert stages["c6"]["instruction_sha256"] == PRICED_CHAIN_C6
     assert report["cycles"] == 880
     assert instruction_digest(out / "pooled" / "kernel.json") == KERNEL_880_PRICED_CHAIN

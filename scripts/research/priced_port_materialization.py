@@ -241,6 +241,8 @@ def select(tape, prices, budget, *, project_valu_shift=True):
         "added_issues": dict(Counter(a.engine for a in added)),
         "status": solver.status_name(status),
         "deterministic_time": solver.response_proto.deterministic_time,
+        "objective": solver.objective_value,
+        "objective_bound": solver.best_objective_bound,
     }
     return output, report
 

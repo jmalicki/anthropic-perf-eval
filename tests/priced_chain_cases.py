@@ -5,6 +5,7 @@ scheduler_rs (tests/test_no_toplevel_ortools.py). The full-size check (the 881 t
 hand-picked arguments) is tests/test_880_pin.py::test_priced_chain_without_hand_arguments (deep).
 """
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -102,6 +103,8 @@ def test_a_tape_without_a_certificate_stops_before_rewriting(tmp_path):
             "2",
             "--execution-contract",
             "graded",
+            "--memory-contract",
+            "frame-preserving",
             "--validate",
             "--save-kernel",
             str(kernel),
@@ -138,7 +141,12 @@ def test_a_tape_without_a_certificate_stops_before_rewriting(tmp_path):
         timeout=600,
     )
     assert cli.returncode == 1, cli.stdout[-2000:] + cli.stderr[-2000:]
-    assert json.loads((tmp_path / "cli" / "report.json").read_text())["status"] == "no_certificate"
+    saved = json.loads((tmp_path / "cli" / "report.json").read_text())
+    assert saved["status"] == "no_certificate"
+    assert saved["input_sha256"] == hashlib.sha256(kernel.read_bytes()).hexdigest()
+    assert saved["prices"]["deterministic_budget"] == 4
+    assert saved["prices"]["lp_iterations"] >= 0
+    assert saved["ortools_version"] and saved["cp_sat"]["workers"] == 1
 
 
 # The cut: the covers tape already lacks the issues the covers retire, so a package that still
@@ -172,7 +180,7 @@ def stub_passes(monkeypatch, recovers, blocked):
     def materialize(tape, deterministic_time, required=()):
         calls.append(required)
         if any(count > 9 for _, _, count in required):
-            raise ValueError("required rows cannot be met: INFEASIBLE")
+            raise H.RequiredRowsUnavailable({"status": "INFEASIBLE", "required": required, "deterministic_time": 0})
         removed = [(tick, engine, ["-", 0, 0, 0]) for engine, tick, count in required for _ in range(count)]
         return {"covers": required}, {"status": "OPTIMAL", "removed": removed}
 
@@ -187,11 +195,35 @@ def stub_passes(monkeypatch, recovers, blocked):
 
 
 def test_loop_applies_the_derived_cut_and_recovers(monkeypatch):
-    stub_passes(monkeypatch, lambda required: required == (("alu", 15, 1),), [{"overflow": [(15, "alu", 1)]}])
+    calls = stub_passes(monkeypatch, lambda required: required == (("alu", 15, 1),), [{"overflow": [(15, "alu", 1)]}])
     covers, _, recovered, recovery, tried = priced_chain.select_and_recover({}, 1.0, 8)
+    assert calls == [(), (("alu", 15, 1),)]
     assert covers == {"covers": (("alu", 15, 1),)}
     assert recovery["removed_arithmetic_lanes"] == 14
     assert [t["required"] for t in tried] == [[], [["alu", 15, 1]]]
+
+
+def test_loop_records_a_rejected_cut_once_and_tries_the_next(monkeypatch):
+    blocked = [{"overflow": [(15, "alu", n)]} for n in (10, 10, 1)]
+    calls = stub_passes(monkeypatch, bool, blocked)
+    *_, recovery, tried = priced_chain.select_and_recover({}, 1.0, 8)
+    assert calls == [(), (("alu", 15, 10),), (("alu", 15, 1),)]
+    assert recovery["removed_arithmetic_lanes"] > 0
+    assert [r["status"] for r in tried[0]["rejected_covers"]] == ["INFEASIBLE"]
+
+
+def test_loop_propagates_failed_rewrite_verification(monkeypatch):
+    stub_passes(monkeypatch, bool, [{"overflow": [(15, "alu", 1)]}])
+    materialize = H.materialize
+
+    def broken(tape, deterministic_time, required=()):
+        if required:
+            raise ValueError("final memory differs")
+        return materialize(tape, deterministic_time)
+
+    monkeypatch.setattr(H, "materialize", broken)
+    with pytest.raises(ValueError, match="final memory differs"):
+        priced_chain.select_and_recover({}, 1.0, 8)
 
 
 def test_loop_that_gives_up_keeps_the_first_attempt(monkeypatch):
@@ -241,10 +273,28 @@ def stub_chain(monkeypatch, recovers):
 
 def test_a_chain_whose_recovery_fails_reports_it(monkeypatch, tmp_path):
     tape = stub_chain(monkeypatch, recovers=False)
-    report = priced_chain.run(tape, tmp_path / "chain", pooled=False)
+    source = tmp_path / "tape.json"
+    source.write_text(json.dumps(tape))
+    monkeypatch.setattr(sys, "argv", ["priced_chain", str(source), "--out-dir", str(tmp_path / "chain"), "--no-pooled"])
+    assert priced_chain.main() == 1
+    report = json.loads((tmp_path / "chain" / "report.json").read_text())
     assert report["recovered"] is False
     assert report["status"] == "recovery_failed"
-    assert json.loads((tmp_path / "chain" / "report.json").read_text())["status"] == "recovery_failed"
+    assert "c6" in report["stages"]
+
+
+def test_diagnostic_failure_does_not_erase_failed_recovery(monkeypatch, tmp_path):
+    tape = stub_chain(monkeypatch, recovers=False)
+
+    def broken(*args):
+        raise ValueError("pooled verification failed")
+
+    monkeypatch.setattr(priced_chain.pooled_physical_record, "record", broken)
+    with pytest.raises(ValueError, match="pooled verification failed"):
+        priced_chain.run(tape, tmp_path / "chain")
+    report = json.loads((tmp_path / "chain" / "report.json").read_text())
+    assert report["status"] == "recovery_failed" and report["recovered"] is False
+    assert report["stages"]["c5"]["removed_arithmetic_lanes"] == 0
 
 
 def test_a_recovered_chain_is_done(monkeypatch, tmp_path):
