@@ -718,13 +718,19 @@ mod tests {
 
     #[test]
     fn greedy_resolution_of_constant_recipes_keeps_memory() {
-        use crate::kernel_builder::pipeline::passes::resolve_alt_groups::assert_last_resolution_preserves_memory;
-        for (vector_only, shared_select) in [(false, false), (true, false)] {
-            let mut ctx = fixture(vector_only, shared_select);
-            ctx.config.cpsat = None;
-            ctx.config.compiler.transform_header = Some(promise());
-            ctx.config.compiler.transform_n_nodes = Some(15);
-            ctx.config.compiler.transform_batch_size = Some(16);
+        // #949 review (d): every implementation of every group resolved in turn and interpreted,
+        // including absolute-flow and header-broadcast (which relies on the header promise).
+        use crate::kernel_builder::pipeline::passes::resolve_alt_groups::assert_each_implementation_preserves_memory;
+        let mut covered = std::collections::BTreeSet::new();
+        for vector_only in [false, true] {
+            let make = || {
+                let mut ctx = fixture(vector_only, false);
+                ctx.config.cpsat = None;
+                ctx.config.compiler.transform_header = Some(promise());
+                ctx.config.compiler.transform_n_nodes = Some(15);
+                ctx.config.compiler.transform_batch_size = Some(16);
+                ctx
+            };
             // Header word 0 holds the promised K; the rest is arbitrary.
             let memories: Vec<Vec<u32>> = (0..8u32)
                 .map(|seed| {
@@ -734,8 +740,10 @@ mod tests {
                     mem
                 })
                 .collect();
-            let taken = assert_last_resolution_preserves_memory(&mut ctx, &memories);
-            assert!(taken > 0, "vector_only={vector_only} shared_select={shared_select}: no group taken");
+            covered.extend(assert_each_implementation_preserves_memory(make, &memories));
+        }
+        for name in ["absolute-flow", "literal-load", "header-broadcast"] {
+            assert!(covered.contains(name), "{name} not interpreted; covered: {covered:?}");
         }
     }
 

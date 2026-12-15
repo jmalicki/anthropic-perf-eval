@@ -218,7 +218,7 @@ Offered today, in this order:
 
 Not offered, because no class lemma covers their implementations: `semantic_splat`, `resident_scalar_const`. A later source plugs in by appending its groups in `resolve_alt_groups::offer` and naming its lemma.
 
-Each source is checked end to end on its own Rust test fixture: the interpreted memory before and after resolving every group to its last implementation must agree (`assert_last_resolution_preserves_memory`).
+Each source is checked end to end on its own Rust test fixture (`assert_each_implementation_preserves_memory`). Each group is resolved to each of its implementations in turn, and the interpreted memory before and after must agree. On the constant fixtures this includes `absolute-flow`, `literal-load` and `header-broadcast`.
 
 The `Floor` policy re-resolves the whole expansion for each implementation of each group, roughly groups × implementations × ops × fixpoint passes. That is seconds for hundreds of groups at 16 rounds; thousands would need an incremental floor.
 

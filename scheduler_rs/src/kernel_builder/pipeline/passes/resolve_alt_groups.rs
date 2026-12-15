@@ -38,8 +38,8 @@
 //! facts): `semantic_splat`, `resident_scalar_const`.
 //!
 //! Each source is checked end to end on its own test fixture by
-//! [`assert_last_resolution_preserves_memory`] (interpreted memory before and after resolving
-//! every group to its last implementation).
+//! [`assert_each_implementation_preserves_memory`] (interpreted memory before and after
+//! resolving each group to each of its implementations in turn).
 //!
 //! # Adding a source of groups (interface for later transforms)
 //!
@@ -97,19 +97,76 @@ impl GreedyAltPolicy {
 
 /// Offer the proved, tuning-free alternative groups (module docs): returns the number offered by
 /// each source, `(constant_materialization, boolean_select_fma)`.
+/// `constant_materialization` exists only with the `cpsat` feature; without it only
+/// `boolean_select_fma` groups are offered.
 pub(crate) fn offer(ctx: &mut PipelineContext) -> Result<(usize, usize), String> {
-    use crate::kernel_builder::transform::{boolean_select_fma, constant_materialization, values::MemoryLayout};
-    let compiler = &ctx.config.compiler;
-    let constants = match (compiler.transform_header, compiler.transform_n_nodes, compiler.transform_batch_size) {
-        (Some(header), Some(nodes), Some(batch)) => {
-            let layout = MemoryLayout::problem_with_tree(nodes, batch);
-            constant_materialization::offer_shared(ctx, &header, layout, &[], None, None)?
+    #[cfg(feature = "cpsat")]
+    let constants = {
+        use crate::kernel_builder::transform::{constant_materialization, values::MemoryLayout};
+        let compiler = &ctx.config.compiler;
+        match (compiler.transform_header, compiler.transform_n_nodes, compiler.transform_batch_size) {
+            (Some(header), Some(nodes), Some(batch)) => {
+                let layout = MemoryLayout::problem_with_tree(nodes, batch);
+                constant_materialization::offer_shared(ctx, &header, layout, &[], None, None)?
+            }
+            _ => 0,
         }
-        _ => 0,
     };
+    #[cfg(not(feature = "cpsat"))]
+    let constants = 0;
     let first_vreg = ctx.vreg_count;
-    let selects = boolean_select_fma::offer_boolean_select_fma(ctx, first_vreg, true, false, &[])?;
+    let selects = crate::kernel_builder::transform::boolean_select_fma::offer_boolean_select_fma(
+        ctx,
+        first_vreg,
+        true,
+        false,
+        &[],
+    )?;
     Ok((constants, selects))
+}
+
+/// Offer groups, choose one implementation per group with `choose`, and resolve them unplaced.
+/// Returns (groups offered, groups not on implementation 0) and records the counts in
+/// `transform_sites`.
+pub(crate) fn offer_and_resolve(
+    ctx: &mut PipelineContext,
+    choose: impl FnOnce(&Expansion) -> Result<Vec<usize>, String>,
+) -> Result<(usize, usize), String> {
+    if !ctx.alt_groups.is_empty() || ctx.ops.iter().any(|op| op.cycle >= 0) {
+        return Err("greedy alternative groups need an unplaced program without other groups".into());
+    }
+    let (constants, selects) = offer(ctx)?;
+    let offered = constants + selects;
+    ctx.transform_sites.push(("greedy-alt-constant-offers".into(), constants));
+    ctx.transform_sites.push(("greedy-alt-select-offers".into(), selects));
+    ctx.transform_sites.push(("greedy-alt-offers".into(), offered));
+    if ctx.alt_groups.is_empty() {
+        ctx.transform_sites.push(("greedy-alt-taken".into(), 0));
+        return Ok((0, 0));
+    }
+    let roots = |op: &SsaOp| op.engine == Engine::Store || op.trace_id.is_some();
+    let exp = Expansion::build(&ctx.ops, &ctx.alt_groups, &roots, Some(&ctx.vector_group_lanes))?;
+    let chosen = choose(&exp)?;
+    let taken = chosen.iter().filter(|&&k| k > 0).count();
+    let res = unplaced_resolution(&exp, &chosen)?;
+    let resolved = resolve(&exp, &vec![-1; exp.ops.len()], &res)?;
+    // Nothing is scheduled yet: there are no schedule constraints or CSE groups to remap.
+    let (mut constraints, mut cse_groups) = (Vec::new(), Vec::new());
+    install_resolved(
+        &mut ctx.ops,
+        &mut ctx.vreg_def,
+        Some(&ctx.vector_group_lanes),
+        &exp,
+        resolved,
+        &mut constraints,
+        &mut cse_groups,
+    )?;
+    // As the CP-SAT path: lane aliases a gather pack reserved for an untaken arm go too.
+    #[cfg(feature = "cpsat")]
+    ctx.discard_unused_gather_pack_inputs();
+    ctx.alt_groups.clear();
+    ctx.transform_sites.push(("greedy-alt-taken".into(), taken));
+    Ok((offered, taken))
 }
 
 /// Issue counts of the present ops: (arithmetic lanes, load, flow, store).
@@ -169,56 +226,30 @@ impl Pass for ResolveAltGroupsPass {
         if policy == GreedyAltPolicy::Off {
             return Ok("off".into());
         }
-        if !ctx.alt_groups.is_empty() || ctx.ops.iter().any(|op| op.cycle >= 0) {
-            return Err("greedy alternative groups need an unplaced program without other groups".into());
-        }
-        let (constants, selects) = offer(ctx)?;
-        let offered = constants + selects;
-        ctx.transform_sites.push(("greedy-alt-constant-offers".into(), constants));
-        ctx.transform_sites.push(("greedy-alt-select-offers".into(), selects));
-        ctx.transform_sites.push(("greedy-alt-offers".into(), offered));
-        if ctx.alt_groups.is_empty() {
-            ctx.transform_sites.push(("greedy-alt-taken".into(), 0));
-            return Ok("no groups offered".into());
-        }
-        let roots = |op: &SsaOp| op.engine == Engine::Store || op.trace_id.is_some();
-        let exp = Expansion::build(&ctx.ops, &ctx.alt_groups, &roots, Some(&ctx.vector_group_lanes))?;
-        let chosen = match policy {
-            GreedyAltPolicy::First => vec![0; exp.groups.len()],
-            GreedyAltPolicy::Floor => floor_choice(&exp)?,
-            GreedyAltPolicy::Last => exp.groups.iter().map(|g| g.implementations.len() - 1).collect(),
-            GreedyAltPolicy::Off => unreachable!(),
-        };
-        let taken = chosen.iter().filter(|&&k| k > 0).count();
-        let res = unplaced_resolution(&exp, &chosen)?;
-        let resolved = resolve(&exp, &vec![-1; exp.ops.len()], &res)?;
-        // Nothing is scheduled yet: there are no schedule constraints or CSE groups to remap.
-        let (mut constraints, mut cse_groups) = (Vec::new(), Vec::new());
-        install_resolved(
-            &mut ctx.ops,
-            &mut ctx.vreg_def,
-            Some(&ctx.vector_group_lanes),
-            &exp,
-            resolved,
-            &mut constraints,
-            &mut cse_groups,
-        )?;
-        // As the CP-SAT path: lane aliases a gather pack reserved for an untaken arm go too.
-        #[cfg(feature = "cpsat")]
-        ctx.discard_unused_gather_pack_inputs();
-        ctx.alt_groups.clear();
-        ctx.transform_sites.push(("greedy-alt-taken".into(), taken));
+        let (offered, taken) = offer_and_resolve(ctx, |exp| {
+            Ok(match policy {
+                GreedyAltPolicy::First => vec![0; exp.groups.len()],
+                GreedyAltPolicy::Floor => floor_choice(exp)?,
+                GreedyAltPolicy::Last => exp.groups.iter().map(|g| g.implementations.len() - 1).collect(),
+                GreedyAltPolicy::Off => unreachable!(),
+            })
+        })?;
         Ok(format!("{:?}: {} of {} groups on another implementation", policy, taken, offered))
     }
 }
 
-/// Test support: interpret the program before and after `ResolveAltGroupsPass` with `Last` (every
-/// group on its last implementation) on each memory image; the final memories must agree.
+/// Test support: for every group and every implementation k > 0 of it, build a fresh context
+/// with `make`, resolve that group to k (all others to 0) and interpret the program before and
+/// after on each memory image; the final memories must agree. Returns the names of the
+/// implementations interpreted, so a test can require the ones it means to cover.
 /// Resolution splices templates after their group and leaves setup producers where the offer put
 /// them, which the greedy orders by dependencies; the interpreter runs in list order, so both
-/// programs are put in a dependency order first. Returns the number of groups taken.
+/// programs are put in a dependency order first.
 #[cfg(test)]
-pub(crate) fn assert_last_resolution_preserves_memory(ctx: &mut PipelineContext, memories: &[Vec<u32>]) -> usize {
+pub(crate) fn assert_each_implementation_preserves_memory(
+    make: impl Fn() -> PipelineContext,
+    memories: &[Vec<u32>],
+) -> std::collections::BTreeSet<String> {
     use crate::kernel_builder::ssa_program::SsaProgram;
     use crate::kernel_builder::transform::interp;
     use std::collections::{BTreeSet, HashMap};
@@ -257,19 +288,37 @@ pub(crate) fn assert_last_resolution_preserves_memory(ctx: &mut PipelineContext,
         zero_vreg: ctx.zero_vreg,
         vector_group_lanes: ctx.vector_group_lanes.clone(),
     };
-    let before = program(ctx);
-    ctx.config.compiler.greedy_alt_policy = GreedyAltPolicy::Last;
-    // `resolve` rewrites readers' dependencies and the offers computed their templates'; the
-    // pipeline's full recomputation needs memory locations that bare fixtures lack.
-    ResolveAltGroupsPass.run(ctx).expect("resolution");
-    let after = program(ctx);
-    for memory in memories {
-        let (mut a, mut b) = (memory.clone(), memory.clone());
-        interp::run(&before, &mut a).expect("baseline runs");
-        interp::run(&after, &mut b).expect("resolved program runs");
-        assert_eq!(a, b, "resolved program writes different memory");
+    // The groups and their implementations, from one offer on a scratch context.
+    let mut probe = make();
+    offer(&mut probe).expect("offer");
+    let shapes: Vec<Vec<String>> =
+        probe.alt_groups.iter().map(|g| g.implementations.iter().map(|imp| imp.name.clone()).collect()).collect();
+    let mut covered = BTreeSet::new();
+    for (g, names) in shapes.iter().enumerate() {
+        for (k, name) in names.iter().enumerate().skip(1) {
+            let mut ctx = make();
+            let before = program(&ctx);
+            // `resolve` rewrites readers' dependencies and the offers computed their templates';
+            // the pipeline's full recomputation needs memory locations that bare fixtures lack.
+            let (_, taken) = offer_and_resolve(&mut ctx, |exp| {
+                assert_eq!(exp.groups.len(), shapes.len(), "the offer is deterministic");
+                let mut chosen = vec![0; exp.groups.len()];
+                chosen[g] = k;
+                Ok(chosen)
+            })
+            .expect("resolution");
+            assert_eq!(taken, 1);
+            let after = program(&ctx);
+            for memory in memories {
+                let (mut a, mut b) = (memory.clone(), memory.clone());
+                interp::run(&before, &mut a).expect("baseline runs");
+                interp::run(&after, &mut b).expect("resolved program runs");
+                assert_eq!(a, b, "group {g} implementation {k} ({name}) writes different memory");
+            }
+            covered.insert(name.clone());
+        }
     }
-    ctx.transform_sites.iter().rev().find(|(name, _)| name == "greedy-alt-taken").map_or(0, |(_, n)| *n)
+    covered
 }
 
 #[cfg(test)]

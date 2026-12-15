@@ -456,13 +456,10 @@ mod tests {
 
     #[test]
     fn greedy_resolution_to_the_fma_keeps_memory() {
-        // #948 review (a): the resolver's k > 0 path end to end on the transform's own fixture.
-        use crate::kernel_builder::pipeline::passes::resolve_alt_groups::assert_last_resolution_preserves_memory;
-        let mut ctx = fixture(1, 2, 0);
-        let taken = assert_last_resolution_preserves_memory(&mut ctx, &memories(16, 64));
-        assert_eq!(taken, 2);
-        assert_eq!(ctx.ops.iter().filter(|op| op.opcode == Opcode::Vselect).count(), 0);
-        assert_eq!(ctx.ops.iter().filter(|op| op.opcode == Opcode::MultiplyAdd).count(), 2);
+        // #948 review (a), #949 review (d): each group's FMA resolved in turn, interpreted.
+        use crate::kernel_builder::pipeline::passes::resolve_alt_groups::assert_each_implementation_preserves_memory;
+        let covered = assert_each_implementation_preserves_memory(|| fixture(1, 2, 0), &memories(16, 64));
+        assert_eq!(covered.into_iter().collect::<Vec<_>>(), ["affine-fma"]);
     }
 
     #[test]
