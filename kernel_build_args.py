@@ -113,16 +113,11 @@ def _head_windows(text: str) -> tuple:
 def window_contract_spec(get) -> Optional[dict]:
     """The window spec `--window-contract` hands the binding (WindowProbeSpec), or None."""
     if not get("window_contract", False):
-        defaults = {
-            "window_contract_head": (60, 3),
-            "window_contract_tail": 120,
-            "window_contract_dtime": 30.0,
-            "window_contract_workers": 2,
-            "window_contract_report": "window_contract.json",
-            "window_contract_warm_start": None,
-        }
-        for name, default in defaults.items():
-            if get(name, default) != default:
+        # The parser suppresses absent options. A supplied value still requires the
+        # contract even when it equals the default used by a contract build.
+        for suffix in ("head", "tail", "dtime", "workers", "report", "warm_start"):
+            name = f"window_contract_{suffix}"
+            if get(name) is not None:
                 raise ValueError(f"--{name.replace('_', '-')} needs --window-contract")
         return None
     if get("use_greedy", False):
@@ -1376,22 +1371,22 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="CP-SAT path only: instead of the whole-program solve, contract the warm start "
                             "with windowed CP-SAT: head windows, then one tail window ending at the makespan, "
                             "chained, encodings free inside each window, everything outside pinned; one "
-                            "all-fixed check before and one full-model re-check after "
+                            "all-fixed check before and a full-model re-check after any gain "
                             "(cpsat_scheduler/window.rs). Off by default")
-    group.add_argument("--window-contract-head", type=_head_windows, default=(60, 3), metavar="W:N",
+    group.add_argument("--window-contract-head", type=_head_windows, default=argparse.SUPPRESS, metavar="W:N",
                        help="With --window-contract: N head windows of W cycles from cycle 0 (default 60:3)")
-    group.add_argument("--window-contract-tail", type=_non_negative_int, default=120, metavar="W",
+    group.add_argument("--window-contract-tail", type=_non_negative_int, default=argparse.SUPPRESS, metavar="W",
                        help="With --window-contract: tail window of W cycles ending at the makespan; 0 = none "
                             "(default 120)")
-    group.add_argument("--window-contract-dtime", type=_positive_finite_float, default=30.0,
+    group.add_argument("--window-contract-dtime", type=_positive_finite_float, default=argparse.SUPPRESS,
                        help="With --window-contract: CP-SAT deterministic-time budget per window (default 30)")
-    group.add_argument("--window-contract-workers", type=_positive_int, default=2,
+    group.add_argument("--window-contract-workers", type=_positive_int, default=argparse.SUPPRESS,
                        help="With --window-contract: CP-SAT workers per window (default 2)")
-    group.add_argument("--window-contract-report", default="window_contract.json", metavar="PATH",
+    group.add_argument("--window-contract-report", default=argparse.SUPPRESS, metavar="PATH",
                        help="With --window-contract: per-window report (JSON, rewritten after every window)")
-    group.add_argument("--window-contract-warm-start", default=None, metavar="PATH",
+    group.add_argument("--window-contract-warm-start", default=argparse.SUPPRESS, metavar="PATH",
                        help="With --window-contract: write the warm start (per-op cycles, shifted ops, budget "
-                            "flag) to PATH and stop before any CP-SAT solve (the build then fails on purpose)")
+                            "flag) to PATH without validation and fail the build intentionally before any CP-SAT solve")
     group.add_argument("--greedy-alt-policy", choices=["off", "first", "floor", "last"], default="off",
                        help="Greedy-only: offer alternative groups before the greedy and resolve them "
                             "(kernel_builder/pipeline/passes/resolve_alt_groups.rs). 'off' (default) offers "

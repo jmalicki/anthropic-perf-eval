@@ -49,6 +49,7 @@ from kernel_build_args import (
     build_kernel_with_args,
     n_nodes_for_height,
     non_default_emission_options,
+    window_contract_spec,
 )
 from scripts.output_paths import require_distinct_outputs
 from solver.memory_contract import MemoryContract, format_effects, precondition_refusals, run_and_check
@@ -130,6 +131,12 @@ def main():
                         help="After allocation, lower splats with unobserved lanes without moving issue bundles")
 
     args = parser.parse_args()
+    try:
+        window_spec = window_contract_spec(vars(args).get)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if window_spec is not None and args.validate_only:
+        parser.error("--window-contract requires a new build and cannot run with --validate-only")
     if args.scalar_issue_dtime is not None and (
         not math.isfinite(args.scalar_issue_dtime) or args.scalar_issue_dtime <= 0
     ):
@@ -195,12 +202,15 @@ def main():
                   file=sys.stderr)
             return 2
 
-    if (args.physical_operand_sharing is not None or args.scalar_issue_dtime is not None
+    if (window_spec is not None or args.physical_operand_sharing is not None or args.scalar_issue_dtime is not None
             or args.physical_dead_store_producers or args.physical_partial_splats or args.physical_scratch_retime):
         schedule = args.output_json if args.output_json is not None else DEFAULT_SCHEDULER_JSON
         if args.save_kernel is None and args.validate:
             args.save_kernel = "kernel_to_validate.json"
         outputs = [schedule]
+        if window_spec is not None:
+            # A warm-start dump stops the build before it would write the report.
+            outputs.append(window_spec["warm_start_only"] or window_spec["output"])
         if args.physical_operand_sharing is not None:
             if args.save_kernel is None:
                 args.save_kernel = f"{schedule}.operand-sharing.kernel.json"
@@ -213,7 +223,8 @@ def main():
         if args.cpsat_bound_stage:
             outputs.extend((f"{base}.bound_greedy.json", f"{base}.bound.json"))
         try:
-            require_distinct_outputs(outputs, inputs=(p for p in (args.emission_plan, args.transform_plan) if p))
+            inputs = (args.emission_plan, args.transform_plan, args.origin_certificate)
+            require_distinct_outputs(outputs, inputs=(p for p in inputs if p))
         except (OSError, ValueError) as exc:
             parser.error(str(exc))
 

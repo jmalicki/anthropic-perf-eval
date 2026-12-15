@@ -585,6 +585,11 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             "window_contract_json (--window-contract) runs CP-SAT windows: it needs use_cpsat=True",
         ));
     }
+    if window_contract_json.is_some() && (emit_only || subprogram_json.is_some()) {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "window_contract_json (--window-contract) cannot be combined with emit_only or subprogram_json",
+        ));
+    }
     if use_cpsat && greedy_alt_policy != crate::kernel_builder::pipeline::passes::resolve_alt_groups::GreedyAltPolicy::Off {
         return Err(pyo3::exceptions::PyValueError::new_err(
             "greedy_alt_policy (--greedy-alt-policy) is greedy-only: with CP-SAT the solver owns the alternative groups",
@@ -822,10 +827,10 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             scratch_model,
             cpsat_split_shift_hint,
             cpsat_greedy_policy_bounds,
+            window_spec_json: window_contract_json.map(str::to_string),
             transforms,
             transform_batch_size: Some(batch_size),
             transform_n_nodes: Some(n_nodes),
-            window_spec_json: window_contract_json.map(str::to_string),
             early_branch_bit_groups,
             affine_packet_limit,
             pointer_immediate_limit,
