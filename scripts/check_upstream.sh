@@ -57,6 +57,7 @@ if [ -z "$kernel" ]; then
   rm -f "$kernel"
   echo "== Building kernel: generate_ssa_kernel.py --rounds 16 $* =="
   uv run generate_ssa_kernel.py --forest-height 10 --batch-size 256 --rounds 16 -q \
+    --execution-contract graded --memory-contract frame-preserving --validate \
     --output-json scheduler_output_upstream_check.json --save-kernel "$kernel" "$@"
 fi
 case "$kernel" in

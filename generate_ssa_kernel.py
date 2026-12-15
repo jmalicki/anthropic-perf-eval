@@ -5,6 +5,7 @@ This is the recommended approach for generating high-quality kernels.
 The SSA builder eliminates false dependencies, and CP-SAT finds optimal schedules.
 
 Default settings:
+- execution_contract=graded (no pause wrappers; use per-yield for checkpoint debugging)
 - enable_valu_shift=True (VALU→ALU shifting for better slot use)
 - use_cpsat=True (optimal scheduling)
 - cpsat_time_limit=600 (10 minutes - good default)
@@ -81,6 +82,8 @@ def main():
         description="Generate optimized kernel using SSA builder with CP-SAT"
     )
     add_kernel_build_args(parser)
+    # The CLI targets final-output grading. Keep the Python builder's checkpoint default.
+    parser.set_defaults(execution_contract="graded")
 
     # Script-specific options (not passed to Rust)
     parser.add_argument("--validate", action="store_true", default=True,

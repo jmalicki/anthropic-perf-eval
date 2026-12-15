@@ -26,6 +26,7 @@ Digests are SHA-256 of `json.dumps(instrs, separators=(",", ":"))`, bundle inser
 import gzip
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -44,6 +45,15 @@ KERNEL_881 = "a7c4d095e843e93476879451eab80ddef3f61ac51f533675aea724a5e299f4a2"
 TAPE_881_FILE_SHA256 = "459a45208c0c4a9a51db8731dfa6fadbe49303b11209ae57aa8ec3d6068f2428"
 # Pooled reallocation of c6 (instruction digest 91a10e39...) with lifted memory edges.
 KERNEL_880_FROM_C6_LIFTED = "62c3676c5b1e1196c101c469e5cd16eb9790c2ece1ed074169609d6d02d5761f"
+
+
+def report_deep_result(title, details):
+    """Keep the replay and fresh solve visible independently even when pytest captures xfails."""
+    message = f"### {title}\n\n{details}\n\n"
+    print(message)
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with Path(summary).open("a", encoding="utf-8") as stream:
+            stream.write(message)
 
 
 def instruction_digest(path):
@@ -230,6 +240,10 @@ def test_880_chain_from_the_881_tape_rebuilds_the_checked_in_kernel(tmp_path):
     assert instruction_digest(pooled / "kernel.json") == KERNEL_880
     assert (pooled / "kernel.json").read_bytes() == gzip.decompress((RECORD / "kernel.json.gz").read_bytes())
     check_upstream_strict(pooled / "kernel.json", 880)
+    report_deep_result(
+        "Archived 881 → 880 replay passed",
+        "Rebuilt the pinned 880 kernel byte for byte from the checked-in 881 tape. No cold solve required.",
+    )
 
 
 @pytest.mark.deep
@@ -283,18 +297,24 @@ def test_native_883_then_cold_retiming(tmp_path):
         | {k: v for k, v in stage.items() if "deterministic" in k or k in ("dtime", "target_ticks")}
         for name, stage in report["stages"].items()
     }
-    print(json.dumps({"status": report["status"], "stages": summary}, indent=1))
+    details = (
+        f"Consumed {report['deterministic_time']} deterministic units.\n\n```json\n{json.dumps(summary, indent=2)}\n```"
+    )
     if report["status"] != "recovered":
         # Includes a stop on the one wall-clock limit in the chain (operand sharing's 300 s backstop,
         # status "operand_sharing_incomplete"): that outcome depends on the runner's speed, so it is
         # a platform-dependent non-recovery, not a failure of this test.
-        pytest.xfail(f"cold retiming did not recover 881 on this platform: {report['status']}; {summary}")
+        assert result.returncode == 1, result.stderr[-3000:]
+        report_deep_result(f"Cold 883 → 881 recovery xfailed ({report['status']})", details)
+        pytest.xfail(f"cold retiming did not recover 881 on this platform: {report['status']}; {details}")
     assert result.returncode == 0, result.stderr[-3000:]
     cycles = report["stages"]["output"]["cycles"]
     assert cycles <= 881, cycles
     check_upstream_strict(kernel_881, cycles)
+    check_frame_preserving(kernel_881)
     digest = instruction_digest(kernel_881)
-    print(
-        f"cold retiming: {cycles} cycles, digest {digest}",
-        "(the recorded tape)" if digest == KERNEL_881 else f"(differs from the recorded {KERNEL_881})",
+    match = "matches" if digest == KERNEL_881 else "differs from"
+    report_deep_result(
+        f"Cold 883 → 881 recovery passed ({cycles} simulator cycles)",
+        f"Instruction digest {match} the archived 881 tape. {details}",
     )

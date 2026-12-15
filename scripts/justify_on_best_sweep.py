@@ -137,8 +137,8 @@ def run(tables=None, log=print) -> dict:
             continue
         out[table] = []
         for label, options in rows:
-            # Reproduce the historical sweep, which included final index stores.
-            options = options | {"values_only": False}
+            # Keep the recorded index stores and both pause bundles in builds and CLI replays.
+            options = options | {"values_only": False, "execution_contract": "per-yield-wrapped"}
             res = build(options)
             out[table].append({"row": label, "command": command(options), **res})
             log(f"  {table}: {label}: {res.get('cycles', res.get('fail'))}")

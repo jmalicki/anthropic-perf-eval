@@ -19,8 +19,8 @@ so a reader must say which producer wrote the file (``legacy=``):
   ``measure_packet_grandchild_bank``, ``emission_packet_choice``, ``emission_shared_route``,
   ``study_reference_oracle``).
 
-``scripts/run_cpsat_ablation.py`` results are not cycle records either: their ``"cycles"`` is the
-schedule length, compared with ``lb_cycles`` and the solver's incumbent makespans.
+Legacy ``scripts/run_cpsat_ablation.py`` results use ``legacy="scheduled"``. New results use
+format 2. Compare ``lb_cycles`` and solver incumbent makespans with ``scheduled_cycles`` only.
 
 The binding's in-memory ``stats["cycles"]`` and the scheduler JSON's ``"cycles"`` are the schedule
 length; they are not records in this sense and are converted with

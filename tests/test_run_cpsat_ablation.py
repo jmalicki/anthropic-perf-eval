@@ -98,7 +98,7 @@ def test_log_analysis_uses_the_last_solve(tmp_path):
     assert result["greedy_cycles"] == 194
     assert result["proved"] and result["passed"] and result["hint_complete"]
     assert not result["wall_clock_limit_hit"]
-    assert "cycles" not in result, "no schedule JSON: no cycle count is invented from the log"
+    assert result["cycles"] is None and "scheduled_cycles" not in result
 
 
 def test_gap_status_and_bound_scope_use_schedule_result(tmp_path):
@@ -126,7 +126,7 @@ def test_archived_optimal_status_does_not_establish_a_proof():
     assert (summary["status"], summary["lb_cycles"], summary["lb_scope"]) == (["PROOF UNVERIFIED"], [], [])
     result["capacity_floor"] = 9
     table = ablation.markdown([result], [ablation.parse_instance("2x256", 1)], [("archive", "")])
-    assert "| archive | 12 | 0 | PROOF UNVERIFIED | - | - | 9 |" in table
+    assert "| archive | 12 | 0 | 12 | graded / frame-preserving | PROOF UNVERIFIED | - | - | 9 |" in table
     verified = dict(result, lb_scope_version=1, lb_cycles=11)
     mixed = ablation.summarise([result, verified])
     assert (mixed["lb_cycles"], mixed["lb_scope"]) == ([11], ["emission"])
@@ -156,7 +156,11 @@ def _cell(config, cycles, repeat=0, deterministic=True, **extra):
         "options": "",
         "repeat": repeat,
         "deterministic": deterministic,
+        "cycle_format": 2,
         "cycles": cycles,
+        "scheduled_cycles": cycles,
+        "execution_contract": "graded",
+        "memory_contract": "frame-preserving",
         "status": "FEASIBLE",
         "lb_cycles": 164,
         "capacity_floor": 163,
@@ -186,7 +190,7 @@ def test_markdown_table_reports_spread_and_invalid_runs():
         _cell("broken", 180, passed=False),
     ]
     table = ablation.markdown(results, instances, configs)
-    assert "### 2 rounds, batch 256 (budget 20 deterministic time; greedy hint 194 cycles)" in table
+    assert "### 2 rounds, batch 256 (budget 20 deterministic time; greedy hint 194 ticks)" in table
     rows = {
         line.split("|")[1].strip(): [c.strip() for c in line.split("|")]
         for line in table.splitlines()
@@ -218,7 +222,7 @@ def test_standard_configs_are_valid_cli_options():
         json.loads(kwargs["run_options_json"])  # tuning accepted by Rust
 
 
-def test_end_to_end_small_instance(tmp_path):
+def test_end_to_end_small_instance(tmp_path, monkeypatch):
     """Two configurations on a tiny instance: results are saved, reused, and tabulated."""
     argv = [
         "--instances",
@@ -239,7 +243,12 @@ def test_end_to_end_small_instance(tmp_path):
     assert set(by_config) == {"baseline", "makespan"}
     for result in by_config.values():
         assert result["proved"] and result["passed"] and result["cycles"] > 0
-        assert result["lb_cycles"] <= result["cycles"]
+        assert result["lb_cycles"] <= result["scheduled_cycles"]
+        assert result["cycle_format"] == 2
+        assert result["execution_contract"] == "graded" and result["memory_contract"] == "frame-preserving"
+        assert result["solver_version"] and result["config_sha256"] and result["kernel_sha256"]
+        assert result["ssa_sha256"] and result["validation_seed"] == 123
+        assert result["cpsat_tuning"]["random_seed"] == 1 and result["cpsat_tuning"]["workers"] > 0
     assert by_config["makespan"]["cpsat_tuning"]["objective"] == "makespan"
     assert by_config["makespan"]["objective_scale"] == 1
     table = (tmp_path / "cpsat_ablation.md").read_text()
@@ -249,12 +258,9 @@ def test_end_to_end_small_instance(tmp_path):
     assert ablation.main(argv) == 0
     assert (tmp_path / "2r_b16__baseline.log").stat().st_mtime_ns == stamp
     # A different scheduler_rs build invalidates the saved cells.
-    real = ablation.extension_fingerprint
-    try:
-        ablation.extension_fingerprint = lambda: "another-build"
+    with monkeypatch.context() as patch:
+        patch.setattr(ablation, "extension_fingerprint", lambda: "another-build")
         assert ablation.main(argv[:2] + ["--config", "baseline:"] + argv[6:]) == 0
-    finally:
-        ablation.extension_fingerprint = real
     assert (tmp_path / "2r_b16__baseline.log").stat().st_mtime_ns != stamp
     assert ablation.main(argv + ["--report-only"]) == 0
     # A saved cell measured with another budget is refused, not relabelled.
@@ -281,14 +287,22 @@ def test_invalid_saved_cells_are_solved_again(tmp_path, monkeypatch):
 
 def test_one_validity_rule_everywhere():
     """Proved, passed, clean exit and no wall-clock stop: anything else is not a measurement."""
-    good = {"returncode": 0, "proved": True, "passed": True, "wall_clock_limit_hit": False}
+    good = {
+        "cycles": 11,
+        "scheduled_cycles": 11,
+        "returncode": 0,
+        "proved": True,
+        "passed": True,
+        "wall_clock_limit_hit": False,
+    }
     assert ablation.is_valid_measurement(good)
     for key, value in [("returncode", 1), ("proved", False), ("passed", False), ("wall_clock_limit_hit", True)]:
         assert not ablation.is_valid_measurement(dict(good, **{key: value})), key
     instances = [ablation.parse_instance("2x256", 20.0)]
     cell = _cell("baseline", 193, returncode=0, wall_clock_limit_hit=True)
     table = ablation.markdown([cell], instances, [("baseline", "")])
-    assert "193 INVALID" in table and "NO (1 of 1 not valid)" in table
+    assert "- INVALID" in table and "NO (1 of 1 not valid)" in table
+    assert "| baseline | - | - |" in table
 
 
 def test_saved_cell_of_another_configuration_is_not_reused(tmp_path, monkeypatch):
@@ -319,3 +333,115 @@ def test_lp_subsolvers_follow_the_base_linearization_level():
     for log in (level0, level2):
         lp = ablation.lp_subsolvers(log)
         assert "max_lp" in lp and "objective_lb_search" in lp and "no_lp" not in lp
+
+
+def test_wrapped_scores_and_schedule_bounds_are_distinct(tmp_path):
+    schedule = tmp_path / "schedule.json"
+    schedule.write_text(
+        json.dumps(
+            {
+                "total_cycles": 193,
+                "ops": [],
+                "lb_cycles": 193,
+                "lb_scope": "emission",
+                "lb_scope_version": 1,
+            }
+        )
+    )
+    log = SOLVE_LOG.replace("status: FEASIBLE", "status: OPTIMAL")
+    log += "  Cycles: 195\n  Contract: execution per-yield-wrapped, memory frame-preserving\n"
+    result = ablation.analyse_run(log, schedule, 0, 0)
+    assert result["status"] == "OPTIMAL"
+    assert result["cycles"] == 195 and result["scheduled_cycles"] == 193
+    assert result["final_incumbent_wall"] == 2.77
+    instances = [ablation.parse_instance("2x256", 20.0)]
+    table = ablation.markdown(
+        [_cell("base", 193), _cell("wrapped", 195) | result], instances, [("base", ""), ("wrapped", "")]
+    )
+    assert "| wrapped | 195 | - | 193 | per-yield-wrapped / frame-preserving | OPTIMAL | 193 |" in table
+
+
+@pytest.mark.parametrize("reason", ["early stop", "wall-clock backstop"])
+def test_incomplete_solver_run_rejected_despite_valid_output(tmp_path, reason):
+    schedule = tmp_path / "schedule.json"
+    schedule.write_text(json.dumps({"total_cycles": 193, "ops": []}))
+    log = SOLVE_LOG + "  Cycles: 193\n  Contract: execution graded, memory frame-preserving\n"
+    log += f"  WARNING: CP-SAT FEASIBLE, incomplete at 60.0 deterministic time ({reason}).\n"
+    row = ablation.analyse_run(log, schedule, 0, 80)
+    assert row["proved"] and row["passed"] and row["cycles"] == 193
+    assert row["deterministic_time"] == 60 and reason in row["incomplete_stop"]
+    assert row["wall_clock_limit_hit"] == (reason == "wall-clock backstop")
+    assert not ablation.is_valid_measurement(row)
+
+
+def test_legacy_report_requires_explicit_simulator_score(tmp_path):
+    saved = _cell("base", 193, budget=60, log="2r_b256__base.log")
+    for key in ("cycle_format", "scheduled_cycles", "execution_contract", "memory_contract"):
+        del saved[key]
+    (tmp_path / "2r_b256__base.result.json").write_text(json.dumps(saved))
+    argv = ["--report-only", "--instances", "2x256@60", "--config", "base:", "--out-dir", str(tmp_path)]
+    assert ablation.main(argv) == 1
+    path = tmp_path / "cpsat_ablation.json"
+    row = json.loads(path.read_text())["results"][0]
+    assert row["cycles"] is None and row["scheduled_cycles"] == 193
+    log_path = tmp_path / saved["log"]
+    result_path = tmp_path / "2r_b256__base.result.json"
+    log = (
+        "Command: python generate_ssa_kernel.py --save-kernel 2r_b256__base.kernel.json\n"
+        "forest_height=10, batch_size=256, rounds=2\n"
+        "Parameters: max_deterministic_time: 60\n"
+        "deterministic_time: 60\n"
+        "  Cycles: 193\n  Simulator cycles: 195 (including pauses)\n"
+        "  PROVED - every store matches the SSA program for all inputs\n"
+        "  PASSED - kernel produces correct output\n"
+    )
+    for bad in (
+        log.replace("PASSED", "FAILED"),
+        log.replace("193", "190"),
+        log.replace("deterministic_time: 60\n  Cycles", "deterministic_time: 59\n  Cycles"),
+        log.replace("max_deterministic_time: 60", "max_deterministic_time: 59"),
+        log.replace(".kernel.json", ".kernel.json --no-pause"),
+    ):
+        log_path.write_text(bad)
+        result_path.touch()
+        assert ablation.main(argv) == 1
+        assert json.loads(path.read_text())["results"][0]["cycles"] is None
+    log_path.write_text(log)
+    result_path.touch()
+    assert ablation.main(argv) == 0
+    row = json.loads(path.read_text())["results"][0]
+    assert row["cycles"] == 195 and row["scheduled_cycles"] == 193
+    # A new invocation overwrote the log before it could replace the result.
+    os.utime(log_path, (result_path.stat().st_mtime + 2,) * 2)
+    assert ablation.main(argv) == 1
+
+
+def test_mixed_contract_repeats_have_no_score_or_delta(tmp_path):
+    options = "--no-cpsat-interleave"
+    for repeat, contract in enumerate(("graded", "per-yield-wrapped")):
+        cell = _cell("base", 193 + 2 * repeat, repeat, False, options=options, budget=60, execution_contract=contract)
+        stem = ablation.cell_stem({"name": cell["instance"]}, "base", repeat)
+        (tmp_path / f"{stem}.result.json").write_text(json.dumps(cell))
+    argv = ["--report-only", "--instances", "2x256@60", "--config", f"base:{options}", "--out-dir", str(tmp_path)]
+    assert ablation.main(argv + ["--nondeterministic-repeats", "2"]) == 1
+    table = (tmp_path / "cpsat_ablation.md").read_text()
+    assert "| base (not reproducible) | - | - |" in table
+    assert "MIXED CONTRACTS" in table
+
+
+@pytest.mark.parametrize("arg", ["--emission-plan ", "--transform-plan="])
+def test_replacing_plan_in_place_invalidates_cache(tmp_path, monkeypatch, arg):
+    plan = tmp_path / "plan.json"
+    instance = ablation.parse_instance("2x16@0.3", 20.0)
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        return ablation.subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(ablation.subprocess, "run", fake_run)
+    monkeypatch.setattr(ablation, "is_valid_measurement", lambda result: True)
+    for contents in ("[]", "[]", "[1]"):
+        plan.write_text(contents)
+        ablation.run_cell(instance, "base", arg + str(plan), 0, tmp_path, 100, False, "build")
+    assert len(calls) == 2
