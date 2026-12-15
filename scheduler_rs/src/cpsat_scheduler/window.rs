@@ -454,6 +454,25 @@ pub struct WindowProbeSpec {
     /// Generator arguments of the run, recorded in the report so it states the model
     /// settings it was solved with (e.g. `--cpsat-symmetry-rows`). Not interpreted.
     pub generator_args: Vec<String>,
+    /// Contraction mode (`--window-contract`): instead of the sweep and the rolling pass, solve
+    /// the head windows then one tail window, chained (each against the schedule the previous
+    /// ones improved), with one all-fixed check before and one full-model re-check after.
+    pub contract: Option<ContractWindows>,
+    /// Write the warm start (per-op cycles, shifted ops, the greedy's budget flag) to this path
+    /// and stop before the section check and any CP-SAT solve (`--window-contract-warm-start`).
+    pub warm_start_only: Option<String>,
+}
+
+/// The windows of the contraction mode.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ContractWindows {
+    /// Width of each head window in cycles.
+    pub head_window: i32,
+    /// How many head windows, from cycle 0; each starts where the previous one now ends.
+    pub head_count: usize,
+    /// Width of the tail window, which ends at the (current) makespan; 0 = no tail window.
+    pub tail_window: i32,
 }
 
 impl Default for WindowProbeSpec {
@@ -476,6 +495,8 @@ impl Default for WindowProbeSpec {
             prune: true,
             output: String::new(),
             generator_args: Vec::new(),
+            contract: None,
+            warm_start_only: None,
         }
     }
 }
@@ -498,6 +519,11 @@ impl WindowProbeSpec {
         }
         if !(spec.stride_fraction > 0.0 && spec.stride_fraction.is_finite()) {
             return Err(format!("window probe spec: stride_fraction must be > 0, got {}", spec.stride_fraction));
+        }
+        if let Some(c) = &spec.contract {
+            if (c.head_count > 0 && c.head_window < 1) || c.tail_window < 0 {
+                return Err(format!("window probe spec: contract windows must be positive, got {:?}", c));
+            }
         }
         if let Some(bad) = spec.encodings.iter().find(|e| *e != "free" && *e != "fixed") {
             return Err(format!("window probe spec: encodings must be \"free\" or \"fixed\", got {:?}", bad));
@@ -1067,6 +1093,39 @@ fn encoding_changes(ops: &[SsaOp], window: &CpsatWindow, result: &super::SsaCpsa
 /// solution: the best rolling-pass schedule when one improved on the reference, otherwise the
 /// reference itself as solved by the all-fixed check.
 #[cfg(feature = "cpsat")]
+/// Re-check an improved schedule on the full, unreduced model with every op pinned, and copy the
+/// full-op-list metadata the reduced solution lacks into it. Returns the check's status line.
+fn recheck_on_full_model(
+    ops: &[SsaOp],
+    check_config: &super::SsaCpsatConfig,
+    ctx: &WindowProbeContext<'_>,
+    r: &mut super::SsaCpsatResult,
+    dead: &[usize],
+) -> Result<String, String> {
+    let check = CpsatWindow {
+        start: 0,
+        len: 0,
+        fix_window_encodings: true,
+        reference: WindowReference::from_result(r, dead),
+        prune: false,
+    };
+    match solve_window(ops, check_config, ctx, &check) {
+        Ok(Some(c)) if c.makespan == r.makespan => {
+            // Lowering and bulk moves use metadata indexed by the full op list.
+            // The reduced solution only carried it for retained ops.
+            r.eliminated_vb_to_scalar_producer = c.eliminated_vb_to_scalar_producer;
+            r.schedule_constraints = c.schedule_constraints;
+            r.empty_cycle_count = c.empty_cycle_count;
+            Ok(format!("{} (makespan {})", c.status, c.makespan))
+        }
+        Ok(Some(c)) => {
+            Err(format!("window probe: schedule re-checks at makespan {} instead of {}", c.makespan, r.makespan))
+        }
+        Ok(None) => Err("window probe: schedule is not a solution of the full model".to_string()),
+        Err(e) => Err(format!("window probe: full-model check: {}", e)),
+    }
+}
+
 pub fn run_window_probe(
     ops: &[SsaOp],
     base_config: &super::SsaCpsatConfig,
@@ -1211,6 +1270,63 @@ pub fn run_window_probe(
         report.write()
     };
 
+    if let Some(contract) = &spec.contract {
+        let mut reference = base.clone();
+        let mut makespan = base_makespan;
+        let mut improved: Option<super::SsaCpsatResult> = None;
+        let mut solve = |report: &mut WindowProbeReport,
+                         phase: &str,
+                         start: i32,
+                         len: i32,
+                         reference: &mut WindowReference,
+                         makespan: &mut i32,
+                         improved: &mut Option<super::SsaCpsatResult>|
+         -> Result<i32, String> {
+            let window = CpsatWindow {
+                start,
+                len,
+                fix_window_encodings: false,
+                reference: reference.clone(),
+                prune: spec.prune,
+            };
+            let t = std::time::Instant::now();
+            let outcome = solve_window(ops, &config, ctx, &window);
+            record(report, phase, &window, *makespan, &outcome, t.elapsed().as_secs_f64())?;
+            let mut saved = 0;
+            if let Ok(Some(r)) = &outcome {
+                if (r.makespan as i32) < *makespan {
+                    saved = *makespan - r.makespan as i32;
+                    *makespan = r.makespan as i32;
+                    *reference = WindowReference::from_result(r, &dead);
+                    *improved = Some(r.clone());
+                }
+            }
+            Ok(saved)
+        };
+        let mut start = 0;
+        for _ in 0..contract.head_count {
+            if start >= makespan {
+                break;
+            }
+            let w = contract.head_window;
+            let saved = solve(&mut report, "contract-head", start, w, &mut reference, &mut makespan, &mut improved)?;
+            start += (w - saved).max(1);
+        }
+        if contract.tail_window > 0 {
+            let len = contract.tail_window.min(makespan);
+            solve(&mut report, "contract-tail", makespan - len, len, &mut reference, &mut makespan, &mut improved)?;
+        }
+        eprintln!("[window contract] {} -> {} cycles", base_makespan, makespan);
+        report.rolling_final.push((0, makespan));
+        if let Some(r) = &mut improved {
+            let status = recheck_on_full_model(ops, &check_config, ctx, r, &dead)?;
+            eprintln!("[window contract] full-model check {}", status);
+            report.rolling_checks.push((0, status));
+        }
+        report.write()?;
+        return Ok((report, improved.unwrap_or(base_result)));
+    }
+
     if spec.sweep {
         for &w in &spec.window_sizes {
             let stride = spec.stride(w);
@@ -1270,36 +1386,8 @@ pub fn run_window_probe(
             report.rolling_final.push((w, makespan));
             // Re-check the rolled schedule on the full, unreduced model: every op pinned.
             if let Some(r) = &mut improved {
-                let check = CpsatWindow {
-                    start: 0,
-                    len: 0,
-                    fix_window_encodings: true,
-                    reference: WindowReference::from_result(r, &dead),
-                    prune: false,
-                };
-                let status = match solve_window(ops, &check_config, ctx, &check) {
-                    Ok(Some(c)) if c.makespan == r.makespan => {
-                        // Lowering and bulk moves use metadata indexed by the full op list.
-                        // The reduced solution only carried it for retained ops.
-                        r.eliminated_vb_to_scalar_producer = c.eliminated_vb_to_scalar_producer;
-                        r.schedule_constraints = c.schedule_constraints;
-                        r.empty_cycle_count = c.empty_cycle_count;
-                        format!("{} (makespan {})", c.status, c.makespan)
-                    }
-                    Ok(Some(c)) => {
-                        return Err(format!(
-                            "window probe: rolling W={} schedule re-checks at makespan {} instead of {}",
-                            w, c.makespan, r.makespan
-                        ))
-                    }
-                    Ok(None) => {
-                        return Err(format!(
-                            "window probe: rolling W={} schedule is not a solution of the full model",
-                            w
-                        ))
-                    }
-                    Err(e) => return Err(format!("window probe: rolling W={} full-model check: {}", w, e)),
-                };
+                let status = recheck_on_full_model(ops, &check_config, ctx, r, &dead)
+                    .map_err(|e| e.replacen("window probe:", &format!("window probe: rolling W={}", w), 1))?;
                 eprintln!("[window probe] rolling W={}: full-model check {}", w, status);
                 report.rolling_checks.push((w, status));
             }
@@ -1761,8 +1849,49 @@ mod tests {
         assert_eq!(saved, base - result.makespan as i32, "rolling savings must add up");
     }
 
+    /// The contraction mode: head windows then a tail window, chained; its savings add up, the
+    /// re-check runs once, and the result is no longer than the reference.
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn contract_mode_chains_head_and_tail_windows() {
+        let ops = small_program();
+        let reference = loose_reference(&ops);
+        let base = reference.makespan(&ops);
+        let dir = std::env::temp_dir().join(format!("window_contract_test_{}.json", std::process::id()));
+        let spec = WindowProbeSpec {
+            contract: Some(ContractWindows { head_window: 4, head_count: 2, tail_window: 4 }),
+            sweep: false,
+            rolling: false,
+            output: dir.to_string_lossy().to_string(),
+            deterministic_time: 20.0,
+            time_limit_secs: 60.0,
+            workers: Some(1),
+            ..Default::default()
+        };
+        let (report, result) =
+            run_window_probe(&ops, &probe_config(), &WindowProbeContext::default(), reference, &spec)
+                .expect("contract");
+        let _ = std::fs::remove_file(&dir);
+        let phases: Vec<_> = report.entries.iter().map(|e| e.phase.as_str()).collect();
+        assert_eq!(phases.last(), Some(&"contract-tail"));
+        assert!(phases[..phases.len() - 1].iter().all(|p| *p == "contract-head"));
+        assert_eq!(report.rolling_final, vec![(0, result.makespan as i32)]);
+        assert!((result.makespan as i32) <= base);
+        let saved: i32 = report.entries.iter().map(|e| e.saved).sum();
+        assert_eq!(saved, base - result.makespan as i32, "contract savings must add up");
+        assert_eq!(report.rolling_checks.len(), usize::from(saved > 0), "one re-check, only after an improvement");
+    }
+
     #[test]
     fn spec_rejects_bad_input() {
+        assert!(WindowProbeSpec::from_json(
+            r#"{"output":"x","contract":{"head_window":0,"head_count":1,"tail_window":0}}"#
+        )
+        .is_err());
+        assert!(WindowProbeSpec::from_json(
+            r#"{"output":"x","contract":{"head_window":4,"head_count":1,"tail_window":0,"extra":1}}"#
+        )
+        .is_err());
         assert!(WindowProbeSpec::from_json("{}").is_err(), "output is required");
         assert!(WindowProbeSpec::from_json(r#"{"output":"x","window_sizes":[0]}"#).is_err());
         assert!(WindowProbeSpec::from_json(r#"{"output":"x","encodings":["maybe"]}"#).is_err());

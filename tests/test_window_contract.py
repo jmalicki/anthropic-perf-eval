@@ -1,0 +1,141 @@
+"""`--window-contract`: windowed CP-SAT contraction of the warm start (cpsat_scheduler/window.rs).
+
+Shallow:
+- argument checks (CP-SAT only; the warm-start gate needs the contract);
+- a 2-round smoke build with two head windows and a tail window (deterministic time 2, one worker),
+  PROVED and PASSED;
+- the warm-start gate (no CP-SAT solve): with `--cpsat-greedy-bounds policy-only` and
+  `--cpsat-split-shift-hint` the CP-SAT path's warm start equals the greedy-only schedule, op for op
+  (docs/research/window-contract-883.md: without the hint the CP-SAT path drops split shifts).
+
+Deep: the stage-1 883 plan with the contract (zero windows: only the all-fixed check) and the
+split-shift hint emits the recorded native 883 kernel. Window bounds are not pinned: windows that
+end on a deterministic budget are not reproducible across platforms.
+"""
+
+import hashlib
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+import scheduler_rs
+from kernel_build_args import window_contract_spec
+
+ROOT = Path(__file__).resolve().parents[1]
+PLAN_883 = ROOT / "docs/studies/stage1-graded-883-plan.json"
+KERNEL_883 = "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b"
+SHAPED = [
+    "--greedy-barriers", "none", "--greedy-priority", "wavefront", "--greedy-split-shift",
+    "--pressure-inflation-threshold", "0.95", "--greedy-justify", "10",
+]  # fmt: skip
+
+
+def options(**values):
+    return lambda key, default=None: values.get(key, default)
+
+
+def test_spec_needs_cpsat_and_the_gate_needs_the_contract():
+    assert window_contract_spec(options()) is None
+    with pytest.raises(ValueError, match="cannot run with --use-greedy"):
+        window_contract_spec(options(window_contract=True, use_greedy=True))
+    with pytest.raises(ValueError, match="needs --window-contract"):
+        window_contract_spec(options(window_contract_warm_start="warm.json"))
+    spec = window_contract_spec(
+        options(
+            window_contract=True, window_contract_head=(60, 3), window_contract_tail=120, window_contract_dtime=30.0
+        )
+    )
+    assert spec["contract"] == {"head_window": 60, "head_count": 3, "tail_window": 120}
+    assert (spec["sweep"], spec["rolling"], spec["deterministic_time"]) == (False, False, 30.0)
+
+
+def test_binding_refuses_a_window_spec_without_cpsat():
+    with pytest.raises(ValueError, match="needs use_cpsat=True"):
+        scheduler_rs.build_tick_tock_kernel_ssa(3, 15, 16, 1, verbose=False, window_contract_json="{}")
+
+
+def generate(*args, check=True):
+    result = subprocess.run(
+        [sys.executable, "generate_ssa_kernel.py", "--rounds", "2", "--batch-size", "16", *SHAPED, *map(str, args)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=900,
+    )
+    if check:
+        assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-3000:]
+    return result
+
+
+def test_two_round_contract_proves_and_passes(tmp_path):
+    report = tmp_path / "report.json"
+    result = generate(
+        "--cpsat-greedy-bounds", "policy-only", "--cpsat-split-shift-hint",
+        "--window-contract", "--window-contract-head", "10:2", "--window-contract-tail", "10",
+        "--window-contract-dtime", "2", "--window-contract-workers", "1", "--window-contract-report", report,
+        "--validate", "--save-kernel", tmp_path / "kernel.json", "--output-json", tmp_path / "sched.json",
+    )  # fmt: skip
+    assert "PROVED" in result.stdout + result.stderr
+    assert "PASSED" in result.stdout + result.stderr
+    data = json.loads(report.read_text())
+    assert data["base_check_status"].startswith("optimal")
+    assert [(e["phase"], e["w"]) for e in data["entries"]] == [
+        ("contract-head", 10),
+        ("contract-head", 10),
+        ("contract-tail", 10),
+    ]
+    assert all(e["saved"] >= 0 for e in data["entries"])
+
+
+def test_warm_start_with_the_split_shift_hint_is_the_greedy_schedule(tmp_path):
+    generate("--use-greedy", "--output-json", tmp_path / "greedy.json")
+    greedy = {op["id"]: op["cycle"] for op in json.loads((tmp_path / "greedy.json").read_text())["ssa_ops"]}
+    warm_path = tmp_path / "warm.json"
+    stopped = generate(
+        "--cpsat-greedy-bounds", "policy-only", "--cpsat-split-shift-hint",
+        "--window-contract", "--window-contract-warm-start", warm_path, "--output-json", tmp_path / "cpsat.json",
+        check=False,
+    )  # fmt: skip
+    assert stopped.returncode != 0
+    assert "stopped before any CP-SAT solve" in stopped.stdout + stopped.stderr
+    warm = json.loads(warm_path.read_text())
+    assert dict(map(tuple, warm["cycles"])) == greedy
+    assert warm["makespan"] == max(greedy.values()) + 1
+
+
+@pytest.mark.deep
+@pytest.mark.timeout(1800)  # about 1 minute locally; the all-fixed check peaks near 0.86 GB RSS
+def test_883_plan_contract_with_the_hint_emits_the_native_kernel(tmp_path):
+    """Address forms come from a greedy baseline (as greedy_neighbourhood resolves them for the
+    control); the CP-SAT path then runs only the all-fixed check and lowers the warm start."""
+    script = tmp_path / "build.py"
+    script.write_text(
+        f"""
+import json, sys
+from pathlib import Path
+from generate_ssa_kernel import save_kernel_to_json
+from kernel_build_args import build_kernel_with_args
+from scripts.research.greedy_neighbourhood import resolve_address_encoding
+from solver.emission_plan import expand_plan
+out = Path({str(tmp_path)!r})
+plan = json.loads(Path({str(PLAN_883)!r}).read_text())
+options = dict(plan["build_options"], greedy_justify=10, rounds=16, batch_size=256, forest_height=10)
+emission = expand_plan(plan, 16, 32, 10)
+forms, _ = resolve_address_encoding(emission, options, out / "baseline.ssa.json", "aa" + "b" * 30)
+variant = dict(options, use_greedy=False, cpsat_greedy_bounds="policy-only", cpsat_split_shift_hint=True,
+               window_contract=True, window_contract_head=(60, 0), window_contract_tail=0,
+               window_contract_report=str(out / "report.json"))
+instrs, _ = build_kernel_with_args(emission_plan=emission, output_json=str(out / "sched.json"), verbose=False,
+                                   **variant, **forms)
+save_kernel_to_json(instrs, str(out / "kernel.json"), 10, 256, 16, 123)
+"""
+    )
+    result = subprocess.run([sys.executable, str(script)], cwd=ROOT, capture_output=True, text=True, timeout=1800)
+    assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-3000:]
+    instrs = json.loads((tmp_path / "kernel.json").read_text())["instrs"]
+    digest = hashlib.sha256(json.dumps(instrs, separators=(",", ":"), ensure_ascii=True).encode()).hexdigest()
+    assert digest == KERNEL_883
+    assert json.loads((tmp_path / "report.json").read_text())["base_check_status"].startswith("optimal (makespan 883")

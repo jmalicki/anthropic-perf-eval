@@ -99,6 +99,38 @@ def _issue_hint_target(text: str):
     return value
 
 
+def _head_windows(text: str) -> tuple:
+    """`W:N`: N head windows of W cycles (W >= 1, N >= 0)."""
+    try:
+        width, count = (int(part) for part in text.split(":"))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected W:N, got {text!r}") from None
+    if width < 1 or count < 0:
+        raise argparse.ArgumentTypeError(f"expected W >= 1 and N >= 0, got {text!r}")
+    return width, count
+
+
+def window_contract_spec(get) -> Optional[dict]:
+    """The window spec `--window-contract` hands the binding (WindowProbeSpec), or None."""
+    if not get("window_contract", False):
+        for name in ("window_contract_warm_start",):
+            if get(name) is not None:
+                raise ValueError(f"--{name.replace('_', '-')} needs --window-contract")
+        return None
+    if get("use_greedy", False):
+        raise ValueError("--window-contract replaces the whole-program CP-SAT solve; it cannot run with --use-greedy")
+    width, count = get("window_contract_head", (60, 3))
+    return {
+        "output": get("window_contract_report", "window_contract.json"),
+        "deterministic_time": get("window_contract_dtime", 30.0),
+        "workers": get("window_contract_workers", 2),
+        "sweep": False,
+        "rolling": False,
+        "contract": {"head_window": width, "head_count": count, "tail_window": get("window_contract_tail", 120)},
+        "warm_start_only": get("window_contract_warm_start"),
+    }
+
+
 def _positive_int(text: str) -> int:
     """argparse type: an integer greater than zero."""
     try:
@@ -1332,6 +1364,26 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "or else any a + b that equals it (non-negative, below 2^31); else the default; "
                             "'alu-when-load-full' a load while a load slot is free, else ALU derivation, else "
                             "the default (docs/GREEDY_CONST_CHOICE.md)")
+    group.add_argument("--window-contract", action="store_true",
+                       help="CP-SAT path only: instead of the whole-program solve, contract the warm start "
+                            "with windowed CP-SAT: head windows, then one tail window ending at the makespan, "
+                            "chained, encodings free inside each window, everything outside pinned; one "
+                            "all-fixed check before and one full-model re-check after "
+                            "(cpsat_scheduler/window.rs). Off by default")
+    group.add_argument("--window-contract-head", type=_head_windows, default=(60, 3), metavar="W:N",
+                       help="With --window-contract: N head windows of W cycles from cycle 0 (default 60:3)")
+    group.add_argument("--window-contract-tail", type=_non_negative_int, default=120, metavar="W",
+                       help="With --window-contract: tail window of W cycles ending at the makespan; 0 = none "
+                            "(default 120)")
+    group.add_argument("--window-contract-dtime", type=_positive_finite_float, default=30.0,
+                       help="With --window-contract: CP-SAT deterministic-time budget per window (default 30)")
+    group.add_argument("--window-contract-workers", type=_positive_int, default=2,
+                       help="With --window-contract: CP-SAT workers per window (default 2)")
+    group.add_argument("--window-contract-report", default="window_contract.json", metavar="PATH",
+                       help="With --window-contract: per-window report (JSON, rewritten after every window)")
+    group.add_argument("--window-contract-warm-start", default=None, metavar="PATH",
+                       help="With --window-contract: write the warm start (per-op cycles, shifted ops, budget "
+                            "flag) to PATH and stop before any CP-SAT solve (the build then fails on purpose)")
     group.add_argument("--greedy-alt-policy", choices=["off", "first", "floor", "last"], default="off",
                        help="Greedy-only: offer alternative groups before the greedy and resolve them "
                             "(kernel_builder/pipeline/passes/resolve_alt_groups.rs). 'off' (default) offers "
@@ -1635,7 +1687,9 @@ def args_to_build_kwargs(
         raise ValueError(f"refusing to write a relaxed-scratch build to {out_path}, a normal kernel/result path")
 
     emission = emission_options(get)
+    window_contract = window_contract_spec(get)
     run_options = {
+        "window_contract": window_contract,
         **emission,
         "forest_height": forest_height,
         "n_nodes": n_nodes,
@@ -1800,6 +1854,7 @@ def args_to_build_kwargs(
         "greedy_alu_priority": get("greedy_alu_priority", "key"),
         "greedy_store_fanout_first": get("greedy_store_fanout_first", False),
         "greedy_const_policy": get("greedy_const_policy", "default"),
+        "window_contract_json": json.dumps(window_contract) if window_contract else None,
         "greedy_alt_policy": get("greedy_alt_policy", "off"),
         "greedy_early_stagger": get("greedy_early_stagger"),
         "pressure_soft_threshold": get("pressure_soft_threshold"),

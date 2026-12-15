@@ -2546,6 +2546,10 @@ pub struct CompilerConfig {
     /// tree access can be shown not to alias the indices). `None`: no tree access is taken to
     /// be inside the tree (sound, less precise).
     pub transform_n_nodes: Option<usize>,
+    /// Window spec for the CP-SAT path (`--window-contract`; JSON in the
+    /// `cpsat_scheduler::window::WindowProbeSpec` format). `None`: the `CPSAT_WINDOW_PROBE`
+    /// environment variable still applies. Either replaces the whole-program solve.
+    pub window_spec_json: Option<String>,
     /// The plan of the `tree-access` transform (`TransformKind::TreeAccess`): `[round][group]`
     /// encodings, as `ProblemSpec::access_plan`. `Some` exactly when that transform is in
     /// `transforms` (`KernelConfig::check_transforms`). Default `None`.
@@ -2924,6 +2928,7 @@ impl Default for CompilerConfig {
             address_forms: std::collections::BTreeMap::new(),
             transform_batch_size: None,
             transform_n_nodes: None,
+            window_spec_json: None,
             transform_access_plan: None,
             route_lane_site: None,
             packet_grandchild_bank_limit: None,
