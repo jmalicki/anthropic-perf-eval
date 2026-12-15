@@ -731,12 +731,17 @@ mod tests {
                 ctx.config.compiler.transform_batch_size = Some(16);
                 ctx
             };
-            // Header word 0 holds the promised K; the rest is arbitrary.
+            // Word 0 is promised on both layouts. Lane 7 reads a tree word on frozen7
+            // and the extra-room pointer on local8.
             let memories: Vec<Vec<u32>> = (0..8u32)
                 .map(|seed| {
+                    let tree = 7 + seed % 2;
                     let mut mem: Vec<u32> =
                         (0..64u32).map(|i| i.wrapping_mul(2_654_435_761).wrapping_add(seed)).collect();
-                    mem[0] = K as u32;
+                    mem[..7].copy_from_slice(&[K as u32, 15, 16, 3, tree, tree + 15, tree + 31]);
+                    if tree == 8 {
+                        mem[7] = tree + 47;
+                    }
                     mem
                 })
                 .collect();

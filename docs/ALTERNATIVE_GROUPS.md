@@ -213,12 +213,12 @@ A greedy-only build used to offer no groups, so it always scheduled implementati
 | `last` | every group's last implementation (ablation; exercises the resolution path end to end) |
 
 Offered today, in this order:
-- **Constant recipes:** `constant_materialization`, the shared constant-DAG form, which needs the header promise `CompilerConfig::transform_header`. It produces a proved constant word another way: `add_imm(zero, w)`, `const w`, a broadcast header lane, or one op on known constant words. Covered by R42, R30, R21 and R25.
+- **Constant recipes:** `constant_materialization`, the shared constant-DAG form, available with the `cpsat` feature even in greedy builds. Header broadcasts require `pre=header-matches-shape` in the memory contract and a match to this build. Only words 0 through 3 can be constants. Other recipes remain available with the plain frame-preserving contract. It produces a proved constant word another way: `add_imm(zero, w)`, `const w`, a broadcast header lane, or one op on known constant words. Covered by R42, R30, R21 and R25.
 - **Boolean-select FMAs:** `boolean_select_fma`, single deltas. Covered by R24 and R4, plus the delta step: a wrapping u32 difference of affine offsets, taken from a proved scalar, as `zero - x`, or by `const`.
 
 Not offered, because no class lemma covers their implementations: `semantic_splat`, `resident_scalar_const`. A later source plugs in by appending its groups in `resolve_alt_groups::offer` and naming its lemma.
 
-Each source is checked end to end on its own Rust test fixture (`assert_each_implementation_preserves_memory`). Each group is resolved to each of its implementations in turn, and the interpreted memory before and after must agree. On the constant fixtures this includes `absolute-flow`, `literal-load` and `header-broadcast`.
+Each source is checked end to end on its own Rust test fixture (`assert_each_implementation_preserves_memory`). Each group is resolved to each of its implementations in turn, and the interpreted memory before and after must agree. On the constant fixtures this includes `absolute-flow`, `literal-load` `header-broadcast`, direct, shared and earlier recipes, and a vector shift.
 
 The `Floor` policy re-resolves the whole expansion for each implementation of each group, roughly groups × implementations × ops × fixpoint passes. That is seconds for hundreds of groups at 16 rounds; thousands would need an incremental floor.
 

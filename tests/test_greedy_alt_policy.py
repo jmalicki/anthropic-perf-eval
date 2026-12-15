@@ -81,6 +81,8 @@ def build(plan, out):
     )
     assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-3000:]
     row = json.loads(report.read_text())["arms"]["control"]["plan/justify10"]
+    assert not row.get("invalid"), row
+    assert row.get("proved") and row.get("passed"), row
     return row | {"digest": digest(out / "control.plan.justify10.kernel.json")}
 
 
@@ -89,11 +91,16 @@ def plan_builds(tmp_path_factory):
     """The 883 plan as is (`off`), then once per policy: four greedy builds in all."""
     out = tmp_path_factory.mktemp("greedy-alt")
     plan = json.loads(PLAN_883.read_text())
-    rows = {"off": build(PLAN_883, out / "off")}
-    for policy in ("first", "floor", "last"):
+    options = dict(plan["build_options"], execution_contract="graded", memory_contract="frame-preserving")
+    rows = {}
+    for policy in ("off", "first", "floor", "last"):
         variant = out / f"plan-{policy}.json"
-        variant.write_text(json.dumps(plan | {"build_options": plan["build_options"] | {"greedy_alt_policy": policy}}))
+        # Leave the policy unset in the control to exercise the actual default.
+        arm = options if policy == "off" else dict(options, greedy_alt_policy=policy)
+        variant.write_text(json.dumps(plan | {"build_options": arm}))
         rows[policy] = build(variant, out / policy)
+        if policy != "last":
+            assert rows[policy]["cycles"] == 883
     return rows
 
 

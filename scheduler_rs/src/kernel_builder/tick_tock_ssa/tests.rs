@@ -21,6 +21,22 @@ fn make_test_ssa_op(
 }
 
 #[test]
+fn header_promise_requires_a_declared_matching_shape() {
+    use crate::kernel_builder::memory_contract::benchmark::HEADER_MATCHES_SHAPE;
+
+    let mut builder = SsaTickTockKernelBuilder::new(KernelConfig::new(10, 2047, 256, 16));
+    assert_eq!(builder.header_promise().unwrap(), [None; crate::types::VLEN]);
+    builder.config.spec.memory_contract.preconditions.insert(
+        HEADER_MATCHES_SHAPE.into(),
+        serde_json::json!({"rounds": 16, "n_nodes": 2047, "batch_size": 256, "forest_height": 10}),
+    );
+    // Only shape words are portable; the pointers and word 7 differ between frozen7 and local8.
+    assert_eq!(builder.header_promise().unwrap(), [Some(16), Some(2047), Some(256), Some(10), None, None, None, None]);
+    builder.config.spec.rounds = 8;
+    assert!(builder.header_promise().is_err());
+}
+
+#[test]
 fn test_ssa_builder_creates_ops() {
     // Use fewer rounds (4) to test faster and stay within budget
     let config = KernelConfig::new(10, 2047, 256, 4);
