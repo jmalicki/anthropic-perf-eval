@@ -1777,6 +1777,12 @@ def args_to_build_kwargs(
     joint_portfolio = get("auto_joint_packet_portfolio")
     auto_pair_high = get("auto_cached_pair_high") or joint_portfolio
     auto_emission = get("auto_packet_band") or get("auto_xor_masks") or auto_pair_high
+    # The deferred bank portfolio returns the best of several scheduled kernels.
+    # There is no single final solve to own the report or warm-start dump.
+    if (window_contract and emission["packet_grandchild_cpsat_choice"]
+            and not emission["packet_grandchild_cpsat_seed_bounded"]):
+        raise ValueError("--window-contract needs a fixed bank plan or --packet-grandchild-cpsat-seed-bounded "
+                         "with --packet-grandchild-cpsat-choice")
     if joint_portfolio and (
         emission["address_forms"]
         or emission["packet_child_shared_bank_sites"]

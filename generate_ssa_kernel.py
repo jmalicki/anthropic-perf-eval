@@ -731,6 +731,14 @@ def apply_physical_word_rewrite(instrs, args, *, module, kind, schedule_role, co
     }
 
 
+def _greedy_bound_args(args):
+    """Keep the window contract and all its options on the final CP-SAT build only."""
+    options = {name: value for name, value in vars(args).items()
+               if name != "window_contract" and not name.startswith("window_contract_")}
+    options["use_greedy"] = True
+    return argparse.Namespace(**options)
+
+
 def count_bounds_stage1(args):
     """--count-bounds: incumbent -> replay -> Stage 1 certificate -> args.choice_restrictions.
 
@@ -741,16 +749,13 @@ def count_bounds_stage1(args):
 
     Returns a non-zero exit status when the incumbent itself is not valid, else 0.
     """
-    import copy
     import subprocess
 
     out_json = args.output_json if args.output_json is not None else DEFAULT_SCHEDULER_JSON
     base = os.path.splitext(out_json)[0]
     inc_json, cert_path = base + ".count_bounds_incumbent.json", base + ".count_bounds.json"
-    g = copy.copy(args)
-    g.use_greedy = True
     print(f"count bounds: building the greedy incumbent ({inc_json})...")
-    instrs, stats = build_kernel_with_args(g, verbose=False, output_json=inc_json)
+    instrs, stats = build_kernel_with_args(_greedy_bound_args(args), verbose=False, output_json=inc_json)
     if stats.get("budget_exceeded"):
         print("count bounds: the greedy incumbent exceeds the scratch budget; it is not a feasible "
               "incumbent, so nothing is restricted")
@@ -795,7 +800,6 @@ def bound_stage(args):
     """--cpsat-bound-stage: greedy schedule -> time-indexed LP bound with an exact certificate ->
     args.cpsat_makespan_lower_bound. The LP runs in a subprocess (pip OR-Tools and scheduler_rs
     cannot share a process). Anything but a checked certificate leaves the model unchanged."""
-    import copy
     import subprocess
 
     from kernel_build_args import certified_lower_bound
@@ -803,10 +807,8 @@ def bound_stage(args):
     out_json = args.output_json if args.output_json is not None else DEFAULT_SCHEDULER_JSON
     base = os.path.splitext(out_json)[0]
     greedy_json, cert_path = base + ".bound_greedy.json", base + ".bound.json"
-    g = copy.copy(args)
-    g.use_greedy = True
     print(f"bound stage: building the greedy schedule ({greedy_json})...")
-    build_kernel_with_args(g, verbose=False, output_json=greedy_json)
+    build_kernel_with_args(_greedy_bound_args(args), verbose=False, output_json=greedy_json)
     with open(greedy_json) as f:
         n_ops = len(json.load(f).get("ssa_ops") or [])
     # --fma-latency: a select without a precomputed delta takes 2 cycles on the multiply-add path,

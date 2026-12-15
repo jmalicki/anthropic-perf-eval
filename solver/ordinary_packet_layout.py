@@ -146,9 +146,14 @@ def _screen(options, candidates, metadata, receipt_key, fields, *, score=None):
         updates = dict(layout, transform=rules) if layout or rules else {}
         variant = dict(options, **updates)
         variant_metadata = dict(metadata, **updates)
-        trial = dict(variant, use_cpsat=False, broadcast_reload_limit=0, force_broadcast_reload=False)
+        # Only the selected layout gets the final CP-SAT solve and its report.
+        trial = dict(
+            variant, use_cpsat=False, window_contract_json=None, broadcast_reload_limit=0, force_broadcast_reload=False
+        )
         trial_metadata = {
-            k: v for k, v in variant_metadata.items() if k not in ("broadcast_reload_limit", "force_broadcast_reload")
+            k: v
+            for k, v in variant_metadata.items()
+            if k not in ("broadcast_reload_limit", "force_broadcast_reload", "window_contract")
         }
         if options["use_cpsat"]:
             trial["greedy_const_policy"] = "default"

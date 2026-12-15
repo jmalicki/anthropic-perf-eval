@@ -19,6 +19,8 @@ This is PR 5 of the research-passes plan: windowed CP-SAT on the compiler's own 
 
 With `--window-contract`, `--window-contract-warm-start PATH` writes per-op cycles, shifted operations and the budget flag, then deliberately exits nonzero. It stops before section checks, CP-SAT, lowering and validation. To check the pinned warm start alone, omit the dump option and use `--window-contract-head 60:0 --window-contract-tail 0`.
 
+Only the final CP-SAT build receives the window settings. Greedy incumbents for `--count-bounds` and `--cpsat-bound-stage`, layout comparisons and emit-only trials run without them. For `--packet-grandchild-cpsat-choice`, use `--packet-grandchild-cpsat-seed-bounded` or select a fixed bank plan. The deferred portfolio schedules several candidates and has no single solve to own the window report or warm-start dump.
+
 The report separates `base_check_solve`, window `entries` and `rolling_check_solves` so each solve has its own deterministic effort and stop reason. Checks use one worker. The final pinned check runs only after an improvement.
 
 ## The warm start: the split-shift hint finding

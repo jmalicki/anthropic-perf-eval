@@ -140,6 +140,36 @@ def test_contract_outputs_cannot_overwrite_the_plan(tmp_path, option):
     assert plan.read_text() == "original plan"
 
 
+@pytest.mark.parametrize("stage", ["count_bounds_stage1", "bound_stage"])
+def test_only_the_final_build_receives_the_window_contract(stage, monkeypatch, tmp_path):
+    import generate_ssa_kernel as generator
+
+    parser = argparse.ArgumentParser()
+    add_kernel_build_args(parser)
+    args = parser.parse_args([
+        "--execution-contract", "graded", "--memory-contract", "frame-preserving",
+        "--window-contract", "--window-contract-head", "40:2", "--window-contract-tail", "120",
+        "--window-contract-dtime", "5", "--window-contract-workers", "1",
+        "--window-contract-report", "report.json", "--window-contract-warm-start", "warm.json",
+        "--output-json", str(tmp_path / "sched.json"),
+    ])  # fmt: skip
+    original = vars(args).copy()
+
+    def stop_before_scheduling(**kwargs):
+        assert not kwargs["use_cpsat"]
+        assert kwargs["window_contract_json"] is None
+        assert kwargs["execution_contract"] == "graded"
+        raise RuntimeError("inspected greedy build")
+
+    monkeypatch.setattr(scheduler_rs, "build_tick_tock_kernel_ssa", stop_before_scheduling)
+    with pytest.raises(RuntimeError, match="inspected greedy build"):
+        getattr(generator, stage)(args)
+    assert vars(args) == original
+    final = generator.args_to_build_kwargs(args, use_git_sha=False)
+    assert final["use_cpsat"]
+    assert json.loads(final["window_contract_json"]) == window_contract_spec(original.get)
+
+
 def test_two_round_contract_proves_and_passes(tmp_path):
     report = tmp_path / "report.json"
     result = generate(
