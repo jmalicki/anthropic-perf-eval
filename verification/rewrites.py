@@ -1568,6 +1568,78 @@ def check_delta_select_fma_form_needs_boolean(ctx=None) -> tuple[str, str, float
 
 
 # =============================================================================
+# R42: header-lane and constant recipes (scheduler_rs/.../transform/constant_materialization.rs)
+# =============================================================================
+
+
+def _recipe_evaluator(opcode: str, a, b):
+    """`constant_dag::Recipe::result`, word for word: wrapping u32 arithmetic, `checked_shl` /
+    `checked_shr` with 0 for a shift of 32 or more."""
+    big = Not(ULT(b, _const(32)))
+    return {
+        "+": a + b,
+        "-": a - b,
+        "*": a * b,
+        "^": a ^ b,
+        "&": a & b,
+        "|": a | b,
+        "<<": If(big, _const(0), a << b),
+        ">>": If(big, _const(0), LShR(a, b)),
+    }[opcode]
+
+
+def _machine_alu(opcode: str, a, b):
+    """problem.py `alu` (and `valu`, lane-wise) on 32-bit words: the Python result reduced
+    modulo 2^32. For words a, b < 2^32: +, -, * wrap; ^ & | are bitwise; `a << b` mod 2^32 is
+    0 once b >= 32 (Z3's bvshl agrees); `a >> b` is a logical shift (operands are non-negative)."""
+    return {
+        "+": a + b,
+        "-": a - b,
+        "*": a * b,
+        "^": a ^ b,
+        "&": a & b,
+        "|": a | b,
+        "<<": a << b,
+        ">>": LShR(a, b),
+    }[opcode]
+
+
+RECIPE_OPCODES = ("+", "-", "*", "^", "&", "|", "<<", ">>")
+
+
+def check_constant_recipes(ctx=None) -> tuple[str, str, float, dict]:
+    """R42 (class: every implementation `constant_materialization` offers, any words): each
+    alternative writes the same 32-bit word as the op it replaces.
+
+    * `direct-<op>`, `shared-<w>-<op>`, `earlier-<op>`: one ALU op (or VALU op, lane-wise) on
+      operands whose words are known; the offer chose the recipe because
+      `constant_dag::Recipe::result` gives the target word. That evaluator equals the machine's
+      result for every opcode in its set and all operand words (shown here), so the machine
+      writes the target word. Operand words come from `ValueFacts` (R21, R25).
+    * `absolute-flow`: `add_imm(zero, w)` writes w while the zero word holds 0 (problem.py
+      `flow`: (scratch[a] + imm) mod 2^32); the zero word's invariant is R30's precondition.
+    * `literal-load`: `const w` writes w.
+    * `one = (zero == zero)`: 1 for every word (also R32).
+    * `header-broadcast`: lane k of the header vload through the zero word is header word k
+      (R30); a broadcast copies one word to every lane; the word itself is the caller's memory
+      ABI promise (`CompilerConfig::transform_header`), not proved here.
+    """
+    a, b, z, w = _bv("a"), _bv("b"), _bv("z"), _bv("w")
+    violations = [_recipe_evaluator(op, a, b) != _machine_alu(op, a, b) for op in RECIPE_OPCODES]
+    violations.append(And(z == _const(0), z + w != w))
+    violations.append(If(z == z, _const(1), _const(0)) != _const(1))
+    return _refute("R42-constant-recipes", *violations, ctx=ctx)
+
+
+def check_constant_recipes_need_zero_word(ctx=None) -> tuple[str, str, float, dict]:
+    """Negative: if the zero word does not hold 0, `add_imm(zero, w)` writes another word (SAT)."""
+    z, w = _bv("z"), _bv("w")
+    solver = Solver(ctx=ctx)
+    solver.add(z + w != w)
+    return ("R42-constant-recipes-need-zero-word", str(solver.check()), 0.0, _stats(solver))
+
+
+# =============================================================================
 # R41: affine displacement (scheduler_rs/src/kernel_builder/transform/affine_displacement.rs)
 # =============================================================================
 
@@ -1703,6 +1775,8 @@ REWRITE_CHECKS = [
     ("R39-chain-grandchild-address-needs-stride-four", "At a 3-word stride the offset depends on the node (SAT)", check_chain_grandchild_address_needs_stride_four),
     ("R40-delta-select-fma-form", "Delta select: c * delta + f = select(c, f + delta, f) for 0/1 c (the FMA form needs no true arm)", check_delta_select_fma_form),
     ("R40-delta-select-fma-form-needs-boolean", "A condition that is not 0/1 separates the forms (SAT)", check_delta_select_fma_form_needs_boolean),
+    ("R42-constant-recipes", "Constant recipes: evaluator = machine for + - * ^ & | << >>, add_imm(zero, w) = w, zero == zero is 1", check_constant_recipes),
+    ("R42-constant-recipes-need-zero-word", "add_imm(zero, w) is another word when the zero word is not 0 (SAT)", check_constant_recipes_need_zero_word),
     ("R41-affine-displacement-fold", "(x+d)f+b, (d+x)f+b, (x-d)f+b, either multiplicand slot, fold into the addend", check_affine_displacement_fold),
     ("R41-affine-displacement-bias-shift", "Literal, Add/Sub (negated subtrahend), broadcast, FMA addend and select-arm bias shifts", check_affine_displacement_bias_shift),
     ("R41-affine-displacement-needs-negated-subtrahend", "Shifting a subtrahend by +delta is wrong (SAT)", check_affine_displacement_needs_negated_subtrahend),
@@ -1754,6 +1828,7 @@ EXPECT_SAT = {
     "R40-delta-select-fma-form-needs-boolean",
     "R41-affine-displacement-needs-negated-subtrahend",
     "R41-affine-displacement-needs-translation-form",
+    "R42-constant-recipes-need-zero-word",
 }
 
 

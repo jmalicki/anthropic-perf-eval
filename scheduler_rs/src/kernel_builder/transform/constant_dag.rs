@@ -311,6 +311,29 @@ mod native {
         assert!(!shared.is_empty());
     }
 
+    #[test]
+    fn greedy_resolution_of_dag_recipes_keeps_memory() {
+        use crate::kernel_builder::pipeline::passes::resolve_alt_groups::assert_each_implementation_preserves_memory;
+
+        // The scalar fixture writes through two computed addresses (29, 31). The second
+        // address can reuse the first; both can use a newly synthesised common helper.
+        // The vector fixture can replace a broadcast of 16_896 with 33 << 9.
+        let greedy = |mut ctx: PipelineContext| {
+            ctx.config.cpsat = None;
+            ctx.config.compiler.transform_header = Some([None; VLEN]);
+            ctx.config.compiler.transform_n_nodes = Some(63);
+            ctx.config.compiler.transform_batch_size = Some(16);
+            ctx
+        };
+        let memories = [vec![0; 128], vec![u32::MAX; 128]];
+        let scalar = assert_each_implementation_preserves_memory(|| greedy(fixture(false)), &memories);
+        for prefix in ["direct-", "shared-", "earlier-"] {
+            assert!(scalar.iter().any(|name| name.starts_with(prefix)), "missing {prefix} in {scalar:?}");
+        }
+        let vector = assert_each_implementation_preserves_memory(|| greedy(literal_fixture().0), &memories);
+        assert!(vector.contains("direct-<<"), "missing vector shift in {vector:?}");
+    }
+
     fn literal_fixture() -> (PipelineContext, usize, usize, [VReg; 2]) {
         let mut e = SsaEmitContext::new();
         e.reserve_zero_vreg();

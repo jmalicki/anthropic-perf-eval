@@ -963,6 +963,30 @@ impl SsaTickTockKernelBuilder {
         self.build_and_schedule_greedy(enable_valu_shift, scratch_budget_override, false)
     }
 
+    /// Only a declared, matching shape licenses using header words as constants. Other
+    /// recipes are still available without this precondition.
+    fn header_promise(&self) -> Result<[Option<u32>; crate::types::VLEN], KernelBuilderError> {
+        use super::memory_contract::benchmark::{require_header_shape, HeaderShape, HEADER_MATCHES_SHAPE};
+
+        let spec = &self.config.spec;
+        let mut header = [None; crate::types::VLEN];
+        if spec.memory_contract.precondition(HEADER_MATCHES_SHAPE).is_none() {
+            return Ok(header);
+        }
+        let build = HeaderShape {
+            rounds: spec.rounds,
+            n_nodes: spec.n_nodes,
+            batch_size: spec.batch_size,
+            forest_height: spec.forest_height,
+        };
+        let shape = require_header_shape(&spec.memory_contract, build, "constant materialization")
+            .map_err(KernelBuilderError::Other)?;
+        for (word, value) in [shape.rounds, shape.n_nodes, shape.batch_size, shape.forest_height].into_iter().enumerate() {
+            header[word] = u32::try_from(value).ok();
+        }
+        Ok(header)
+    }
+
     /// Build and schedule with the greedy scheduler, with explicit verbosity.
     ///
     /// # Arguments
@@ -995,6 +1019,7 @@ impl SsaTickTockKernelBuilder {
                 enable_valu_shift,
                 transform_batch_size: Some(self.config.spec.batch_size),
                 transform_n_nodes: Some(self.config.spec.n_nodes),
+                transform_header: Some(self.header_promise()?),
                 ..self.config.compiler.clone()
             },
             scratch_budget: scratch_budget_override
@@ -2094,10 +2119,7 @@ impl SsaTickTockKernelBuilder {
 
         if (cpsat_config.tuning.constant_materialization || cpsat_config.tuning.shared_constant_dag) && window_probe_spec.is_none() {
             let spec = &self.config.spec;
-            let mut header = [None; crate::types::VLEN];
-            for (word, value) in [spec.rounds, spec.n_nodes, spec.batch_size, spec.forest_height].into_iter().enumerate() {
-                header[word] = u32::try_from(value).ok();
-            }
+            let header = self.header_promise()?;
             let layout = super::transform::values::MemoryLayout::problem_with_tree(spec.n_nodes, spec.batch_size);
             let count = if cpsat_config.tuning.shared_constant_dag {
                 super::transform::constant_materialization::offer_shared(

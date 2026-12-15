@@ -439,6 +439,29 @@ mod tests {
         PipelineContext::new(program, PipelineConfig::default())
     }
 
+    /// Words with pseudo-random contents (a fixed LCG), so the test is deterministic.
+    fn memories(count: usize, len: usize) -> Vec<Vec<u32>> {
+        let mut state = 0x2545_f491_u64;
+        (0..count)
+            .map(|_| {
+                (0..len)
+                    .map(|_| {
+                        state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                        (state >> 33) as u32
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn greedy_resolution_to_the_fma_keeps_memory() {
+        // #948 review (a), #949 review (d): each group's FMA resolved in turn, interpreted.
+        use crate::kernel_builder::pipeline::passes::resolve_alt_groups::assert_each_implementation_preserves_memory;
+        let covered = assert_each_implementation_preserves_memory(|| fixture(1, 2, 0), &memories(16, 64));
+        assert_eq!(covered.into_iter().collect::<Vec<_>>(), ["affine-fma"]);
+    }
+
     #[test]
     fn two_boolean_selects_share_their_conditional_delta_setup() {
         let mut ctx = fixture(1, 2, 0);

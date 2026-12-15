@@ -212,9 +212,21 @@ A greedy-only build used to offer no groups, so it always scheduled implementati
 | `floor` | group by group, the implementation with the lowest capacity floor of the emission (pooled arithmetic lanes, LOAD, FLOW, STORE); ties keep implementation 0 |
 | `last` | every group's last implementation (ablation; exercises the resolution path end to end) |
 
-Offered today: Boolean-select FMAs (`boolean_select_fma`, single deltas), covered by R24 and R4. Not offered, because no class lemma covers their implementations: `constant_materialization`, `constant_dag`, `semantic_splat`, `resident_scalar_const`. A later source plugs in by appending its groups in `resolve_alt_groups::offer` and naming its lemma.
+Offered today, in this order:
+- **Constant recipes:** `constant_materialization`, the shared constant-DAG form, available with the `cpsat` feature even in greedy builds. Header broadcasts require `pre=header-matches-shape` in the memory contract and a match to this build. Only words 0 through 3 can be constants. The plain frame-preserving contract still allows the other recipes. The available implementations include `add_imm(zero, w)`, `const w`, a broadcast header lane, or one op on known constant words. Covered by R42, R30, R21 and R25.
+- **Boolean-select FMAs:** `boolean_select_fma`, single deltas. Covered by R24 and R4, plus the delta step: a wrapping u32 difference of affine offsets, taken from a proved scalar, as `zero - x`, or by `const`.
 
-On the stage-1 883 plan (`tests/test_greedy_alt_policy.py`):
+Not offered, because no class lemma covers their implementations: `semantic_splat`, `resident_scalar_const`. A later source plugs in by appending its groups in `resolve_alt_groups::offer` and naming its lemma.
+
+Each source is checked end to end on its own Rust test fixture (`assert_each_implementation_preserves_memory`). Each group is resolved to each of its implementations in turn, and the interpreted memory before and after must agree. On the constant fixtures this includes `absolute-flow`, `literal-load`, `header-broadcast`, direct, shared and earlier recipes, and a vector shift.
+
+The `Floor` policy re-resolves the whole expansion for each implementation of each group, roughly groups × implementations × ops × fixpoint passes. That is seconds for hundreds of groups at 16 rounds; thousands would need an incremental floor.
+
+`greedy_alt_policy` is always recorded in the scheduler JSON's run options, as `"off"` by default. The CLI also always passes it to the binding, whose default is `"off"`, so an older binding without the keyword fails loudly rather than silently ignoring it.
+
+On the stage-1 883 plan (`tests/test_greedy_alt_policy.py`), 126 groups are offered: 2 constant-recipe and 124 select groups.
 - `first` gives the recorded 883 byte for byte.
-- `floor` keeps all 124 offered selects on FLOW and gives the same 883. An FMA adds eight vector lanes, and arithmetic lanes bind this emission's floor.
-- `last` takes all 124: 900 cycles, PROVED and PASSED.
+- `floor` takes none and gives the same 883. An FMA adds eight vector lanes, arithmetic lanes bind this emission's floor, and neither constant group lowers it.
+- `last` takes all 126: 899 cycles, PROVED and PASSED.
+
+Only 2 constant groups appear on this program. The non-shared form finds none: it synthesizes only through the shared form's users map, and the plan's remaining constants are shiftable VALU ops or ConstChoices. This source does not reproduce the window-lane gains of the physical header-materialization steps (`docs/research/packed-pooled-880`); `floor` takes neither group, and the arithmetic lanes are unchanged (52,655).

@@ -1,15 +1,17 @@
 """Greedy-only resolution of alternative groups (`--greedy-alt-policy`,
 scheduler_rs/src/kernel_builder/pipeline/passes/resolve_alt_groups.rs).
 
-The stage-1 883 plan is a greedy build (about 7 s per arm), so these pins run in the shallow tier:
+The stage-1 883 plan is a greedy build (about 7 s), so these pins run in the shallow tier. The
+plan is built once as is, and once per policy (the plan with `greedy_alt_policy` in its build
+options). Offered: 2 constant-recipe groups (`constant_materialization`, R42) and 124
+Boolean-select FMA groups (`boolean_select_fma`, R24/R4).
 
-- `first` offers the groups and keeps implementation 0: the kernel must be the recorded native
-  883 byte for byte (the offer/resolve round trip changes nothing).
-- `floor` offers 124 Boolean-select FMA groups and takes none (each FMA adds vector lanes, and
-  arithmetic lanes bind this emission's capacity floor): the same 883 kernel.
-- `last` (ablation) takes all 124: the build is PROVED (kernel_dataflow, machine code equals the
-  resolved SSA program) and PASSED (validation) at 900 cycles. It is the end-to-end check of the
-  resolution path, which `first` and this `floor` never take.
+- `first` keeps implementation 0: the kernel must be the recorded native 883 byte for byte.
+- `floor` takes none (each FMA adds vector lanes and arithmetic lanes bind this emission's
+  capacity floor; neither constant group lowers it): the same 883 kernel.
+- `last` (ablation) takes all 126: the build is PROVED (kernel_dataflow, machine code equals the
+  resolved SSA program) and PASSED (validation) at 899 cycles. It is the full-size check of the
+  resolution path; the Rust differential tests check each source on its own fixture.
 """
 
 import hashlib
@@ -26,6 +28,7 @@ from kernel_build_args import check_encoding_option_combinations
 ROOT = Path(__file__).resolve().parents[1]
 PLAN_883 = ROOT / "docs/studies/stage1-graded-883-plan.json"
 KERNEL_883 = "4e516339101725ec6fa7b4a3c2cc04078d66dafed8fa561fd97e6b31813f612b"
+OFFERS = {"greedy-alt-constant-offers": 2, "greedy-alt-select-offers": 124, "greedy-alt-offers": 126}
 
 
 def digest(path):
@@ -53,40 +56,51 @@ def test_binding_rejects_unknown_policies_and_cpsat(kwargs, message):
         scheduler_rs.build_tick_tock_kernel_ssa(3, 15, 16, 1, verbose=False, **kwargs)
 
 
+def build(plan, out):
+    """The plan's own build (`greedy_neighbourhood --control-only`): its row and kernel digest."""
+    report = out.with_suffix(".json")
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "scripts.research.greedy_neighbourhood",
+            "--plan",
+            str(plan),
+            "--only",
+            "plan/justify10",
+            "--control-only",
+            "--out",
+            str(out),
+            "--json",
+            str(report),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=1200,
+    )
+    assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-3000:]
+    row = json.loads(report.read_text())["arms"]["control"]["plan/justify10"]
+    assert not row.get("invalid"), row
+    assert row.get("proved") and row.get("passed"), row
+    return row | {"digest": digest(out / "control.plan.justify10.kernel.json")}
+
+
 @pytest.fixture(scope="module")
 def plan_builds(tmp_path_factory):
-    """The 883 plan's control arm and one variant arm per policy (scripts/research/greedy_neighbourhood)."""
+    """The 883 plan as is (`off`), then once per policy: four greedy builds in all."""
     out = tmp_path_factory.mktemp("greedy-alt")
+    plan = json.loads(PLAN_883.read_text())
+    options = dict(plan["build_options"], execution_contract="graded", memory_contract="frame-preserving")
     rows = {}
-    for policy in ("first", "floor", "last"):
-        report = out / f"{policy}.json"
-        result = subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "scripts.research.greedy_neighbourhood",
-                "--plan",
-                str(PLAN_883),
-                "--only",
-                "plan/justify10",
-                "--variant-set",
-                f'greedy_alt_policy="{policy}"',
-                "--out",
-                str(out / policy),
-                "--json",
-                str(report),
-            ],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            timeout=1200,
-        )
-        assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-3000:]
-        arms = json.loads(report.read_text())["arms"]
-        rows[policy] = {
-            arm: arms[arm]["plan/justify10"] | {"digest": digest(out / policy / f"{arm}.plan.justify10.kernel.json")}
-            for arm in ("control", "variant")
-        }
+    for policy in ("off", "first", "floor", "last"):
+        variant = out / f"plan-{policy}.json"
+        # Leave the policy unset in the control to exercise the actual default.
+        arm = options if policy == "off" else dict(options, greedy_alt_policy=policy)
+        variant.write_text(json.dumps(plan | {"build_options": arm}))
+        rows[policy] = build(variant, out / policy)
+        if policy != "last":
+            assert rows[policy]["cycles"] == 883
     return rows
 
 
@@ -95,21 +109,19 @@ def sites(row):
 
 
 def test_first_reproduces_the_native_883(plan_builds):
-    control, variant = plan_builds["first"]["control"], plan_builds["first"]["variant"]
-    assert control["digest"] == KERNEL_883
-    assert variant["digest"] == KERNEL_883
-    assert sites(variant) == {"greedy-alt-offers": 124, "greedy-alt-taken": 0}
-    assert sites(control) == {}
+    assert plan_builds["off"]["digest"] == KERNEL_883
+    assert sites(plan_builds["off"]) == {}
+    assert plan_builds["first"]["digest"] == KERNEL_883
+    assert sites(plan_builds["first"]) == OFFERS | {"greedy-alt-taken": 0}
 
 
 def test_floor_takes_no_group_on_the_883_plan(plan_builds):
-    variant = plan_builds["floor"]["variant"]
-    assert sites(variant) == {"greedy-alt-offers": 124, "greedy-alt-taken": 0}
-    assert variant["digest"] == KERNEL_883
+    assert sites(plan_builds["floor"]) == OFFERS | {"greedy-alt-taken": 0}
+    assert plan_builds["floor"]["digest"] == KERNEL_883
 
 
 def test_last_resolves_every_group_and_still_proves(plan_builds):
-    variant = plan_builds["last"]["variant"]
-    assert sites(variant) == {"greedy-alt-offers": 124, "greedy-alt-taken": 124}
-    assert variant["proved"] and variant["passed"]
-    assert variant["cycles"] == 900
+    row = plan_builds["last"]
+    assert sites(row) == OFFERS | {"greedy-alt-taken": 126}
+    assert row["proved"] and row["passed"]
+    assert row["cycles"] == 899
