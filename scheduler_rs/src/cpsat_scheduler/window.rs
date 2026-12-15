@@ -1077,21 +1077,6 @@ fn encoding_changes(ops: &[SsaOp], window: &CpsatWindow, result: &super::SsaCpsa
     changes
 }
 
-/// Run the window optimality probe on the full-kernel model.
-///
-/// # Arguments
-/// * `ops` - The ops the full-kernel CP-SAT would schedule.
-/// * `base_config` - The full-kernel CP-SAT configuration. The probe keeps the model options
-///   and sets the objective to makespan alone, `verbose` off and the per-window budgets from
-///   `spec`.
-/// * `ctx` - Hints that stay the same for every window.
-/// * `base` - The reference schedule (the pipeline's warm start).
-/// * `spec` - What to sweep.
-///
-/// # Returns
-/// The report (also written to `spec.output` after every window) and a full-kernel
-/// solution: the best rolling-pass schedule when one improved on the reference, otherwise the
-/// reference itself as solved by the all-fixed check.
 #[cfg(feature = "cpsat")]
 /// Re-check an improved schedule on the full, unreduced model with every op pinned, and copy the
 /// full-op-list metadata the reduced solution lacks into it. Returns the check's status line.
@@ -1126,6 +1111,22 @@ fn recheck_on_full_model(
     }
 }
 
+/// Run the window optimality probe on the full-kernel model.
+///
+/// # Arguments
+/// * `ops` - The ops the full-kernel CP-SAT would schedule.
+/// * `base_config` - The full-kernel CP-SAT configuration. The probe keeps the model options
+///   and sets the objective to makespan alone, `verbose` off and the per-window budgets from
+///   `spec`.
+/// * `ctx` - Hints that stay the same for every window.
+/// * `base` - The reference schedule (the pipeline's warm start).
+/// * `spec` - What to sweep.
+///
+/// # Returns
+/// The report (also written to `spec.output` after every window) and a full-kernel
+/// solution: the best rolling-pass schedule when one improved on the reference, otherwise the
+/// reference itself as solved by the all-fixed check.
+#[cfg(feature = "cpsat")]
 pub fn run_window_probe(
     ops: &[SsaOp],
     base_config: &super::SsaCpsatConfig,

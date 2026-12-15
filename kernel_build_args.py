@@ -113,8 +113,16 @@ def _head_windows(text: str) -> tuple:
 def window_contract_spec(get) -> Optional[dict]:
     """The window spec `--window-contract` hands the binding (WindowProbeSpec), or None."""
     if not get("window_contract", False):
-        for name in ("window_contract_warm_start",):
-            if get(name) is not None:
+        defaults = {
+            "window_contract_head": (60, 3),
+            "window_contract_tail": 120,
+            "window_contract_dtime": 30.0,
+            "window_contract_workers": 2,
+            "window_contract_report": "window_contract.json",
+            "window_contract_warm_start": None,
+        }
+        for name, default in defaults.items():
+            if get(name, default) != default:
                 raise ValueError(f"--{name.replace('_', '-')} needs --window-contract")
         return None
     if get("use_greedy", False):

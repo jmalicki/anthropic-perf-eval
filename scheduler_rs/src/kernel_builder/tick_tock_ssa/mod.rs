@@ -1307,7 +1307,8 @@ impl SsaTickTockKernelBuilder {
             }
         };
         if let Some(path) = window_probe_spec.as_ref().and_then(|spec| spec.warm_start_only.as_ref()) {
-            // The gate before any solve: the warm start as the windows would see it.
+            // The gate before any solve: the greedy (plus justification) schedule, before the
+            // per-section check; a section repair, when one runs, changes it before the windows.
             let mut cycles: Vec<(usize, i32)> = ctx.ops.iter().map(|op| (op.id, op.cycle)).collect();
             cycles.sort_unstable();
             let mut shifted: Vec<usize> = ctx.greedy_decisions.shifted_ops.iter().copied().collect();

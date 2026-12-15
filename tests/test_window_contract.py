@@ -31,6 +31,8 @@ SHAPED = [
     "--greedy-barriers", "none", "--greedy-priority", "wavefront", "--greedy-split-shift",
     "--pressure-inflation-threshold", "0.95", "--greedy-justify", "10",
 ]  # fmt: skip
+# As SHAPED, without split shifts or justification: a looser warm start (2 rounds: 40 cycles).
+LOOSE = ["--greedy-barriers", "none", "--greedy-priority", "wavefront", "--pressure-inflation-threshold", "0.95"]
 
 
 def options(**values):
@@ -52,14 +54,26 @@ def test_spec_needs_cpsat_and_the_gate_needs_the_contract():
     assert (spec["sweep"], spec["rolling"], spec["deterministic_time"]) == (False, False, 30.0)
 
 
+def test_window_contract_options_need_the_contract():
+    for name, value in (
+        ("window_contract_head", (30, 2)),
+        ("window_contract_tail", 0),
+        ("window_contract_dtime", 5.0),
+        ("window_contract_workers", 1),
+        ("window_contract_report", "other.json"),
+    ):
+        with pytest.raises(ValueError, match="needs --window-contract"):
+            window_contract_spec(options(**{name: value}))
+
+
 def test_binding_refuses_a_window_spec_without_cpsat():
     with pytest.raises(ValueError, match="needs use_cpsat=True"):
         scheduler_rs.build_tick_tock_kernel_ssa(3, 15, 16, 1, verbose=False, window_contract_json="{}")
 
 
-def generate(*args, check=True):
+def generate(*args, check=True, shape=SHAPED):
     result = subprocess.run(
-        [sys.executable, "generate_ssa_kernel.py", "--rounds", "2", "--batch-size", "16", *SHAPED, *map(str, args)],
+        [sys.executable, "generate_ssa_kernel.py", "--rounds", "2", "--batch-size", "16", *shape, *map(str, args)],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -90,6 +104,28 @@ def test_two_round_contract_proves_and_passes(tmp_path):
     assert all(e["saved"] >= 0 for e in data["entries"])
 
 
+def test_an_improving_contract_is_rechecked_lowered_and_proved(tmp_path):
+    """End to end through improvement: the default (full-bounds) warm start leaves room at 2 rounds,
+    the windows shorten it, the full-model re-check confirms it, and the lowered kernel is PROVED
+    and PASSED. Every window here closes (proved), in under a second."""
+    report = tmp_path / "report.json"
+    result = generate(
+        "--window-contract", "--window-contract-head", "30:2", "--window-contract-tail", "30",
+        "--window-contract-dtime", "5", "--window-contract-workers", "1", "--window-contract-report", report,
+        "--validate", "--save-kernel", tmp_path / "kernel.json", "--output-json", tmp_path / "sched.json",
+        shape=LOOSE,
+    )  # fmt: skip
+    output = result.stdout + result.stderr
+    assert "PROVED" in output and "PASSED" in output
+    data = json.loads(report.read_text())
+    [(_, final)] = data["rolling_final"]
+    assert final < data["base_makespan"], "no window improved: pick a looser warm start"
+    assert sum(e["saved"] for e in data["entries"]) == data["base_makespan"] - final
+    [(_, status)] = data["rolling_checks"]
+    assert status.startswith(("optimal", "feasible")) and f"makespan {final}" in status
+    assert len(json.loads((tmp_path / "kernel.json").read_text())["instrs"]) >= final
+
+
 def test_warm_start_with_the_split_shift_hint_is_the_greedy_schedule(tmp_path):
     generate("--use-greedy", "--output-json", tmp_path / "greedy.json")
     greedy = {op["id"]: op["cycle"] for op in json.loads((tmp_path / "greedy.json").read_text())["ssa_ops"]}
@@ -107,7 +143,7 @@ def test_warm_start_with_the_split_shift_hint_is_the_greedy_schedule(tmp_path):
 
 
 @pytest.mark.deep
-@pytest.mark.timeout(1800)  # about 1 minute locally; the all-fixed check peaks near 0.86 GB RSS
+@pytest.mark.timeout(1800)  # about 10 s locally (9.8 s, 873 MB peak RSS)
 def test_883_plan_contract_with_the_hint_emits_the_native_kernel(tmp_path):
     """Address forms come from a greedy baseline (as greedy_neighbourhood resolves them for the
     control); the CP-SAT path then runs only the all-fixed check and lowers the warm start."""

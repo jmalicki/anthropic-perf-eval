@@ -63,3 +63,4 @@ The objective is the makespan alone, so the solver maximises `delta`: the saving
 - Not pinned: the cycle variable of an op that runs shifted (its lanes and completion are), and CSE shared SUBs (no op of their own). Both still satisfy every full-model constraint.
 - `greedy_alap_slack` (default 15) still caps every op at reference cycle + 15, as in the full solve.
 - The report is rewritten after every window, so `--summarize` works on a run that is still going.
+- To contract a schedule rather than probe it, use the generator mode `--window-contract`: head windows, then a tail window, then lowering. `--window-contract-warm-start PATH` checks the warm start without solving. See docs/research/window-contract-883.md.
