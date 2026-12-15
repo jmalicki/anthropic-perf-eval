@@ -8,7 +8,8 @@ Two checks:
 - Deep tier (daily), three tests:
   - From the checked-in 881 tape (docs/research/881-constant-issue/native-cold-881.json.gz, the
     cold-retiming output recorded for the 880 result): the post-scheduling passes and pooled
-    reallocation, none of them CP-SAT, must reproduce the checked-in 880 kernel byte for byte.
+    reallocation must reproduce the checked-in 880 kernel byte for byte. These passes include
+    fixed-calendar CP-SAT choices but do not run cold retiming.
     Every step's instruction digest is asserted, so a failure names the step that changed. On the
     way, pooled reallocation from the header-scalar tape (c6) with memory edges lifted from the
     tape (`--lift-memory`, no memory archive) must give 880 at its recorded digest.
