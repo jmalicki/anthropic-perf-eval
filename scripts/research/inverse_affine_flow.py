@@ -106,21 +106,64 @@ def arithmetic(ops):
     return sum(len(op.writes) for op in ops if op.engine in ("alu", "valu"))
 
 
-def repair(tape, original, changes):
+def substituted(original, changes):
+    """The pruned operations after applying `changes`, and the arithmetic lanes they save."""
     ops = prune(
         [new_operation(op.index, op.cycle, *changes[op.index]) if op.index in changes else op for op in original]
     )
-    saved = arithmetic(original) - arithmetic(ops)
+    return ops, arithmetic(original) - arithmetic(ops)
+
+
+def overflow(ops):
+    """Non-FLOW issue rows over capacity at their fixed ticks: sorted (tick, engine, excess)."""
     occupied = Counter((op.cycle, op.engine) for op in ops if op.engine != "flow")
-    if saved <= 0 or any(n > CAP[engine] for (_, engine), n in occupied.items()):
-        return None
+    return sorted((tick, engine, n - CAP[engine]) for (tick, engine), n in occupied.items() if n > CAP[engine])
+
+
+def flow_times(tape, ops):
+    """The exact FLOW calendar with every other issue held at its tick, or None."""
     edges, _ = scratch_edges(ops)
     predecessors = [{} for _ in ops]
     for (source, dest), lag in edges.items():
         predecessors[dest][source] = lag
-    times = flow_calendar(
+    return flow_calendar(
         predecessors, [op.cycle for op in ops], {op.index for op in ops if op.engine == "flow"}, len(tape["instrs"])
     )
+
+
+def packages(original, offers):
+    """Every candidate substitution in discovery order: a VALU recovery, alone or with one FLOW peer."""
+    scalars = [{i: choice} for i, choices in offers.items() if original[i].engine == "flow" for choice in choices]
+    for i, choices in offers.items():
+        if original[i].engine != "valu":
+            continue
+        for choice in choices:
+            for peer in [{}, *scalars]:
+                yield peer | {i: choice}
+
+
+def blocked(tape):
+    """Candidates that save lanes and fit the FLOW calendar but overflow another engine's fixed tick.
+
+    Each overflowing row is a capacity requirement an earlier pass could meet by retiring an issue
+    in that row. Returned in discovery order with the substitutions, lanes saved and overflow.
+    """
+    validate_straight_line_tape(tape["instrs"])
+    original = operations(source_slots(tape))
+    result = []
+    for changes in packages(original, catalog(tape, original)):
+        ops, saved = substituted(original, changes)
+        rows = overflow(ops)
+        if saved > 0 and rows and flow_times(tape, ops) is not None:
+            result.append({"substitutions": changes, "saved": saved, "overflow": rows})
+    return result
+
+
+def repair(tape, original, changes):
+    ops, saved = substituted(original, changes)
+    if saved <= 0 or overflow(ops):
+        return None
+    times = flow_times(tape, ops)
     if times is None:
         return None
     bundles = [{} for _ in tape["instrs"]]
@@ -141,20 +184,13 @@ def repair(tape, original, changes):
 def discover(tape):
     validate_straight_line_tape(tape["instrs"])
     original = operations(source_slots(tape))
-    offers = catalog(tape, original)
-    scalars = [{i: choice} for i, choices in offers.items() if original[i].engine == "flow" for choice in choices]
     tried = 0
-    for i, choices in offers.items():
-        if original[i].engine != "valu":
-            continue
-        for choice in choices:
-            for peer in [{}, *scalars]:
-                changes = peer | {i: choice}
-                tried += 1
-                result = repair(tape, original, changes)
-                if result:
-                    output, saved = result
-                    return output, {"attempts": tried, "removed_arithmetic_lanes": saved, "substitutions": changes}
+    for changes in packages(original, catalog(tape, original)):
+        tried += 1
+        result = repair(tape, original, changes)
+        if result:
+            output, saved = result
+            return output, {"attempts": tried, "removed_arithmetic_lanes": saved, "substitutions": changes}
     return tape, {"attempts": tried, "removed_arithmetic_lanes": 0}
 
 

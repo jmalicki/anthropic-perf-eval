@@ -56,3 +56,21 @@ run=$(mktemp -d)
 uv run --locked python -m scripts.research.pooled_physical_record C6_TAPE "$run/c6" --lift-memory
 uv run --locked python -m scripts.research.window_lanes C6_TAPE "$run/c6/kernel.json"
 ```
+
+## Without hand-picked arguments
+
+`scripts/research/priced_chain.py` starts from the archived cold-retimed 881 tape. It automates the downstream choices only. Fresh recovery from the native 883 plan is a separate test.
+
+1. **Prices.** The bucket LP of `discover_retiming_prices` finds an integer price certificate for 880 cycles. The independent checker must report `capacity_infeasible`: the input's fixed graph cannot run in 880, deficit 19. Otherwise the chain stops. On the 881 tape the discovered prices are the archived `target-880.json` without its weight-1 FLOW [2, 4) and LOAD [2, 5) rows, and steps 1 to 3 give the recorded c1 to c3 byte for byte.
+2. **Covers and select recovery, coupled.** The header-vector step keeps its own objective: retire the most issues, then use the fewest new ones. When no inverse-affine package then fits, a package that saves lanes and fits the exact FLOW calendar, but overflows fixed-tick rows of non-FLOW engines (ALU, VALU, LOAD or STORE), becomes a requirement on the covers. At each such row the covers must retire the issues they already retire there plus the excess, since the excess is measured on the covers' own tape. A row's requirement only grows. If no attempt recovers a select, the chain keeps the first attempt's covers, chosen with no requirement. It records the failure before attempting later diagnostic stages. The report says `recovered: false` and `status: recovery_failed`, and the command exits 1. On c3 the one such package needs an ALU slot at tick 15, its FLOW peer becoming `+ 4, 30, 1528` there. Under that requirement the covers retire exactly the four issues `--prefer flow 9 10 --prefer alu 15 16` chose, and c4 and c5 equal the recorded tapes.
+3. **Header scalar and pooled reallocation.** The header-scalar step runs with its default objective, giving c6 `e9a78488…`. Pooled reallocation with lifted memory then gives **880** cycles, ordered digest `160dbcb0ca3b7326d31bf3b7e7df82a9c1cc9e38e0ac9f351ca91885c4ac5ec8`. That kernel passes the strict vendored suite and the frame-preserving contract on both layouts.
+
+`--prefer flow 9 10` is not needed for select recovery: requiring only the ALU slot lets the recovery succeed. But step 4 run as `header_vector_materialization --prefer alu 15 16` retires just that one issue. That run counts only retirements inside the preferred window, then uses as few new issues as possible, and pooled reallocation then stays at 881 at the same window count (52,494). The extra retired issues the default objective adds matter to the list scheduler, not to the certificate. From c3 on, every tape's priced work at 880 is within capacity, so the certificate no longer separates them.
+
+`tests/test_880_pin.py::test_priced_chain_without_hand_arguments` (deep tier) pins the run. The report records the input and stage digests, each cover attempt, CP-SAT objectives, local bounds and consumed deterministic units. GLOP exposes iterations and its configured deterministic budget through this interface, without a consumed deterministic time. A failed symbolic check stops the chain even when testing a candidate cut.
+
+The 879 certificate above covers the original packed graph. Applying it to a different output requires checking that graph separately.
+
+```sh
+uv run python -m scripts.research.priced_chain docs/research/881-constant-issue/native-cold-881.json.gz --out-dir "$(mktemp -d)/chain"
+```

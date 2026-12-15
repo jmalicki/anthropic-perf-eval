@@ -104,15 +104,24 @@ def main() -> None:
         )
 
     source = read_json(args.source)
-    if args.lift_memory:
-        memory = None
+    memory = None if args.lift_memory else read_json(args.memory)
+    report = record(source, args.output, memory=memory, audit=args.audit_memory)
+    print(json.dumps(report), flush=True)
+
+
+def record(source, output: Path, *, memory=None, audit: bool = False) -> dict:
+    """Pooled reallocation of `source` into the new directory `output`; returns the receipt.
+
+    `memory` is a saved receipt (checked against the source, and against the lift with
+    `audit`); None lifts the memory edges from the source on both header layouts.
+    """
+    if memory is None:
         graph = lifted_graph(source)
     else:
-        memory = read_json(args.memory)
-        graph = physical_graph(source, memory, audit=args.audit_memory)
-    label = LIFTED if args.lift_memory else "both-header physical alias graph"
-    result = reallocate(source, graph, args.output, pooled=True, memory_source=label)
-    candidate = read_json(args.output / "kernel.json")
+        graph = physical_graph(source, memory, audit=audit)
+    label = LIFTED if memory is None else "both-header physical alias graph"
+    result = reallocate(source, graph, output, pooled=True, memory_source=label)
+    candidate = read_json(output / "kernel.json")
     verify_reference(candidate, source)
     seeds = list(range(20_000, 20_064))
     layouts = {
@@ -133,14 +142,14 @@ def main() -> None:
         "symbolic_memory_equal": True,
         "layouts": layouts,
     }
-    if args.lift_memory:
+    if memory is None:
         report["window_lanes"] = {
             "kind": "indicator (not a bound; scripts/research/window_lanes.py)",
             "source": window_lanes(source["instrs"]),
             "result": window_lanes(candidate["instrs"]),
         }
-    (args.output / "receipt.json").write_text(json.dumps(report, indent=2) + "\n")
-    print(json.dumps(report), flush=True)
+    (output / "receipt.json").write_text(json.dumps(report, indent=2) + "\n")
+    return report
 
 
 if __name__ == "__main__":
