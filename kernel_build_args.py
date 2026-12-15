@@ -445,8 +445,8 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "of this work")
     group.add_argument("--execution-contract", dest="execution_contract", default="per-yield-wrapped",
                        choices=list(EXECUTION_CONTRACTS),
-                       help="Which pause observability the kernel must provide (an input). per-yield-wrapped "
-                            "(default): the schedule between a leading and a trailing standalone `pause` bundle "
+                       help="Pause observability (default: %(default)s). per-yield-wrapped: "
+                            "the schedule between a leading and a trailing standalone `pause` bundle "
                             "(2 cycles). graded: no pause (the upstream tests run enable_pause=False and compare only "
                             "the final memory); 2 cycles shorter, but a per-yield harness (perf_takehome, "
                             "enable_pause=True) cannot step it. per-yield: one SSA FLOW pause, ordered before "

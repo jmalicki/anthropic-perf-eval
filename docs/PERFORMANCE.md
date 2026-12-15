@@ -4,15 +4,51 @@ This page lists the expected performance of each major approach on the benchmark
 
 Each approach keeps its own best row, even when another approach beats it overall, so that each one can be improved later. A second row appears only when it is better on another axis that matters: a stricter contract, or reproducibility from main. Recipes dominated within their approach are not listed.
 
-**Found by the compiler on its own, from the problem alone: 1,992 cycles (74.2x, greedy).** Every faster kernel depends on human input (flags, a saved plan, or tape passes); [the ladder](#what-the-compiler-finds-on-its-own) measures what each piece is worth.
+**Found by the compiler on its own, from the problem alone: 1,990 cycles (74.2x, graded greedy).** Every faster kernel depends on human input (flags, a saved plan, or tape passes); [the ladder](#what-the-compiler-finds-on-its-own) measures what each piece is worth.
 
 **Best overall: 880 cycles (167.9x)**, our own kernel, frame-preserving on both header layouts, reproduced end to end from main on 2026-12-08 ([row 1](#the-table), [recipe](#reproduce-the-880-kernel)).
 
 **External context.** According to the project maintainer, a verified score of **860 cycles** has been published on the same upstream benchmark contract; the kernel behind it is not public, and no public source for it is linked here. 860 is therefore the best known result, not 880, and 880 is not the target. Public, inspectable tapes exist at 861, 864 and 880 (Sakauma, [REFERENCE_880_KERNEL.md](REFERENCE_880_KERNEL.md)); all three, with a public 865, passed strict frozen correctness and the eight speed tests on the frozen seven-word-header simulator ([public-reference-calendars](research/public-reference-calendars.md); that doc does not establish portable memory behaviour), and none is frame-preserving (they overwrite header and tree). Our 880 is frame-preserving on both layouts. Community leaderboard entries of 861 to 863 are a separate matter and are not evidence about the 860.
 
+## Benchmark workflow
+
+From the project root, build the extension with `./scripts/build_scheduler_rs.sh --release --features cpsat`.
+Run `./scripts/test.sh benchmark` for the native 883 build from its saved plan and the archived 880 replay.
+Both require strict upstream success at height 10, batch 256, 16 rounds and frame preservation on both layouts.
+The native build also requires symbolic dataflow replay. Deep CI separately reports rebuilding 880 from
+the saved 881 tape and trying to recover 881 from 883 with a fresh solver run. A cold recovery xfail
+leaves the archived result intact.
+
+For a new candidate, use `generate_ssa_kernel.py --execution-contract graded --memory-contract frame-preserving --validate --save-kernel candidate.json`
+with your build options. Require PROVED and PASSED, then run `sh scripts/check_upstream.sh --strict --kernel candidate.json`
+and `uv run python -m scripts.memory_contract_report --kernel candidate.json --contract frame-preserving --layouts all --enforce`.
+Only the final simulator count is the score. For checkpoint debugging request `--execution-contract per-yield`.
+Reproduce older wrapped numbers with `--execution-contract per-yield-wrapped`. Never correct an old score by
+subtracting two. Empty bundles and control flow matter.
+
+For a small solver comparison:
+
+```sh
+uv run python -m scripts.run_cpsat_ablation --instances 2x16@5 --config baseline: --config makespan:--cpsat-objective=makespan --out-dir build/compare
+python3 scripts/audit_ablation_runs.py build/compare
+```
+
+Match seeds, workers, input, contracts and total deterministic budget. Record actual consumption.
+The ablation runner defaults to solver seed 1, graded execution and frame-preserving memory.
+Format 2 results use `cycles` for the simulator and `scheduled_cycles` for the solver schedule.
+Bounds are in scheduled ticks. Old cells need a paired log to recover missing simulator scores.
+An early or backstop stop is incomplete even if the kernel validates. The auditor flags budget
+overshoots above 25% for review and exits 1 on concerns or unrecognized logs. It does not run a
+solver or certify a result. Use `--json` for all rows.
+
+For a local inventory, run `python3 scripts/project_snapshot.py` (cached refs) or add `--live` (GitHub CLI
+and origin). Capture `--live --json` outside the checkout and pass it back with `--live --since FILE`.
+This compares PR and worktree metadata and path lists. It cannot detect edits that leave paths
+and status unchanged. Local reports contain file paths and do not establish that cleanup is safe.
+
 ## Terms
 
-- **Execution contract** (`docs/EXECUTION_CONTRACT.md`): `graded` has no pause bundles and is exactly what the upstream harness runs (`enable_pause=False`). `per-yield-wrapped` (the generator default) adds a leading and a trailing pause bundle; both are counted as cycles, so it scores 2 more than the same schedule under `graded`. Both pass the upstream tests.
+- **Execution contract** (`docs/EXECUTION_CONTRACT.md`): `graded` (generator CLI default) has no pause bundles and is exactly what the upstream harness runs (`enable_pause=False`). `per-yield-wrapped` adds a leading and a trailing pause bundle; both are counted as cycles, so it scores 2 more than the same schedule under `graded`. Both pass the upstream tests.
 - **Memory contract**: `frame-preserving` (header and tree unchanged at exit, Indices region free to use under values-only) is stricter than `graded` (only what the upstream harness observes). "Values-only" means the final indices are not part of the output (the upstream tests compare only values); "full output" means the final indices are stored and checked too (`indices=must-equal`).
 - **Stores and reloads** means stores other than the output stores: packet records, banks or spills written to the Indices region and loaded back. A values-only kernel has 32 output stores; a full-output kernel has 64.
 - **Reproduced** rows were rebuilt by the commands below from a clean worktree of main, with a release extension built in that worktree. **Documented** rows were not rerun; their numbers come from the cited doc.
@@ -56,13 +92,13 @@ Only what the docs or these runs support; "not known" otherwise. Every bound bel
 
 The rows above all use human input: the 880 replays a chain of tape passes, the 883 replays a saved Stage 1 plan, and even the 888 needs hand-picked flags. This section measures what the compiler finds from the benchmark problem alone, with no saved plan, recipe file, archived input or hand-picked site argument, and then what each piece of human input is worth.
 
-Measured on `f07406999` (main `4b5e241a6` has identical compiler code), 2026-12-08, under the default contracts unless a rung sets them. Every kernel listed with a cycle count is PROVED by dataflow replay, PASSES numeric validation and passes upstream correctness; "speed" says how many of the eight upstream speed thresholds it meets. Memory contract: frame-preserving held on both layouts for every kernel. Greedy runs are deterministic. CP-SAT runs used `--cpsat-deterministic-time 60` with the wall-clock backstop at one hour.
+Measured on `f07406999` (main `4b5e241a6` has identical compiler code), 2026-12-08, under the historical wrapped execution contract unless a rung sets another. Every kernel listed with a cycle count is PROVED by dataflow replay, PASSES numeric validation and passes upstream correctness; "speed" says how many of the eight upstream speed thresholds it meets. Memory contract: frame-preserving held on both layouts for every kernel. Greedy runs are deterministic. CP-SAT runs used `--cpsat-deterministic-time 60` with the wall-clock backstop at one hour.
 
 ### The ladder
 
 | Rung | What was given | Cycles | Speedup | Execution contract | Speed thresholds | Notes |
 |---|---|---:|---:|---|---|---|
-| 1a | Nothing: `generate_ssa_kernel.py --rounds 16 --use-greedy` | **1,992** | 74.2x | per-yield-wrapped (default) | 3 of 8 | values-only (the default output contract) |
+| 1a | Historical default: `generate_ssa_kernel.py --rounds 16 --use-greedy --execution-contract per-yield-wrapped` | **1,992** | 74.2x | per-yield-wrapped (then default) | 3 of 8 | values-only (the default output contract) |
 | 1b | Nothing, CP-SAT path (the default scheduler), budget 60 | not completed | | per-yield-wrapped | | **Stopped by the user:** the first run grew to about 34 GB resident (reported by the project owner when they killed it by hand; not in the logs) and was killed after about 33 minutes, at the greedy hint's makespan (1,992 scheduled; bound 1,257). A retry that had started before the stop instruction reached this run ended at 1,993 (3 of 8 speed thresholds) on the one-hour wall-clock backstop, not on the 60-unit deterministic budget (it reported 421.8 units), so that number depends on machine load and is not a measurement to rely on; its memory was not recorded. |
 | 2a | One automatic switch: `--auto-joint-packet-portfolio` | refused | | | | "automatic packet bands require mirrored index and path bits"; the next check in `require_ordinary` (`solver/ordinary_packet_layout.py`) also requires graded execution and the ordinary shallow cache (`tree_reduce_max_depth` 3), read from the code and not hit in this run. `--auto-packet-band` and `--auto-cached-pair-high` are included in it; `--auto-xor-masks` cannot be combined with packet bands. |
 | 2b | The switch plus the four flags it requires (`--index-form mirrored --select-bit-source path --cached-select bits-flow --execution-contract graded`), greedy | refused | | graded | | scratch budget exceeded (1,570 > 1,536 words). Same without the switch. |
@@ -77,7 +113,7 @@ Measured on `f07406999` (main `4b5e241a6` has identical compiler code), 2026-12-
 
 **What the automatic rung may keep.** Only contract settings should be allowed (`--execution-contract graded`, `--memory-contract frame-preserving`). That is not enough: the automatic switch also requires `--index-form mirrored`, `--select-bit-source path` and a bit-select cache mode (`--cached-select bits-flow` here), and with exactly those it produces no kernel (2b, 2c). Every flag beyond them in the 888 recipe (rung 3b) is a hand choice: `--merge-hash-stages`, the seven shaped-greedy flags and `--physical-scratch-retime`.
 
-**The gap.** With no human input at all the compiler finds 1,992 cycles (greedy; the CP-SAT rung was not completed); the best kernel is 880, a gap of 1,112 cycles. The automatic modes cannot start without hand-selected prerequisites, and with only those prerequisites they do not produce a kernel (rungs 2b, 2c). The Stage 1 search tool gets to 1,004 (124 above 880) but carries hand-selected scheduler settings. Hand-selected general flags without any saved plan reach 888 (8 above 880) once the automatic packet portfolio is switched on.
+**The gap.** The default greedy CLI now finds 1,990 graded cycles (1,992 with the historical wrappers), a gap of 1,110 to 880. The CP-SAT rung was not completed. The automatic modes cannot start without hand-selected prerequisites, and with only those prerequisites they do not produce a kernel (rungs 2b, 2c). The Stage 1 search tool gets to 1,004 (124 above 880) but carries hand-selected scheduler settings. Hand-selected general flags without any saved plan reach 888 (8 above 880) once the automatic packet portfolio is switched on.
 
 ### Where the gap comes from
 
@@ -250,7 +286,7 @@ uv run python generate_ssa_kernel.py --rounds 16 --use-greedy --full-output \
   --greedy-load-priority final-last --greedy-groups-in-flight 32 --greedy-stagger-cycles 9 \
   --merge-hash-stages --index-form mirrored --greedy-flow-priority chain-first --greedy-alu-priority native-first \
   --reassociate-gather-xor --index-early-terms final --select-xor-pushdown first-pass --greedy-justify 10 \
-  --validate --save-kernel flags1014.kernel.json
+  --execution-contract per-yield-wrapped --validate --save-kernel flags1014.kernel.json
 ```
 
 Then run `sh scripts/check_upstream.sh --strict --kernel K` and `uv run python -m scripts.memory_contract_report --kernel K --layouts all` on each kernel. `refine` itself refuses to write a plan unless the rebuilt kernel is PROVED by dataflow replay and PASSES validation (`scripts/justify_on_best_sweep.py`, `build`).

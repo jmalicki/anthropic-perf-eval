@@ -3,7 +3,9 @@
 
 Runs every configuration on every instance with the same deterministic-time budget
 (--cpsat-deterministic-time, not wall clock), validates every kernel, and writes a results
-table as JSON and Markdown. See .cursor/skills/use-cpsat-ablation/SKILL.md.
+table as JSON and Markdown. Defaults to graded execution and frame-preserving memory.
+Use --shared-args="--execution-contract per-yield" for a debug study. The primary metric is
+simulator cycles. Solver bounds, greedy hints and incumbents are in scheduled ticks. See .cursor/skills/use-cpsat-ablation/SKILL.md.
 
     # The standard study: every switch alone, on the standard instances
     uv run python -m scripts.run_cpsat_ablation --out-dir build/cpsat_ablation
@@ -48,11 +50,20 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.ablation_proof import verified_bound  # noqa: E402
-from scripts import schedule_report  # noqa: E402
+from scripts import cycle_metric, schedule_report  # noqa: E402
+from scripts.audit_ablation_runs import stop_reason  # noqa: E402
 from scripts.run_ablation import _parse_validation, parse_arm  # noqa: E402
 
 DEFAULT_INSTANCES = "2x256,3x256,4x64,4x256,6x64"
 DEFAULT_BUDGET = 20.0
+BENCHMARK_DEFAULTS = [
+    "--execution-contract",
+    "graded",
+    "--memory-contract",
+    "frame-preserving",
+    "--cpsat-random-seed",
+    "1",
+]
 
 # One switch per configuration, baseline first. "best" combinations belong on the command
 # line (--config), since which switches combine well is what a study finds out.
@@ -166,12 +177,15 @@ def runner_owned_options(options: str) -> list:
 
 def is_valid_measurement(result: dict) -> bool:
     """A run counts as a measurement only if it exited cleanly, its kernel was PROVED and
-    PASSED, and the solve did not stop on the wall-clock backstop (then it depends on load)."""
+    PASSED, has both counts, and completed without a backstop or unexplained early stop."""
     return bool(
         result.get("returncode") == 0
         and result.get("proved")
         and result.get("passed")
         and not result.get("wall_clock_limit_hit")
+        and not result.get("incomplete_stop")
+        and result.get("cycles") is not None
+        and result.get("scheduled_cycles") is not None
     )
 
 
@@ -223,6 +237,7 @@ def build_command(instance: dict, options: str, time_limit: float, paths: dict) 
         str(paths["schedule"]),
         "--save-kernel",
         str(paths["kernel"]),
+        *BENCHMARK_DEFAULTS,
         *shlex.split(options),
     ]
 
@@ -357,6 +372,23 @@ def parse_subsolvers(solve_log: str) -> list:
     return [name.strip() for name in match.group(1).split(",")] if match else []
 
 
+def logged_metrics(log: str) -> dict:
+    """Read scores only when the log identifies their meaning, including older dual-count logs."""
+    contract = re.search(r"^\s*Contract: execution ([\w-]+), memory (\S+)", log, re.MULTILINE)
+    legacy = re.search(r"^\s*Simulator cycles: (\d+)", log, re.MULTILINE)
+    score = legacy or (contract and re.search(r"^\s*Cycles: (\d+)", log, re.MULTILINE))
+    stop = stop_reason(log)
+    version = re.search(r"Starting CP-SAT solver (\S+)", log)
+    return {
+        "cycles": int(score[1]) if score else None,
+        "execution_contract": contract[1] if contract else None,
+        "memory_contract": contract[2] if contract else None,
+        "incomplete_stop": stop,
+        "wall_clock_limit_hit": bool(stop and "wall-clock" in stop),
+        "solver_version": version[1] if version else None,
+    }
+
+
 def analyse_run(log: str, schedule_path: Path, returncode: int, elapsed: float) -> dict:
     """Everything the tables need from one finished run."""
     solve_log = last_solve(log)
@@ -377,7 +409,8 @@ def analyse_run(log: str, schedule_path: Path, returncode: int, elapsed: float) 
         "incumbents": incumbents,
         "last_bound_improvement_wall": parse_last_bound_time(solve_log),
         "full_subsolvers": parse_subsolvers(solve_log),
-        "wall_clock_limit_hit": "WARNING: CP-SAT stopped on the wall-clock limit" in log,
+        "cycle_format": cycle_metric.CYCLE_FORMAT,
+        **logged_metrics(log),
         "proved": bool(
             re.search(
                 r"^[ \t]*PROVED - (?:every store matches|final stored words match) the SSA program\b",
@@ -401,25 +434,31 @@ def analyse_run(log: str, schedule_path: Path, returncode: int, elapsed: float) 
         with open(schedule_path) as f:
             data = json.load(f)
         report = schedule_report.analyze(data)
+        options = data.get("run_options") or {}
         result.update(
             {
-                "cycles": report["run"]["cycles"],
+                "scheduled_cycles": report["run"]["cycles"],
+                "git_sha": data.get("git_sha"),
+                "ssa_sha256": hashlib.sha256(json.dumps(data["ssa_ops"], sort_keys=True).encode()).hexdigest()
+                if "ssa_ops" in data
+                else None,
+                "config_sha256": hashlib.sha256(json.dumps(options, sort_keys=True).encode()).hexdigest(),
                 "lb_cycles": data.get("lb_cycles"),
                 "lb_scope": report["run"]["solver_bound_scope"],
                 "lb_scope_version": data.get("lb_scope_version"),
                 "capacity_floor": report["floor"]["cycles"],
                 "peak_live_words": data.get("peak_live_words"),
                 "valu_shifted": data.get("valu_shifted"),
-                "cpsat_tuning": (data.get("run_options") or {}).get("cpsat_tuning"),
-                "disabled_cpsat_constraints": (data.get("run_options") or {}).get("disabled_cpsat_constraints"),
+                "cpsat_tuning": options.get("cpsat_tuning"),
+                "disabled_cpsat_constraints": options.get("disabled_cpsat_constraints"),
             }
         )
     result["status"] = proved_status(result)
     # When the final makespan was first reached. Wall seconds come from the log; the solver
     # does not print deterministic time per solution, so that figure is an estimate that
     # assumes deterministic time advanced evenly over the solve.
-    if incumbents and result.get("cycles") is not None:
-        reached = [t for t, makespan in incumbents if makespan <= result["cycles"]]
+    if incumbents and result.get("scheduled_cycles") is not None:
+        reached = [t for t, makespan in incumbents if makespan <= result["scheduled_cycles"]]
         wall = min(reached) if reached else incumbents[-1][0]
         result["final_incumbent_wall"] = wall
         total_wall, total_dtime = response.get("walltime"), response.get("deterministic_time")
@@ -446,14 +485,15 @@ def run_cell(
         "log": out_dir / f"{stem}.log",
         "result": out_dir / f"{stem}.result.json",
     }
-    key = hashlib.sha256(json.dumps([instance, options, build], sort_keys=True).encode()).hexdigest()[:16]
+    inputs = [cycle_metric.CYCLE_FORMAT, BENCHMARK_DEFAULTS, instance, options, build]
+    key = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()[:16]
     if paths["result"].exists() and not force:
         with open(paths["result"]) as f:
             saved = json.load(f)
         # A run that stopped on the wall clock or did not validate is not a measurement:
         # solve it again rather than reuse it.
         same_cell = saved.get("key") == key and saved.get("config") == config_name and saved.get("repeat") == repeat
-        if same_cell and is_valid_measurement(saved):
+        if same_cell and cycle_metric.is_current(saved) and is_valid_measurement(saved):
             return saved
     cmd = build_command(instance, options, time_limit, paths)
     start = time.time()
@@ -477,6 +517,10 @@ def run_cell(
         "schedule": paths["schedule"].name,
     }
     result.update(analyse_run(log, paths["schedule"], proc.returncode, elapsed))
+    if proc.returncode == 0 and paths["kernel"].exists():
+        kernel = paths["kernel"].read_bytes()
+        result["kernel_sha256"] = hashlib.sha256(kernel).hexdigest()
+        result["validation_seed"] = json.loads(kernel)["seed"]
     with open(paths["result"], "w") as f:
         json.dump(result, f, indent=1)
     return result
@@ -502,7 +546,7 @@ def _spread(values: list, fmt: str = "{}", median: bool = False) -> str:
 def proved_status(result: dict):
     if result.get("status") != "OPTIMAL":
         return result.get("status")
-    bound, cycles = result.get("lb_cycles"), result.get("cycles")
+    bound, cycles = result.get("lb_cycles"), result.get("scheduled_cycles")
     if cycles is None or not verified_bound(result, cycles):
         return "PROOF UNVERIFIED"
     return "FEASIBLE" if bound < cycles else "OPTIMAL"
@@ -510,16 +554,18 @@ def proved_status(result: dict):
 
 def summarise(cells: list) -> dict:
     """Collapse the repeats of one (instance, configuration) into one table row."""
-    ok = [c for c in cells if c.get("cycles") is not None]
+    ok = [c for c in cells if c.get("scheduled_cycles") is not None]
     first = cells[0]
-    scoped_bounds = [bound for c in ok if (bound := verified_bound(c, c["cycles"]))]
+    scoped_bounds = [bound for c in ok if (bound := verified_bound(c, c["scheduled_cycles"]))]
     return {
         "config": first["config"],
         "options": first["options"],
         "runs": len(cells),
         "deterministic": first["deterministic"],
-        "cycles": [c.get("cycles") for c in ok],
-        "best_cycles": min((c["cycles"] for c in ok), default=None),
+        "cycles": [c["cycles"] for c in ok if c.get("cycles") is not None],
+        "scheduled_cycles": [c["scheduled_cycles"] for c in ok],
+        "contract": (first.get("execution_contract"), first.get("memory_contract")),
+        "incomplete": sorted({c["incomplete_stop"] for c in cells if c.get("incomplete_stop")}),
         "status": sorted({proved_status(c) or "?" for c in cells}),
         "lb_cycles": [bound for bound, _ in scoped_bounds],
         "lb_scope": sorted({scope for _, scope in scoped_bounds}),
@@ -547,7 +593,7 @@ def summary_matrix(by_cell: dict, instances: list, configs: list) -> list:
         cells = [c for name, _ in configs for c in by_cell.get((instance["name"], name), [])]
         greedy.append(next((str(c["greedy_cycles"]) for c in cells if c.get("greedy_cycles")), "-"))
         floor.append(_spread([c.get("capacity_floor") for c in cells]))
-    lines.append("| *greedy hint* | " + " | ".join(greedy) + " |")
+    lines.append("| *greedy hint (ticks)* | " + " | ".join(greedy) + " |")
     for name, options in configs:
         if not any((i["name"], name) in by_cell for i in present):
             continue
@@ -566,7 +612,7 @@ def summary_matrix(by_cell: dict, instances: list, configs: list) -> list:
             row.append(text)
         label = name + ("" if not is_nondeterministic(options) else " (not reproducible)")
         lines.append(f"| {label} | " + " | ".join(row) + " |")
-    lines.append("| *capacity floor* | " + " | ".join(floor) + " |")
+    lines.append("| *capacity floor (ticks)* | " + " | ".join(floor) + " |")
     return lines
 
 
@@ -575,7 +621,7 @@ def markdown(results: list, instances: list, configs: list) -> str:
     by_cell: dict = {}
     for cell in results:
         by_cell.setdefault((cell["instance"], cell["config"]), []).append(cell)
-    lines = ["### Cycles by configuration and instance", ""]
+    lines = ["### Simulator cycles by configuration and instance", ""]
     lines += summary_matrix(by_cell, instances, configs)
     lines += [
         "",
@@ -589,18 +635,18 @@ def markdown(results: list, instances: list, configs: list) -> str:
         ]
         if not rows:
             continue
-        baseline = rows[0]["best_cycles"]
+        baseline = min(rows[0]["cycles"]) if rows[0]["all_valid"] and rows[0]["config"] == configs[0][0] else None
         greedy = next((r["greedy_cycles"] for r in rows if r["greedy_cycles"]), None)
         lines.append(
             f"### {instance['rounds']} rounds, batch {instance['batch_size']} "
-            f"(budget {instance['budget']:g} deterministic time; greedy hint {greedy} cycles)"
+            f"(budget {instance['budget']:g} deterministic time; greedy hint {greedy} ticks)"
         )
         lines.append("")
         lines.append(
-            "| Configuration | Cycles | vs baseline | Status | Bound (lb_cycles) | Bound scope | Floor | "
+            "| Configuration | Simulator cycles | vs baseline | Scheduled ticks | Execution / memory | Status | Bound (ticks) | Bound scope | Floor (ticks) | "
             "Final incumbent at: dtime (est) | wall s | Solver dtime | Solver wall s | Peak live | Valid |"
         )
-        lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+        lines.append("|" + "---|" * 15)
         for row in rows:
             cycles = _spread(row["cycles"], median=True)
             if row["runs"] > 1:
@@ -610,14 +656,21 @@ def markdown(results: list, instances: list, configs: list) -> str:
                     else f" (all {row['runs']} runs)"
                 )
             delta = "-"
-            if baseline is not None and row["cycles"]:
+            if (
+                baseline is not None
+                and row["all_valid"]
+                and row["contract"] == rows[0]["contract"]
+                and all(row["contract"])
+            ):
                 deltas = [c - baseline for c in row["cycles"]]
                 delta = "0" if set(deltas) == {0} else _spread(deltas, "{:+d}")
             valid = "PROVED, PASSED" if row["all_valid"] else f"NO ({row['invalid_runs']} of {row['runs']} not valid)"
-            notes = " (wall-clock limit hit: invalid)" if row["wall_clock_limit_hit"] else ""
+            notes = " " + ", ".join(row["incomplete"]) if row["incomplete"] else ""
+            contracts = " / ".join(name or "unknown" for name in row["contract"])
             name = row["config"] + ("" if row["deterministic"] else " (not reproducible)")
             lines.append(
-                f"| {name} | {cycles} | {delta} | {', '.join(row['status'])} | {_spread(row['lb_cycles'])} "
+                f"| {name} | {cycles} | {delta} | {_spread(row['scheduled_cycles'])} | {contracts} "
+                f"| {', '.join(row['status'])} | {_spread(row['lb_cycles'])} "
                 f"| {', '.join(row['lb_scope']) or '-'} "
                 f"| {_spread(row['capacity_floor'])} "
                 f"| {_spread(row['final_incumbent_dtime_estimate'], '{:.1f}')} "
@@ -632,7 +685,9 @@ def markdown(results: list, instances: list, configs: list) -> str:
         lines.append(f"- `{name}`: `{options or '(defaults)'}`")
     lines.append("")
     lines.append(
-        "Columns: *Cycles* is the schedule length of the validated kernel. *Bound* is the solver's "
+        "Simulator cycles include standalone pause bundles and skip empty bundles. Only valid rows "
+        "with matching known contracts get deltas. Scheduled ticks count the solver's makespan. "
+        "*Bound* is the solver's "
         "lower bound for the ops this run emitted, inside the model's domains; it is not a bound on "
         "the problem. *Floor* is the capacity floor of scripts.schedule_report for the emitted ops. "
         "*Final incumbent at* is when the final makespan was first reached: wall seconds from the "
@@ -781,6 +836,18 @@ def main(argv=None) -> int:
                         f"{saved.get('options')!r} and budget {saved.get('budget')}, not {name!r} with "
                         f"{options!r} and {instance['budget']}; rerun it or use another --out-dir"
                     )
+                if not cycle_metric.is_current(saved):
+                    # An older ablation's cycles were scheduled ticks. No paired log means
+                    # neither the simulator score nor completion can be established.
+                    # In this producer "schedule" is a filename, not a legacy cycle count.
+                    saved = {**saved, **cycle_metric.migrate(saved, legacy="scheduled")}
+                    log_path = out_dir / f"{cell_stem(instance, name, repeat)}.log"
+                    if log_path.is_file():
+                        metrics = logged_metrics(log_path.read_text(errors="replace"))
+                        metrics["wall_clock_limit_hit"] |= bool(saved.get("wall_clock_limit_hit"))
+                        saved.update(metrics)
+                    else:
+                        saved["incomplete_stop"] = "missing legacy log"
                 results.append(saved)
     else:
 
@@ -788,10 +855,10 @@ def main(argv=None) -> int:
             instance, name, options, repeat = cell
             result = run_cell(instance, name, options, repeat, out_dir, args.time_limit, args.force, build)
             valid = "ok" if is_valid_measurement(result) else "NOT A VALID MEASUREMENT"
-            bound = verified_bound(result, result.get("cycles"))
+            bound = verified_bound(result, result.get("scheduled_cycles"))
             print(
-                f"{result['instance']:>9} {name:<32} run {repeat}: cycles={result.get('cycles')} "
-                f"status={proved_status(result)} lb={bound[0] if bound else '-'} "
+                f"{result['instance']:>9} {name:<32} run {repeat}: simulator_cycles={result.get('cycles')} "
+                f"scheduled_ticks={result.get('scheduled_cycles')} status={proved_status(result)} lb={bound[0] if bound else '-'} "
                 f"scope={bound[1] if bound else '-'} "
                 f"dtime={result.get('deterministic_time')} wall={result.get('solver_walltime')} {valid}",
                 flush=True,
@@ -820,7 +887,7 @@ def main(argv=None) -> int:
     print(f"Wrote {json_path} and {md_path}")
     invalid = [r for r in results if not is_valid_measurement(r)]
     if invalid:
-        print(f"{len(invalid)} run(s) did not produce a validated kernel:")
+        print(f"{len(invalid)} run(s) did not produce a valid measurement:")
         for r in invalid:
             print(f"  {r['instance']} {r['config']} run {r['repeat']}: see {out_dir / r['log']}")
     return 1 if invalid else 0
