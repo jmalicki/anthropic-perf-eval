@@ -36,7 +36,11 @@ python3 scripts/audit_ablation_runs.py build/compare
 Match seeds, workers, input, contracts and total deterministic budget. Record actual consumption.
 The ablation runner defaults to solver seed 1, graded execution and frame-preserving memory.
 Format 2 results use `cycles` for the simulator and `scheduled_cycles` for the solver schedule.
-Bounds are in scheduled ticks. Old cells need a paired log to recover missing simulator scores.
+Bounds are in scheduled ticks. Editing a plan in place invalidates cached solves.
+For legacy cells, `--report-only` requires a validated log matching the saved workload, options,
+budget, deterministic time and schedule. A newer log can belong to an interrupted rerun, so the
+report leaves that score blank. Use the auditor to inspect the raw evidence. Repeats with mixed
+execution or memory contracts receive no combined score or delta.
 An early or backstop stop is incomplete even if the kernel validates. The auditor flags budget
 overshoots above 25% for review and exits 1 on concerns or unrecognized logs. It does not run a
 solver or certify a result. Use `--json` for all rows.

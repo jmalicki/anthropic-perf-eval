@@ -222,7 +222,7 @@ def test_standard_configs_are_valid_cli_options():
         json.loads(kwargs["run_options_json"])  # tuning accepted by Rust
 
 
-def test_end_to_end_small_instance(tmp_path):
+def test_end_to_end_small_instance(tmp_path, monkeypatch):
     """Two configurations on a tiny instance: results are saved, reused, and tabulated."""
     argv = [
         "--instances",
@@ -258,12 +258,9 @@ def test_end_to_end_small_instance(tmp_path):
     assert ablation.main(argv) == 0
     assert (tmp_path / "2r_b16__baseline.log").stat().st_mtime_ns == stamp
     # A different scheduler_rs build invalidates the saved cells.
-    real = ablation.extension_fingerprint
-    try:
-        ablation.extension_fingerprint = lambda: "another-build"
+    with monkeypatch.context() as patch:
+        patch.setattr(ablation, "extension_fingerprint", lambda: "another-build")
         assert ablation.main(argv[:2] + ["--config", "baseline:"] + argv[6:]) == 0
-    finally:
-        ablation.extension_fingerprint = real
     assert (tmp_path / "2r_b16__baseline.log").stat().st_mtime_ns != stamp
     assert ablation.main(argv + ["--report-only"]) == 0
     # A saved cell measured with another budget is refused, not relabelled.
@@ -304,7 +301,8 @@ def test_one_validity_rule_everywhere():
     instances = [ablation.parse_instance("2x256", 20.0)]
     cell = _cell("baseline", 193, returncode=0, wall_clock_limit_hit=True)
     table = ablation.markdown([cell], instances, [("baseline", "")])
-    assert "193 INVALID" in table and "NO (1 of 1 not valid)" in table
+    assert "- INVALID" in table and "NO (1 of 1 not valid)" in table
+    assert "| baseline | - | - |" in table
 
 
 def test_saved_cell_of_another_configuration_is_not_reused(tmp_path, monkeypatch):
@@ -386,7 +384,64 @@ def test_legacy_report_requires_explicit_simulator_score(tmp_path):
     path = tmp_path / "cpsat_ablation.json"
     row = json.loads(path.read_text())["results"][0]
     assert row["cycles"] is None and row["scheduled_cycles"] == 193
-    (tmp_path / saved["log"]).write_text("  Cycles: 193\n  Simulator cycles: 195 (including pauses)\n")
+    log_path = tmp_path / saved["log"]
+    result_path = tmp_path / "2r_b256__base.result.json"
+    log = (
+        "Command: python generate_ssa_kernel.py --save-kernel 2r_b256__base.kernel.json\n"
+        "forest_height=10, batch_size=256, rounds=2\n"
+        "Parameters: max_deterministic_time: 60\n"
+        "deterministic_time: 60\n"
+        "  Cycles: 193\n  Simulator cycles: 195 (including pauses)\n"
+        "  PROVED - every store matches the SSA program for all inputs\n"
+        "  PASSED - kernel produces correct output\n"
+    )
+    for bad in (
+        log.replace("PASSED", "FAILED"),
+        log.replace("193", "190"),
+        log.replace("deterministic_time: 60\n  Cycles", "deterministic_time: 59\n  Cycles"),
+        log.replace("max_deterministic_time: 60", "max_deterministic_time: 59"),
+        log.replace(".kernel.json", ".kernel.json --no-pause"),
+    ):
+        log_path.write_text(bad)
+        result_path.touch()
+        assert ablation.main(argv) == 1
+        assert json.loads(path.read_text())["results"][0]["cycles"] is None
+    log_path.write_text(log)
+    result_path.touch()
     assert ablation.main(argv) == 0
     row = json.loads(path.read_text())["results"][0]
     assert row["cycles"] == 195 and row["scheduled_cycles"] == 193
+    # A new invocation overwrote the log before it could replace the result.
+    os.utime(log_path, (result_path.stat().st_mtime + 2,) * 2)
+    assert ablation.main(argv) == 1
+
+
+def test_mixed_contract_repeats_have_no_score_or_delta(tmp_path):
+    options = "--no-cpsat-interleave"
+    for repeat, contract in enumerate(("graded", "per-yield-wrapped")):
+        cell = _cell("base", 193 + 2 * repeat, repeat, False, options=options, budget=60, execution_contract=contract)
+        stem = ablation.cell_stem({"name": cell["instance"]}, "base", repeat)
+        (tmp_path / f"{stem}.result.json").write_text(json.dumps(cell))
+    argv = ["--report-only", "--instances", "2x256@60", "--config", f"base:{options}", "--out-dir", str(tmp_path)]
+    assert ablation.main(argv + ["--nondeterministic-repeats", "2"]) == 1
+    table = (tmp_path / "cpsat_ablation.md").read_text()
+    assert "| base (not reproducible) | - | - |" in table
+    assert "MIXED CONTRACTS" in table
+
+
+@pytest.mark.parametrize("arg", ["--emission-plan ", "--transform-plan="])
+def test_replacing_plan_in_place_invalidates_cache(tmp_path, monkeypatch, arg):
+    plan = tmp_path / "plan.json"
+    instance = ablation.parse_instance("2x16@0.3", 20.0)
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        return ablation.subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(ablation.subprocess, "run", fake_run)
+    monkeypatch.setattr(ablation, "is_valid_measurement", lambda result: True)
+    for contents in ("[]", "[]", "[1]"):
+        plan.write_text(contents)
+        ablation.run_cell(instance, "base", arg + str(plan), 0, tmp_path, 100, False, "build")
+    assert len(calls) == 2

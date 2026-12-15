@@ -20,7 +20,7 @@ simulator cycles. Solver bounds, greedy hints and incumbents are in scheduled ti
 An instance is ROUNDSxBATCH, optionally with its own budget: 16x256@60.
 
 Finished cells are kept in the output directory and reused on the next invocation (same
-instance, configuration options, budget and scheduler_rs build), so a study can be extended
+instance, configuration options, input file contents, budget and scheduler_rs build), so a study can be extended
 or resumed. Rebuilding scheduler_rs invalidates them: the key includes a hash of the installed
 extension.
 Configurations that switch interleaved search off with more than one worker are not
@@ -51,7 +51,7 @@ if str(ROOT) not in sys.path:
 
 from scripts.ablation_proof import verified_bound  # noqa: E402
 from scripts import cycle_metric, schedule_report  # noqa: E402
-from scripts.audit_ablation_runs import stop_reason  # noqa: E402
+from scripts.audit_ablation_runs import parse_run, stop_reason  # noqa: E402
 from scripts.run_ablation import _parse_validation, parse_arm  # noqa: E402
 
 DEFAULT_INSTANCES = "2x256,3x256,4x64,4x256,6x64"
@@ -425,7 +425,7 @@ def analyse_run(log: str, schedule_path: Path, returncode: int, elapsed: float) 
         # Longest single task of an LP subsolver (deterministic time); with one task per LP
         # worker in a short solve this is its first task.
         "lp_longest_task_dtime": round(max(lp_tasks.values()), 2) if lp_tasks else None,
-        "lp_longest_task_worker": max(lp_tasks, key=lp_tasks.get) if lp_tasks else None,
+        "lp_longest_task_worker": max(lp_tasks, key=lp_tasks.__getitem__) if lp_tasks else None,
         **parse_bounds(solve_log, scale),
     }
     greedy = re.search(r"\(greedy was (\d+)\)", log)
@@ -467,6 +467,31 @@ def analyse_run(log: str, schedule_path: Path, returncode: int, elapsed: float) 
     return result
 
 
+def input_fingerprints(options: str) -> dict:
+    """Resolve file-valued generator options in the subprocess working directory."""
+    file_options = (
+        "--emission-plan",
+        "--transform-plan",
+        "--choice-restrictions",
+        "--cpsat-makespan-lower-bound",
+        "--address-forms",
+    )
+    hashes = {}
+    args = shlex.split(options)
+    for i, arg in enumerate(args):
+        name, sep, value = arg.partition("=")
+        if not name.startswith("--") or not any(option.startswith(name) for option in file_options):
+            continue
+        if not sep and i + 1 < len(args):
+            value = args[i + 1]
+        if not value or value.lstrip().startswith("{"):  # inline --address-forms is already in options
+            continue
+        path = ROOT / value
+        if path.is_file():
+            hashes[value] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashes
+
+
 def run_cell(
     instance: dict,
     config_name: str,
@@ -485,7 +510,8 @@ def run_cell(
         "log": out_dir / f"{stem}.log",
         "result": out_dir / f"{stem}.result.json",
     }
-    inputs = [cycle_metric.CYCLE_FORMAT, BENCHMARK_DEFAULTS, instance, options, build]
+    fingerprints = input_fingerprints(options)
+    inputs = [cycle_metric.CYCLE_FORMAT, BENCHMARK_DEFAULTS, instance, options, build, fingerprints]
     key = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()[:16]
     if paths["result"].exists() and not force:
         with open(paths["result"]) as f:
@@ -505,6 +531,7 @@ def run_cell(
     log = paths["log"].read_text(errors="replace")
     result = {
         "key": key,
+        "input_sha256": fingerprints,
         "instance": instance["name"],
         "rounds": instance["rounds"],
         "batch_size": instance["batch_size"],
@@ -554,7 +581,9 @@ def proved_status(result: dict):
 
 def summarise(cells: list) -> dict:
     """Collapse the repeats of one (instance, configuration) into one table row."""
-    ok = [c for c in cells if c.get("scheduled_cycles") is not None]
+    contracts = {(c.get("execution_contract"), c.get("memory_contract")) for c in cells}
+    mixed = len(contracts) > 1
+    ok = [c for c in cells if is_valid_measurement(c)]
     first = cells[0]
     scoped_bounds = [bound for c in ok if (bound := verified_bound(c, c["scheduled_cycles"]))]
     return {
@@ -562,9 +591,10 @@ def summarise(cells: list) -> dict:
         "options": first["options"],
         "runs": len(cells),
         "deterministic": first["deterministic"],
-        "cycles": [c["cycles"] for c in ok if c.get("cycles") is not None],
+        "cycles": [] if mixed else [c["cycles"] for c in ok],
         "scheduled_cycles": [c["scheduled_cycles"] for c in ok],
-        "contract": (first.get("execution_contract"), first.get("memory_contract")),
+        "contract": (None, None) if mixed else next(iter(contracts)),
+        "mixed": mixed,
         "incomplete": sorted({c["incomplete_stop"] for c in cells if c.get("incomplete_stop")}),
         "status": sorted({proved_status(c) or "?" for c in cells}),
         "lb_cycles": [bound for bound, _ in scoped_bounds],
@@ -576,9 +606,9 @@ def summarise(cells: list) -> dict:
         "deterministic_time": [c.get("deterministic_time") for c in cells],
         "solver_walltime": [c.get("solver_walltime") for c in cells],
         "peak_live_words": [c.get("peak_live_words") for c in ok],
-        "all_valid": bool(ok) and len(ok) == len(cells) and all(is_valid_measurement(c) for c in cells),
+        "all_valid": not mixed and len(ok) == len(cells),
         "failed_runs": len(cells) - len(ok),
-        "invalid_runs": sum(1 for c in cells if not is_valid_measurement(c)),
+        "invalid_runs": len(cells) - len(ok),
         "wall_clock_limit_hit": any(c.get("wall_clock_limit_hit") for c in cells),
     }
 
@@ -605,9 +635,9 @@ def summary_matrix(by_cell: dict, instances: list, configs: list) -> list:
                 continue
             summary = summarise(cells)
             text = _spread(summary["cycles"], median=True)
-            if "OPTIMAL" in summary["status"]:
-                text += " (optimal)" if summary["status"] == ["OPTIMAL"] else " (some optimal)"
-            if not summary["all_valid"]:
+            if summary["mixed"]:
+                text = "MIXED CONTRACTS"
+            elif not summary["all_valid"]:
                 text += " INVALID"
             row.append(text)
         label = name + ("" if not is_nondeterministic(options) else " (not reproducible)")
@@ -625,8 +655,8 @@ def markdown(results: list, instances: list, configs: list) -> str:
     lines += summary_matrix(by_cell, instances, configs)
     lines += [
         "",
-        'Non-reproducible configurations show min / median / max over their runs. "optimal" is '
-        "optimal for the emitted ops inside the model's domains, not for the problem.",
+        "Non-reproducible configurations show min / median / max over valid runs. "
+        "OPTIMAL applies to the schedule for the emitted ops inside the model's domains.",
         "",
     ]
     for instance in instances:
@@ -649,7 +679,7 @@ def markdown(results: list, instances: list, configs: list) -> str:
         lines.append("|" + "---|" * 15)
         for row in rows:
             cycles = _spread(row["cycles"], median=True)
-            if row["runs"] > 1:
+            if row["runs"] > 1 and row["all_valid"]:
                 cycles += (
                     f" (min / median / max of {row['runs']} runs)"
                     if len(set(row["cycles"])) > 1
@@ -667,6 +697,9 @@ def markdown(results: list, instances: list, configs: list) -> str:
             valid = "PROVED, PASSED" if row["all_valid"] else f"NO ({row['invalid_runs']} of {row['runs']} not valid)"
             notes = " " + ", ".join(row["incomplete"]) if row["incomplete"] else ""
             contracts = " / ".join(name or "unknown" for name in row["contract"])
+            if row["mixed"]:
+                contracts = "mixed"
+                valid = "NO (mixed contracts)"
             name = row["config"] + ("" if row["deterministic"] else " (not reproducible)")
             lines.append(
                 f"| {name} | {cycles} | {delta} | {_spread(row['scheduled_cycles'])} | {contracts} "
@@ -701,6 +734,43 @@ def markdown(results: list, instances: list, configs: list) -> str:
 # ----------------------------------------------------------------------------
 # Main
 # ----------------------------------------------------------------------------
+
+
+def legacy_result(saved: dict, path: Path, instance: dict) -> dict:
+    """Old logs had no digest. Check the run identity and proof before using a score."""
+    # Keep the schedule filename, which cycle_metric treats as a legacy count in other producers.
+    result = {**saved, **cycle_metric.migrate(saved, legacy="scheduled"), "cycles": None}
+    log_path = path.with_suffix("").with_suffix(".log")
+    if not log_path.is_file():
+        return dict(result, incomplete_stop="missing legacy log")
+    log = log_path.read_text(errors="replace")
+    evidence = parse_run(log, None)
+    try:
+        command = shlex.split(log.partition("\n")[0])
+        kernel = command.index("--save-kernel") + 1
+        expected_kernel = log_path.with_suffix(".kernel.json").name
+        same_options = Path(command[kernel]).name == expected_kernel and command[kernel + 1 :] == shlex.split(
+            saved["options"]
+        )
+    except (ValueError, IndexError):
+        same_options = False
+    if (
+        not same_options
+        or log_path.stat().st_mtime_ns > path.stat().st_mtime_ns
+        or evidence["flags"]
+        or evidence["rounds"] != instance["rounds"]
+        or evidence["batch"] != instance["batch_size"]
+        or evidence["budget"] != instance["budget"]
+        or evidence["schedule"] != result.get("scheduled_cycles")
+        or evidence["consumed"] is None
+        or evidence["consumed"] != saved.get("deterministic_time")
+        or evidence["simulator"] is None
+    ):
+        return dict(result, incomplete_stop=stop_reason(log) or "unverified legacy log")
+    result.update(
+        cycles=evidence["simulator"], execution_contract=evidence["execution"], memory_contract=evidence["memory"]
+    )
+    return result
 
 
 def main(argv=None) -> int:
@@ -827,7 +897,9 @@ def main(argv=None) -> int:
                 with open(path) as f:
                     saved = json.load(f)
                 if (
-                    saved.get("config") != name
+                    saved.get("instance") != instance["name"]
+                    or saved.get("repeat") != repeat
+                    or saved.get("config") != name
                     or saved.get("options") != options
                     or saved.get("budget") != instance["budget"]
                 ):
@@ -837,17 +909,7 @@ def main(argv=None) -> int:
                         f"{options!r} and {instance['budget']}; rerun it or use another --out-dir"
                     )
                 if not cycle_metric.is_current(saved):
-                    # An older ablation's cycles were scheduled ticks. No paired log means
-                    # neither the simulator score nor completion can be established.
-                    # In this producer "schedule" is a filename, not a legacy cycle count.
-                    saved = {**saved, **cycle_metric.migrate(saved, legacy="scheduled")}
-                    log_path = out_dir / f"{cell_stem(instance, name, repeat)}.log"
-                    if log_path.is_file():
-                        metrics = logged_metrics(log_path.read_text(errors="replace"))
-                        metrics["wall_clock_limit_hit"] |= bool(saved.get("wall_clock_limit_hit"))
-                        saved.update(metrics)
-                    else:
-                        saved["incomplete_stop"] = "missing legacy log"
+                    saved = legacy_result(saved, path, instance)
                 results.append(saved)
     else:
 
@@ -889,8 +951,15 @@ def main(argv=None) -> int:
     if invalid:
         print(f"{len(invalid)} run(s) did not produce a valid measurement:")
         for r in invalid:
-            print(f"  {r['instance']} {r['config']} run {r['repeat']}: see {out_dir / r['log']}")
-    return 1 if invalid else 0
+            print(f"  {r['instance']} {r['config']} run {r['repeat']}: see {out_dir / r.get('log', '')}")
+    contracts = {}
+    for row in results:
+        key = (row["instance"], row["config"])
+        contracts.setdefault(key, set()).add((row.get("execution_contract"), row.get("memory_contract")))
+    mixed = [key for key, values in contracts.items() if len(values) > 1]
+    for instance_name, config_name in mixed:
+        print(f"{instance_name} {config_name}: mixed execution or memory contracts across repeats")
+    return 1 if invalid or mixed else 0
 
 
 if __name__ == "__main__":
