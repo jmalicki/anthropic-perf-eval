@@ -1,12 +1,31 @@
-# Automatic selection before greedy scheduling
+# Automatic selection before scheduling
 
-The three switches are independent and off by default. Run the full search from a release build of the scheduler with the `cpsat` feature.
+The three switches are independent and off by default. The phases screen candidates with greedy scheduling. The final build uses the requested scheduler. Use a release build of the scheduler with the `cpsat` feature and run under a project build slot. To keep the greedy placement, run the following command.
 
 ```sh
 uv run python generate_ssa_kernel.py --use-greedy --auto-phase1 --auto-phase2 --auto-phase3 \
   --validate --output-json auto.schedule.json --save-kernel auto.kernel.json
 sh scripts/check_upstream.sh --strict --kernel auto.kernel.json
 ```
+
+## Whole-kernel CP-SAT after selection
+
+Omit `--use-greedy` to schedule the winner with CP-SAT. The compiler generates the candidates and the starting schedule from the benchmark input. The final solve needs no external schedule, layout or plan.
+
+```sh
+uv run python generate_ssa_kernel.py --auto-phase1 --auto-phase2 --auto-phase3 \
+  --cpsat-deterministic-time 60 --cpsat-time-limit 14400 \
+  --validate --output-json final.schedule.json --save-kernel final.kernel.json
+sh scripts/check_upstream.sh --strict --kernel final.kernel.json
+uv run python -m scripts.memory_contract_report --kernel final.kernel.json \
+  --contract frame-preserving --layouts all --enforce
+```
+
+Only the winner goes through the final scheduler. Automatic selection enables per-lane split-shift hints and defaults to policy-only bounds for the greedy start so the solver can use the winning placement. Explicit `--cpsat-greedy-bounds full` can change that start. `--greedy-full-bounds` applies to both screening and the start. With all three phases off, the usual solver defaults still apply.
+
+The packet shortlists each have a separate `--auto-dtime` allowance. The final scheduling budget comes from `--cpsat-deterministic-time`. Record the solver's actual `deterministic_time` from the response summary. Interleaved search can exceed the requested budget in a single batch. The wall time is only a backstop. A run that hits it is incomplete.
+
+## Greedy ablation
 
 For a cumulative ablation, run the following under the project's build slot. Omit any phase or use its explicit `--no-auto-phaseN` spelling to disable it. For example, compare `--auto-phase1 --auto-phase3` against the last arm to isolate Phase 2.
 
@@ -48,6 +67,6 @@ Phases 2 and 3 each run a separate small CP-SAT model on costs from unplaced pro
 
 `--auto-shortlist` defaults to six distinct proposals per packet phase. `--auto-dtime` defaults to two deterministic units **total per packet phase**, shared across successive solves. It excludes SSA enumeration, native greedy builds and validation. The Python solver runs in a child process to keep the two OR-Tools libraries separate. A proposal estimate can be optimistic or pessimistic. It is never an exclusion or a proof about the final schedule. When no proposal is available the previous program survives.
 
-All placements use the native greedy compiler. A scratch refusal discards only that trial. Ties keep the first candidate, starting with the caller's build. Only the overall winner is rebuilt with the requested export and validation. The switches do not invoke a scheduling solve, physical retiming or tape passes.
+All screening placements use the native greedy compiler. A scratch refusal discards only that trial. Ties keep the first candidate, starting with the caller's build. Only the overall winner is rebuilt with the requested scheduler, export and validation. The phase switches do not enable physical retiming or tape passes.
 
-The scheduler JSON contains the effective options and `run_options.auto_baseline` for the original values of varied fields. Each enabled `run_options.auto_phaseN` contains a zero-based `selected` index and `trials` with option changes relative to the original caller. The packet reports include their complete catalogue, refusals, proposals, solver status and consumed deterministic time. Read `trials[selected].cycles` for simulator cycles. The ablation runner reports `simulator_cycles` separately for successful arms and compares them when available. Its `makespan` field measures scheduled ticks and may differ if the tape has empty or pause bundles.
+The scheduler JSON contains the effective options and `run_options.auto_baseline` for the original values of varied fields. Each enabled `run_options.auto_phaseN` contains a zero-based `selected` index and `trials` with option changes relative to the original caller. The packet reports include their complete catalogue, refusals, proposals, solver status and consumed deterministic time. When a trial succeeds, `trials[selected].cycles` gives its greedy simulator score. The final solver can change the schedule. Use the upstream simulator for the final score and the schedule JSON for scheduled ticks and lower bounds. The ablation runner reports `simulator_cycles` separately for successful arms and compares them when available. Its `makespan` field measures scheduled ticks and may differ if the tape has empty or pause bundles.
