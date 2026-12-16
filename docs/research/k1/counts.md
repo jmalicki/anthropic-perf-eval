@@ -1,8 +1,10 @@
 # Can Stage 1 prove useful implementation counts beyond the static floor?
 
-**Yes for shift counts. We found no reduction in time to a schedule or an optimality proof.** The original [K1 experiment](README.md) compared against models without the optional Rust floor. The existing `--cpsat-makespan-rows floor` already reaches 34, 71, 127 and 1,087 on the four shaped exports. These are the controls here. The count experiment runs separately, with no compiler, solver or default changes.
+**Yes for shift counts. We found no reduction in time to a schedule or an optimality proof.** This recheck uses the default floor from [#952](https://github.com/jmalicki/anthropic-perf-eval/pull/952) at `58ff88cff`. The [original experiment](README.md) used a disabled floor. The default already reaches 34, 71, 127 and 1,087 on the four shaped exports. Both arms retain it. The count experiment runs separately, with no compiler, solver or default changes.
 
 [Count proofs by family](counts.csv) · [Search, root and negation probes](count-solves.csv) · [Stage 1](../../../scripts/research/reduction_counts.py) · [Proof lemmas](../../../verification/resource_window.py) · [Tests](../../../tests/test_reduction_counts.py)
+
+All four shaped default exports matched the earlier explicit-floor exports byte for byte. Removing the single floor row reproduced each disabled-floor export. All 11 historical window receipts replayed against the corresponding sources. The 18 matched shaped searches, six root probes and nine negation probes reproduced their earlier model hashes, solver outcomes, branches and conflicts.
 
 ## What transfers
 
@@ -45,17 +47,19 @@ All 18 shaped runs returned UNKNOWN. Neither arm found a witness or excluded its
 
 | Rounds | Presolved variables | Presolved rows, base → counts | Median branches | Median conflicts | Peak worker MiB |
 |---|---:|---:|---:|---:|---:|
-| 2 | 1882 | 7201 → 7202 | 21570 → 23202 | 634 → 735 | 171 → 170 |
-| 4 | 4823 | 16315 → 16316 | 7731 → 5337 | 294 → 265 | 389 → 390 |
-| 6 | 7439 | 26651 → 26651 | 6534 → 6540 | 521 → 520 | 397 → 398 |
+| 2 | 1882 | 7201 → 7202 | 21570 → 23202 | 634 → 735 | 170 → 169 |
+| 4 | 4823 | 16315 → 16316 | 7731 → 5337 | 294 → 265 | 389 → 389 |
+| 6 | 7439 | 26651 → 26651 | 6534 → 6540 | 521 → 520 | 399 → 398 |
 
-Fewer branches in a censored run need not mean less work. The [archived sorted 3×16](../cpsat-lab-lane-channel/README.md) supplies a completed control. At M ≤ 53 all six runs proved 53 with identical per-seed branches and conflicts. Median deterministic time to proof was 0.398442 versus 0.398518 including Stage 1. Each of the six solutions replayed against all 1,488 coordinates of the original model and passed symbolic, reference and sampled frame checks. Each executed in **55 simulator cycles**, including two pause bundles. The historical model has restricted issue domains, so this comparison applies only to that scope. As a separate check, the three stored [floor-decision assignments](../native-proof-strength/floor-decision-search.md) at 53 and 79 ticks satisfied both the original capped rows and the new count budgets.
+Fewer branches in a censored run need not mean less work. For a completed control we regenerated the sorted 3×16 graph with the default floor and no greedy issue cap. At M ≤ 53 all six runs proved 53 with identical per-seed branches and conflicts. Median deterministic effort to proof was **0.306884 versus 0.306959** including Stage 1. Each solution replayed against all 1,488 coordinates of the fresh source and passed symbolic, reference and sampled frame checks. Each executed in **53 simulator cycles** under graded execution.
+
+The previous archived control used narrower clock domains and two pause bundles. It measured 55 simulator cycles for 53 scheduled ticks. The difference comes from the execution contract. All three stored [floor-decision assignments](../native-proof-strength/floor-decision-search.md) at 53 and 79 ticks satisfied the new capped models and their count budgets. The first 79-tick assignment has nine shifts and the second has fourteen. Neither supplied a hint to the count solver.
 
 **Recommendation.** Keep count projection experimental. Its clearest use is answering conditional count queries about shifts. Global counts leave many ways to distribute the same work. Before adding more rows to the detailed solver, test smaller groups whose implementation choices compete for the same local time windows.
 
 ## Reproduction
 
-Use the [K1 export recipe](README.md#reproduction) with explicit `--cpsat-makespan-rows floor` for shaped 2, 4, 6 and 16. Use `none` for the two sub-floor controls. The archived sources are `native-proof-strength/native-control.pb.gz`, `cpsat-lab-lane-channel/sorted-3r-b16.pb.gz` and `cpsat-lab-reduced/native-model.pb.gz` under docs/research. Decompress before use. All source hashes are in the CSV.
+Use the [K1 export recipe](README.md#reproduction) **omitting** `--debug-ablation disable-makespan-floor` for shaped 2, 4, 6 and 16. Keep the debug flag only for the two historical sub-floor controls at 33 and 70. Decompress `docs/research/native-proof-strength/native-control.pb.gz` for the archived 883 graph. For the 3×16 and 5×32 controls, generate fresh exports using the sorted and native [#952 replay recipes](../native-proof-strength/floor_decision_replay.py) with one worker and a pure makespan objective. All source hashes are in the CSV.
 
 Run these commands under solver slot S with a fresh output directory. Replace the target, seed and source for each case. The counts command accepts `--refinements 0` for the initial relaxation only. A lifted proof emits `lifted.pb` in place of `counts.pb`.
 
@@ -77,4 +81,10 @@ done
 
 For root diagnostics use `--root --seed 0 --budget 1` on each arm. For each count row [L,H] over n bits, append the side [0,L−1] or [H+1,n] alone to base.pb if nonempty, and run the negation probe above. No full-size detailed solve is needed.
 
-For the completed control use the sorted 3×16 archive with T = 53. For each solution copy the original archived bytes to model.pb and the full solution vector to solution.json in a fresh replay directory. Use CPSAT_REPLAY_DIR pointing there with `generate_ssa_kernel.py --forest-height 4 --batch-size 16 --rounds 3 --cpsat-lane-model sorted --cpsat-random-seed 0 --cpsat-makespan-rows none --cpsat-workers 1 --cpsat-deterministic-time 1 --cpsat-objective makespan --execution-contract per-yield-wrapped --cpsat-greedy-alap-slack 15 --validate` under a build slot. The slack reproduces the historical archive only. Never use the fixed-vector replay as an optimality proof.
+For the completed control export the sorted 3×16 graph with the command below, setting `CPSAT_EXPORT_ONLY=1` and `CPSAT_EXPORT_MODEL` to a fresh path. Use T = 53. For each replay copy that unmodified export to model.pb and the solution vector to solution.json in a fresh replay directory, unset the export variables and set `CPSAT_REPLAY_DIR` to that directory. Use a build slot for both export and replay.
+
+```bash
+.venv/bin/python generate_ssa_kernel.py --forest-height 4 --batch-size 16 --rounds 3 \
+  --cpsat-lane-model sorted --cpsat-random-seed 0 --cpsat-workers 1 \
+  --cpsat-deterministic-time 1 --cpsat-objective makespan --validate
+```

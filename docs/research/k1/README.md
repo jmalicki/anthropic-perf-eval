@@ -1,6 +1,6 @@
 # Certified choice budgets from issue windows
 
-**[Follow-up with the existing Rust floor enabled](counts.md)** found narrower shift ranges but no demonstrated scheduling speedup. The floor alone matches or beats both deadline proofs below.
+**[Follow-up on the default Rust floor in #952](counts.md)** found narrower shift ranges but no demonstrated scheduling speedup. The floor alone matches or beats both deadline proofs below.
 
 **Original experiment with the floor disabled.** On the two-round, batch-64 export it proves a floor of **34 scheduled ticks** with two incompatible resource budgets. At the same deadline of 33 the original model stayed undecided for three seeds. At four rounds the baseline already proved 68 impossible, and nobody resolved 69. The evidence supports keeping this pass experimental.
 
@@ -96,7 +96,7 @@ For the 18 goal hits at T = 52 and 105 (Base, Dates, Windows × three seeds × t
 
 ### Reproduction
 
-From the repository root at the study revision, use fresh output directories. Run builds, exports, tests and native replay under `scripts/build_slot.py run --slot any-build`, and exported-model solves and probes under `--slot S`. Build once with `./scripts/build_scheduler_rs.sh --release`. The export-only hook intentionally exits with an error. Require the literal success message and a fresh file. Rounds 2/4/6 use batch 64, round 16 uses 256. For the separate native control decompress `docs/research/native-proof-strength/native-control.pb.gz` to `model.pb`.
+To reproduce this historical control on [#952](https://github.com/jmalicki/anthropic-perf-eval/pull/952), disable the default floor with the debug flag shown below. Use fresh output directories. Run builds, exports, tests and native replay under `scripts/build_slot.py run --slot any-build`, and exported-model solves and probes under `--slot S`. Build once with `./scripts/build_scheduler_rs.sh --release`. The export-only hook intentionally exits with an error. Require the literal success message and a fresh file. Rounds 2/4/6 use batch 64, round 16 uses 256. For the separate native control decompress `docs/research/native-proof-strength/native-control.pb.gz` to `model.pb`.
 
 ```bash
 set -eu
@@ -105,7 +105,7 @@ d=build/k1-demo
 args=(--rounds 2 --batch-size 64 --greedy-barriers none --greedy-priority wavefront
       --greedy-split-shift --pressure-inflation-threshold 0.95 --merge-hash-stages
       --index-form mirrored --cached-select bits --cpsat-split-shift-hint
-      --cpsat-greedy-bounds policy-only --cpsat-objective makespan --cpsat-workers 1 --cpsat-makespan-rows none)
+      --cpsat-greedy-bounds policy-only --cpsat-objective makespan --cpsat-workers 1 --debug-ablation disable-makespan-floor)
 test ! -e "$d/model.pb"
 uv run python scripts/build_slot.py run --slot any-build --who k1 --purpose export --minutes 2 -- \
   env CPSAT_EXPORT_ONLY=1 CPSAT_EXPORT_MODEL="$d/model.pb" .venv/bin/python generate_ssa_kernel.py \
