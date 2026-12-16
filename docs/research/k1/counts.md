@@ -1,6 +1,6 @@
 # Can Stage 1 prove useful implementation counts beyond the static floor?
 
-**Yes for shift counts. We found no reduction in time to a schedule or an optimality proof.** This recheck uses the default floor from [#952](https://github.com/jmalicki/anthropic-perf-eval/pull/952) at `58ff88cff`. The [original experiment](README.md) used a disabled floor. The default already reaches 34, 71, 127 and 1,087 on the four shaped exports. Both arms retain it. The count experiment runs separately, with no compiler, solver or default changes.
+**Yes for shift counts. We found no consistent reduction in time to prove optimality.** This recheck uses the default floor from [#952](https://github.com/jmalicki/anthropic-perf-eval/pull/952) at `58ff88cff`. The [original experiment](README.md) used a disabled floor. The default already reaches 34, 71, 127 and 1,087 on the four shaped exports. Both arms retain it. The count experiment runs separately, with no compiler, solver or default changes.
 
 [Count proofs by family](counts.csv) · [Search, root and negation probes](count-solves.csv) · [Stage 1](../../../scripts/research/reduction_counts.py) · [Proof lemmas](../../../verification/resource_window.py) · [Tests](../../../tests/test_reduction_counts.py)
 
@@ -55,6 +55,24 @@ Fewer branches in a censored run need not mean less work. For a completed contro
 
 The previous archived control used narrower clock domains and two pause bundles. It measured 55 simulator cycles for 53 scheduled ticks. The difference comes from the execution contract. All three stored [floor-decision assignments](../native-proof-strength/floor-decision-search.md) at 53 and 79 ticks satisfied the new capped models and their count budgets. The first 79-tick assignment has nine shifts and the second has fourteen. Neither supplied a hint to the count solver.
 
+## Time to prove an optimum from a greedy start
+
+The floor-target runs above never finished. To measure time to proof, we let both arms optimize from the same **verified greedy start** at a limit of **24 deterministic units** per run. Both retain the default floor, the original greedy hint and the makespan objective. The only common cutoff is M ≤ U, where U is the verified hint's makespan. Since the hint is feasible, this preserves every optimum. The transferred count rows preserve every assignment under that cutoff. We did not use any known optimum to choose a cutoff.
+
+Each instance uses height four, 31 nodes, the default emission, one Python OR-Tools 9.15.6755 worker, linearization level two and zero gaps. The first sweep used seeds 0, 1 and 2. We added seeds 3, 4 and 5 for 4×24 after seeing a change in seed zero. The [per-run CSV](optima.csv) includes source and arm digests, presolve counts, deterministic effort, branches, conflicts and worker RSS. The count arm debits all Stage 1 solver effort against the 24 units. Each optimized vector was also checked against the other arm and replayed on the unmodified source, with symbolic verification, reference values and four sampled frame checks.
+
+| Instance | Greedy U | Proved ticks and simulator cycles | Added rows | Median deterministic units, base → counts |
+|---|---:|---:|---:|---:|
+| 2×32 | 44 | 35 | 2 | 0.296671 → 0.297268 |
+| 3×16 | 63 | 53 | 1 | 0.127743 → 0.127750 |
+| 3×24 | 68 | 54 | 1 | 0.461592 → 0.462110 |
+| 4×16 | 88 | 73 | 0 | 0.618212 → 0.618212 |
+| 4×24 | 96 | 74 | 1 | 4.246138 → 4.233186 |
+
+All 36 runs reached OPTIMAL. **Only one of 18 pairs changed the branch or conflict counts.** At 4×24 seed zero, K1 reduced total deterministic work by 15.5%, from 5.423206 to 4.581356. Each other pair took slightly more work with K1, including the three additional seeds. The small drop in the 4×24 median reflects the change in seed zero's rank. The paired results provide no repeatable speedup.
+
+**Cost and scope.** This offline projection adds no variables to the scheduler. The first four instances used 6–14 tiny Stage 1 solves and transferred zero to two count rows. At 4×24 the 247 resource guards needed at most 17 count variables and 16 rows per solve. The twelve Stage 1 solves used 0.00004732 deterministic units in total. The only transferred row allowed 136 of the 179 eligible operations to shift. The projected upper bound tightens to 102 at M ≤ 73, measured separately. The proof for that stronger row requires its cutoff. A future experiment could activate it conditionally during the proof once the solver has a 74-tick incumbent.
+
 **Recommendation.** Keep count projection experimental. Its clearest use is answering conditional count queries about shifts. Global counts leave many ways to distribute the same work. Before adding more rows to the detailed solver, test smaller groups whose implementation choices compete for the same local time windows.
 
 ## Reproduction
@@ -88,3 +106,5 @@ For the completed control export the sorted 3×16 graph with the command below, 
   --cpsat-lane-model sorted --cpsat-random-seed 0 --cpsat-workers 1 \
   --cpsat-deterministic-time 1 --cpsat-objective makespan --validate
 ```
+
+For the time-to-optimality sweep, export each table instance with `generate_ssa_kernel.py --forest-height 4 --n-nodes 31 --rounds R --batch-size B --cpsat-workers 1 --cpsat-objective makespan --force-zero-gap --cpsat-deterministic-time 24`. Use the same export and replay procedure above without any emission flags. Pass the verified greedy makespan U from the table to `reduction_counts --target`, replace the one-unit total with 24 in both arms including the subtraction for Stage 1, omit `--goal` and include seeds 3–5 for 4×24. Read time to OPTIMAL from the response deterministic time and add the debited Stage 1 cost for counts. To check the separate 4×24 bound at 73, run the count step alone with `--target 73` on its original source. The solver does not use this extra query in the matched runs.
