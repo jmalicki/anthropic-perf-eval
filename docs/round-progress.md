@@ -14,8 +14,10 @@ The scope version is `1` for labels that account for these restrictions. Local-w
 
 ## Automatic makespan floor
 
-2026-12-15, code `58d4f0db2`, OR-Tools 9.15.6755. Each pair uses the same program,
-objective, hint and seed. Both arms proved the same optimum with zero gap.
+2026-12-15, code `58d4f0db2`. The three- and four-round runs used native OR-Tools
+`v9.15.9999`, and the five-round replay used Python OR-Tools `9.15.6755`.
+Each pair uses the same program, objective, hint and seed. Both arms proved the
+same optimum with zero gap.
 Times are deterministic units to **OPTIMAL**. Maxima are over the listed seeds.
 
 | Rounds × batch | Start | Seeds | Optimum | Median, none → auto | Maximum, none → auto |
@@ -41,6 +43,19 @@ and its new default, which adds only `makespan >= 79` from the [mandatory LOAD w
 Both models retain all 3,338 variables and all encoding choices. The floor reduced branches from 1,215
 to zero on every seed. This measures the cost of certifying the supplied schedule. Finding it can
 still dominate a solve from a weaker start.
+
+At six rounds and batch 64 (`4903732db`, native `v9.15.9999`), a depth-two program
+was selected because its greedy schedule already meets the floor. Both arms proved
+148 cycles with byte-identical kernels, 385 peak live words and successful symbolic
+and simulator validation. Seed 1 took 6.29427 deterministic units with `none` and
+0.031292 with `auto`. This single pair isolates proof cost. The generator clamps
+the requested tree reduction depth of 0 to 2.
+
+```sh
+uv run python -m scripts.run_cpsat_ablation --instances 6x64 --budget 32 \
+  --shared-args="--greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --merge-hash-stages --index-form mirrored --cached-select bits --cpsat-split-shift-hint --cpsat-greedy-bounds policy-only --cpsat-objective makespan --cpsat-workers 1 --force-zero-gap --greedy-justify 10 --values-only --select-bit-source path --tree-reduce-max-depth 0 --cpsat-random-seed 1" \
+  --config "none:--cpsat-makespan-rows none" --config "auto:" --out-dir build/floor/6x64
+```
 
 ---
 
