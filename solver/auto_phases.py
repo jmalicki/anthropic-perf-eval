@@ -81,17 +81,38 @@ def choose(options, phases, limit, budget, verbose):
     """Every phase competes against the incumbent. Phase 3 can run without phase 2."""
     metadata = json.loads(options["run_options_json"])
     reports = {}
-    ordinary, ordinary_changes = options, {}
+    # Isolate discovery and screening from the final solve, including any
+    # model-specific tuning and diagnostic outputs. Reapply only the winner's
+    # emission and greedy policy changes to the original scheduler request.
+    trials = dict(
+        options,
+        run_options_json=json.dumps(
+            dict(
+                metadata,
+                use_cpsat=False,
+                window_contract=None,
+                force_zero_gap=False,
+                enable_scratch_tightening=False,
+                cpsat_tuning={},
+            )
+        ),
+        use_cpsat=False,
+        force_zero_gap=None,
+        enable_scratch_tightening=None,
+        cpsat_tuning_json=None,
+        window_contract_json=None,
+    )
+    ordinary, ordinary_changes = trials, {}
     winner = {}
     for phase in phases:
         if phase == 1:
-            choices, report = list(candidates(options)), {}
+            choices, report = list(candidates(trials)), {}
         else:
             from solver.early_packets import proposals
 
             proposals_, report = proposals(ordinary, phase, limit, budget)
             choices = [winner, *(ordinary_changes | changes for changes in proposals_)]
-        best = screen(options, choices, report)
+        best = screen(trials, choices, report)
         if best is not None:
             winner = choices[best]
             if verbose:
@@ -102,7 +123,7 @@ def choose(options, phases, limit, budget, verbose):
         reports[f"auto_phase{phase}"] = report
         if phase == 1:
             ordinary_changes = winner
-            ordinary = variant(options, winner)
+            ordinary = variant(trials, winner)
     chosen = variant(options, winner)
     keys = sorted({k for report in reports.values() for t in report["trials"] for k in t["changes"]})
     chosen["run_options_json"] = json.dumps(

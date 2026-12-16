@@ -233,6 +233,8 @@ def main():
 
     if getattr(args, "values_only", None) is False and "values-only" in (args.transform or []):
         parser.error("--full-output cannot be combined with --transform values-only")
+    if (args.auto_phase1 or args.auto_phase2 or args.auto_phase3) and (args.count_bounds or args.cpsat_bound_stage):
+        parser.error("--count-bounds and --cpsat-bound-stage need a fixed emission without automatic phases")
     if args.cpsat_vector_literal_splats and (args.count_bounds or args.cpsat_bound_stage):
         parser.error("the certificate stages do not model per-lane vector literal splats")
     if args.count_bounds:
@@ -310,7 +312,7 @@ def main():
         print(f"  greedy_priority={args.greedy_priority} (stagger_cycles={args.greedy_stagger_cycles}, "
               f"groups_in_flight={args.greedy_groups_in_flight})")
     if getattr(args, "greedy_split_shift", False):
-        hinted = getattr(args, "cpsat_split_shift_hint", False)
+        hinted = build_kwargs["cpsat_split_shift_hint"]
         note = "" if args.use_greedy else (" (hinted to CP-SAT lane by lane)" if hinted
                                            else " (ignored: CP-SAT follows the greedy)")
         print("  greedy_split_shift=True" + note)
