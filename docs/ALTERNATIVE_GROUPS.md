@@ -229,6 +229,31 @@ The 214 open groups were 124 Boolean selects, 2 constant recipes, 32 unit FMAs a
 
 On the reduced ten-select test in `boolean_select_fma.rs`, both arms start with identical greedy dates. The tagged solve selected all ten FMAs, shared one delta setup, retired the unused broadcast and reached a proved 9 cycles against 15 with fixed implementations. The test replays the lowered memory writes.
 
+### Pricing startup and drain capacity
+
+For the 883 plan, the strongest tested settings were
+
+```sh
+--greedy-alt-policy tag --cpsat-pooled-issue-flow-weight 4 \
+  --cpsat-pooled-issue-window 1 --cpsat-terminal-store-bound
+```
+
+The [pooled issue rows](research/joint-bias-model/native-pooling.md) count one unit per ALU issue, eight per VALU and the configured weight per FLOW. Each of the 56 address groups can exchange one VALU for two extra FLOW issues. Weight four gives both forms the same price once their shared setup is counted. The individual engine constraints still enforce the actual slot limits.
+
+With window width `N`, the scheduler counts issues proved to lie in `[N, M)`, `[0, M−N)` and `[N, M−N)` for makespan `M`. It uses projected dependency paths and clock domains. Each interval retains its own presence literal. Shifted lanes count individually and the second issue of an FMA uses its own clock. Windows that could have negative length are skipped. A positive FLOW weight adds both a matching FLOW window and a version with the whole FLOW calendar, since FLOW can be busy before arithmetic operands are ready. Weight zero enables arithmetic pooling alone. The option defaults to off and requires a whole-kernel model without separate vector-constant or literal-splat alternatives. Tagged constant groups are supported.
+
+With `--cpsat-terminal-store-bound`, a successful store proof also limits arithmetic in the last three cycles. Only issue intervals identified by that proof can use the two cycles preceding the final store tick in this inequality. Other charged arithmetic must finish earlier. On this graph the proof recovers 56 arithmetic slots of unavoidable idle capacity beyond the one-cycle drain row.
+
+| Tagged model | Added constraints | Deterministic units consumed | Best cycles | Solver lower bound |
+|---|---:|---:|---:|---:|
+| Control | 0 | 4.000928 | 883 | 872 |
+| FLOW weight 4 | 2 | 4.001661 | 883 | 876 |
+| Weight 4 and width 3 | 11 | 4.001141 | 883 | 876 |
+| Weight 4 and width 1 | 11 | 4.001488 | 883 | 878 |
+| Weight 4, width 1 and terminal store proof | 14 | 4.000828 | 883 | 879 |
+
+These runs used the tagged plan above with zero gap tolerance, one interleaved worker, seed zero and a four-unit deterministic limit. All were feasible with 77,064 variables and all 214 groups open. Removing the added rows from each export reproduced the control protobuf byte for byte. All returned the same 883-cycle kernel, which passed dataflow verification for both header layouts and strict upstream checks. The width-three rows leave more work outside their compulsory intervals. The stronger width-one bound leaves four cycles unresolved. In the reduced ten-select test, width one and weight four preserve the proved nine-cycle optimum and all ten FMA selections.
+
 ## Greedy-only resolution (`--greedy-alt-policy`)
 
 A greedy-only build used to offer no groups, so it always scheduled implementation 0. `kernel_builder/pipeline/passes/resolve_alt_groups.rs` lets it choose once, before the greedy runs. It offers groups, picks one implementation per group, and rewrites the program with `unplaced_resolution` (absent producers computed to a fixpoint), `resolve` and `install_resolved`. The greedy then schedules an ordinary program; the greedy core is unchanged. The controls below are greedy-only. Use `tag` to leave the choices open for CP-SAT. The default is `off`.

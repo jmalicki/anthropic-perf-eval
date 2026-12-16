@@ -696,7 +696,7 @@ mod tests {
         use crate::types::VLEN;
 
         const OUTPUTS: usize = 10;
-        let solve = |open: bool| {
+        let solve = |open: bool, windows: bool| {
             let mut ctx = fixture(1, OUTPUTS as i64, 0);
             ctx.config.compiler.enable_valu_shift = false;
             ctx.config.cpsat = Some(CpSatPipelineConfig {
@@ -706,6 +706,8 @@ mod tests {
                 verbose: false,
                 tuning: CpsatTuning {
                     workers: 1,
+                    pooled_issue_flow_weight: windows.then_some(4),
+                    pooled_issue_window: windows.then_some(1),
                     random_seed: Some(0),
                     objective: CpsatObjective::Makespan,
                     greedy_alap_slack: None,
@@ -776,8 +778,10 @@ mod tests {
             (makespan, hint, scratch)
         };
 
-        let (fixed, fixed_hint, fixed_scratch) = solve(false);
-        let (open, open_hint, open_scratch) = solve(true);
+        let (fixed, fixed_hint, fixed_scratch) = solve(false, false);
+        let (open, open_hint, open_scratch) = solve(true, false);
+        let (with_windows, window_hint, window_scratch) = solve(true, true);
+        assert_eq!((with_windows, window_hint, window_scratch), (open, open_hint.clone(), open_scratch));
         assert_eq!(fixed_hint, open_hint);
         assert_eq!(fixed_scratch, open_scratch);
         assert_eq!((fixed, open), (15, 9));

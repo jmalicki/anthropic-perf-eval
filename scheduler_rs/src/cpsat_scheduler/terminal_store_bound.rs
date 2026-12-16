@@ -23,6 +23,8 @@ use super::makespan_rows::{min_work, OpClasses, RowEngine, StaticPaths};
 use super::op_times::OpTimes;
 
 pub(super) struct TerminalStoreBound {
+    /// Exact issue interval indices covered by the terminal service proof.
+    pub(super) claimed: HashSet<i32>,
     pub(super) lower: i64,
     pub(super) work: i128,
     pub(super) capacity: i128,
@@ -324,6 +326,7 @@ pub(super) fn discover(
     let loss = (capacity - last) + (capacity - penultimate);
     let lower = i64::try_from(2 + (work + loss + capacity - 1) / capacity).ok()?;
     (i128::from(lower) > ordinary).then_some(TerminalStoreBound {
+        claimed,
         lower,
         work,
         capacity,

@@ -596,6 +596,7 @@ pub fn schedule_ssa_cpsat(
     } = config;
     if tuning.issue_hint_target.is_some()
         || tuning.pooled_issue_flow_weight.is_some()
+        || tuning.pooled_issue_window.is_some()
         || (tuning.lane_compaction && hints.window.is_none())
     {
         // Public Rust callers can construct the tuning without the JSON binding's validation.
@@ -742,6 +743,9 @@ pub fn schedule_ssa_cpsat(
         && initial_live.is_none() && live_out_vregs.is_none()
         && window.is_none() && issue_calendar.is_none()
         && vc_plan.sites.is_empty() && vc_plan.splat_values.is_empty();
+    if tuning.pooled_issue_window.is_some() && (!vc_plan.sites.is_empty() || !vc_plan.splat_values.is_empty()) {
+        return Err("pooled issue windows do not support vector-constant alternatives".into());
+    }
     if alt_exp.is_some() && !exact_engine_load && !floor_only {
         return Err("alternative groups: use --cpsat-makespan-rows floor or engine_load".to_string());
     }
@@ -2426,6 +2430,7 @@ pub fn schedule_ssa_cpsat(
 
     // Collect the unit issue intervals before appending exterior reservations.
     let mut engine_loads = Vec::new();
+    let retain_intervals = tuning.pooled_issue_window.is_some();
     let track_load = |engine, group: Option<OptionalConstraintGroup>| {
         let pooled = match engine {
             Engine::Alu | Engine::Valu => pooled_flow_weight.is_some(),
@@ -2528,7 +2533,7 @@ pub fn schedule_ssa_cpsat(
                     contained.then_some(interval)
                 });
             engine_loads.push(EngineLoad::collect(
-                &model, Engine::Valu, valu_cap, valu_intervals.iter().copied().chain(contained_subs),
+                &model, Engine::Valu, valu_cap, valu_intervals.iter().copied().chain(contained_subs), retain_intervals,
             ));
         }
 
@@ -2584,7 +2589,7 @@ pub fn schedule_ssa_cpsat(
         }
 
         if track_load(Engine::Alu, Some(OptionalConstraintGroup::CapacityAlu)) {
-            engine_loads.push(EngineLoad::collect(&model, Engine::Alu, alu_cap, alu_intervals.iter().copied()));
+            engine_loads.push(EngineLoad::collect(&model, Engine::Alu, alu_cap, alu_intervals.iter().copied(), retain_intervals));
         }
         add_reservations(&mut model, Engine::Alu, &mut alu_intervals, &mut alu_demands);
         if !alu_intervals.is_empty() {
@@ -2632,7 +2637,7 @@ pub fn schedule_ssa_cpsat(
         }
 
         if track_load(Engine::Load, Some(OptionalConstraintGroup::CapacityLoad)) {
-            engine_loads.push(EngineLoad::collect(&model, Engine::Load, load_cap, load_intervals.iter().copied()));
+            engine_loads.push(EngineLoad::collect(&model, Engine::Load, load_cap, load_intervals.iter().copied(), false));
         }
         add_reservations(&mut model, Engine::Load, &mut load_intervals, &mut load_demands);
         if !load_intervals.is_empty() {
@@ -2661,7 +2666,7 @@ pub fn schedule_ssa_cpsat(
             store_ops.iter().map(|&idx| alt_interval(&mut model, idx)).collect();
         let mut demands: Vec<i64> = vec![1; intervals.len()];
         if track_load(Engine::Store, None) {
-            engine_loads.push(EngineLoad::collect(&model, Engine::Store, store_cap, intervals.iter().copied()));
+            engine_loads.push(EngineLoad::collect(&model, Engine::Store, store_cap, intervals.iter().copied(), false));
         }
         add_reservations(&mut model, Engine::Store, &mut intervals, &mut demands);
         if !intervals.is_empty() {
@@ -2760,7 +2765,7 @@ pub fn schedule_ssa_cpsat(
         }
 
         if track_load(Engine::Flow, Some(OptionalConstraintGroup::CapacityFlow)) {
-            engine_loads.push(EngineLoad::collect(&model, Engine::Flow, flow_cap, flow_intervals.iter().copied()));
+            engine_loads.push(EngineLoad::collect(&model, Engine::Flow, flow_cap, flow_intervals.iter().copied(), retain_intervals));
         }
         add_reservations(&mut model, Engine::Flow, &mut flow_intervals, &mut flow_demands);
         if !flow_intervals.is_empty() {
@@ -4739,7 +4744,7 @@ pub fn schedule_ssa_cpsat(
         // bounded by completion, and each counted shared SUB by its active FMA consumer.
         // Summing per-cycle slot usage over [0, makespan) yields the aggregate row.
         let mut added = 0;
-        for load in engine_loads {
+        for load in &engine_loads {
             added += usize::from(load.add_row(&mut model, makespan));
         }
         if verbose {
@@ -5622,15 +5627,21 @@ pub fn schedule_ssa_cpsat(
     } else {
         Vec::new()
     };
-    if tuning.terminal_store_bound && vc_plan.sites.is_empty() && window.is_none() && initial_live.is_none() && issue_calendar.is_none() {
-        let omitted = HashSet::new();
+    let check_stores = tuning.terminal_store_bound && vc_plan.sites.is_empty()
+        && window.is_none() && initial_live.is_none() && issue_calendar.is_none();
+    if check_stores || tuning.pooled_issue_window.is_some() {
         let eliminable = eliminable_vbs.iter().map(|(idx, _, _)| *idx).collect();
-        if let Some(paths) = projected_paths(ops, alt_exp.as_ref(), &omitted, &eliminable) {
+        if let Some(paths) = projected_paths(ops, alt_exp.as_ref(), &HashSet::new(), &eliminable) {
             let classes = OpClasses { shiftable: &shiftable_set, eliminable_vbs: &eliminable };
-            if let Some(bound) = super::terminal_store_bound::discover(
-                model.proto(), makespan.index(), max_cycle.index(), ops, times, &paths, &classes,
-                alt_exp.as_ref().zip(alt_vars.as_ref()),
-            ) {
+            let terminal = if check_stores {
+                super::terminal_store_bound::discover(
+                    model.proto(), makespan.index(), max_cycle.index(), ops, times, &paths, &classes,
+                    alt_exp.as_ref().zip(alt_vars.as_ref()),
+                )
+            } else {
+                None
+            };
+            if let Some(bound) = &terminal {
                 let row = model.add_ge(makespan, bound.lower);
                 model.set_constraint_name(row, "makespan_ge_terminal_store_service");
                 if verbose {
@@ -5641,6 +5652,13 @@ pub fn schedule_ssa_cpsat(
                     );
                 }
             }
+            if let (Some(width), Some(weight)) = (tuning.pooled_issue_window, pooled_flow_weight) {
+                EngineLoad::add_pooled_windows(
+                    &engine_loads, &mut model, makespan, &paths, times, width, weight, terminal.as_ref(),
+                )?;
+            }
+        } else if tuning.pooled_issue_window.is_some() {
+            return Err("pooled issue windows require acyclic projected paths".into());
         }
     }
     if tuning.compact_precedence && window.is_none() {
