@@ -62,6 +62,7 @@ def _export_model(tmp_path, extra):
     [
         # Shallow on purpose: CP-SAT smoke test every PR runs (CLAUDE.md, test tiers).
         ["--rounds", "2"],
+        ["--rounds", "2", "--greedy-alt-policy", "tag"],
         # From 3 rounds up the selects share subtractions (CSE groups).
         pytest.param(["--rounds", "3"], marks=pytest.mark.deep),
         pytest.param(["--rounds", "4"], marks=pytest.mark.deep),
@@ -125,6 +126,15 @@ def _export_model(tmp_path, extra):
 def test_greedy_hint_is_complete(tmp_path, extra):
     model, log = _export_model(tmp_path, extra)
     assert len(model.solution_hint.vars) > 0, "the model carries no hint at all"
+    if "--greedy-alt-policy" in extra:
+        # The greedy implementation is a hint for every open group, including its unused arms.
+        hint = dict(zip(model.solution_hint.vars, model.solution_hint.values, strict=True))
+        groups = [c.exactly_one.literals for c in model.constraints if c.name.startswith("alt_one_")]
+        assert groups
+        for literals in groups:
+            assert len(literals) > 1
+            assert all(list(model.variables[i].domain) == [0, 1] for i in literals)
+            assert [hint[i] for i in literals] == [1] + [0] * (len(literals) - 1)
     missing = unhinted_variables(model)
     families = collections.Counter(re.sub(r"\d+", "N", name) for name in missing)
     assert not missing, f"{len(missing)} of {len(model.variables)} variables have no hint; by family: " + ", ".join(

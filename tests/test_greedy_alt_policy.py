@@ -153,3 +153,52 @@ def test_last_resolves_every_group_and_still_proves(plan_builds):
     assert sites(row) == OFFERS | {"greedy-alt-taken": 126}
     assert row["proved"] and row["passed"]
     assert row["cycles"] == 899
+
+
+@pytest.mark.deep
+@pytest.mark.timeout(1200)
+def test_tag_preserves_the_883_hint_and_opens_composable_groups(tmp_path, capfd):
+    """Keep the original timing hint, including the lane dates, across all proposal families."""
+    from kernel_build_args import build_kernel_with_args
+    from solver.emission_plan import expand_plan
+
+    plan = json.loads(PLAN_883.read_text())
+    forms = {f"r3.g{i}": form for i, form in enumerate(plan["incumbent"]["address_encoding"])}
+    options = dict(
+        plan["build_options"],
+        rounds=16,
+        batch_size=256,
+        forest_height=10,
+        execution_contract="graded",
+        memory_contract="frame-preserving",
+        address_forms=forms,
+        use_greedy=False,
+        greedy_alt_policy="tag",
+        cpsat_split_shift_hint=True,
+        cpsat_greedy_bounds="policy-only",
+        cpsat_greedy_alap_slack="none",
+        cpsat_symmetry_rows="none",
+        cpsat_objective="makespan",
+        cpsat_deterministic_time=4,
+        cpsat_time_limit=900,
+        cpsat_workers=1,
+        cpsat_interleave=True,
+        cpsat_random_seed=0,
+    )
+    instrs, stats = build_kernel_with_args(
+        emission_plan=expand_plan(plan, 16, 32, 10),
+        output_json=str(tmp_path / "schedule.json"),
+        verbose=False,
+        **options,
+    )
+    out, err = capfd.readouterr()
+    assert "The solution hint is complete and is feasible. Its objective value is 883" in out + err
+    counts = dict(stats["transform_sites"])
+    assert counts["tag-select-offers"] == 124
+    assert counts["tag-constant-offers"] == 2
+    assert counts["tag-unit-fma-offers"] == 32
+    assert counts["tag-address-offers"] == 56
+    assert counts["tag-offers"] == 214
+    assert counts["tag-optional-broadcasts"] == 3
+    assert 0 <= counts["tag-taken"] <= counts["tag-offers"]
+    assert len(instrs) <= 883

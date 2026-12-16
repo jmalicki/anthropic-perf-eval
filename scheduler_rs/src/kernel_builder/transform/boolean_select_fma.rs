@@ -74,7 +74,8 @@ pub(crate) fn offer_tagged_boolean_select_fma(
     cse_groups: &[CseGroup],
     shift_hints: Option<&HashSet<usize>>,
 ) -> Result<usize, String> {
-    offer(ctx, first_vreg, true, false, cse_groups, shift_hints)
+    let factored = ctx.config.cpsat.as_ref().is_some_and(|cfg| cfg.tuning.factored_shallow_addresses);
+    offer(ctx, first_vreg, true, factored, cse_groups, shift_hints)
 }
 
 fn offer(
@@ -718,9 +719,20 @@ mod tests {
             let hint: Vec<_> = ctx.ops.iter().map(|op| op.cycle).collect();
             assert!(hint.iter().all(|&cycle| cycle >= 0));
             if open {
-                assert_eq!(offer_boolean_select_fma(&mut ctx, 0, true, false, &[]).unwrap(), OUTPUTS);
+                use crate::kernel_builder::pipeline::passes::resolve_alt_groups::GreedyAltPolicy;
+                ctx.config.compiler.greedy_alt_policy = GreedyAltPolicy::Tag;
             }
+            assert!(ctx.alt_groups.is_empty());
             ctx.run_pass(&CpSatSchedulePass).unwrap();
+            assert!(ctx.alt_groups.is_empty());
+            if open {
+                let sites: HashMap<_, _> = ctx.transform_sites.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+                assert_eq!(sites["tag-select-offers"], OUTPUTS);
+                assert!(sites["tag-select-taken"] > 0);
+                assert!(sites["tag-shared-producers"] > 0);
+                assert!(sites["tag-optional-broadcasts"] > 0);
+                assert_eq!(sites["tag-broadcasts-retired"], usize::from(sites["tag-select-taken"] == OUTPUTS));
+            }
             let makespan = ctx.final_metrics.cycles;
             let diagnostics = ctx.cpsat_extra.as_ref().unwrap();
             let (stats, status) = diagnostics.solve.as_ref().unwrap();

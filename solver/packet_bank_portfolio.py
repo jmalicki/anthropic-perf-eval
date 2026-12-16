@@ -24,12 +24,12 @@ def build_packet_bank_portfolio(build, scratch_errors, kwargs):
     with TemporaryDirectory(prefix="packet-bank-portfolio-") as directory:
         directory = Path(directory)
         graph_path = directory / "unplaced.json"
-        build(
-            **(
-                kwargs
-                | {"speculative_build": True, "emit_only": True, "verbose": False, "output_json": str(graph_path)}
-            )
+        discovery_options = dict(
+            kwargs, speculative_build=True, emit_only=True, verbose=False, output_json=str(graph_path)
         )
+        if discovery_options.get("greedy_alt_policy") == "tag":
+            discovery_options["greedy_alt_policy"] = "off"
+        build(**discovery_options)
         discovery = json.loads(graph_path.read_text()).get("packet_bank_selection")
         if discovery is None:
             raise ValueError("packet bank portfolio found no eligible allocation")

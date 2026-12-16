@@ -373,6 +373,10 @@ def main():
         cached_pair_high_score=cached_pair_high_score,
     )
     build_time = time.time() - start_time
+    if args.greedy_alt_policy == "tag":
+        counts = dict(stats["transform_sites"])
+        print(f"Tagged groups with a non-original implementation selected by CP-SAT: "
+              f"{counts['tag-taken']} of {counts['tag-offers']}")
     restricted = (getattr(args, "choice_restrictions", None) or {})
     if args.count_bounds and (restricted.get("fix_not") or restricted.get("count_rows")):
         with open(output_json_path) as f:

@@ -1314,6 +1314,8 @@ impl SsaTickTockKernelBuilder {
         // solve, re-optimise windows of the warm start with everything outside each window fixed,
         // write the report, and carry on with the improved schedule (or the warm start). See
         // cpsat_scheduler::window and docs/WINDOW_OPTIMALITY_PROBE.md.
+        use super::pipeline::passes::tag_alt_groups;
+        let tag = tag_alt_groups::enabled(&ctx);
         let window_probe_spec = match (
             ctx.config.compiler.window_spec_json.as_deref(),
             crate::cpsat_scheduler::window::WindowProbeSpec::from_env(),
@@ -1331,6 +1333,9 @@ impl SsaTickTockKernelBuilder {
                 return Err(error);
             }
         };
+        if tag && window_probe_spec.is_some() {
+            return Err(KernelBuilderError::Other("--greedy-alt-policy tag requires whole-kernel CP-SAT without a window probe".into()));
+        }
         if let Some(path) = window_probe_spec.as_ref().and_then(|spec| spec.warm_start_only.as_ref()) {
             // The gate before any solve: the greedy (plus justification) schedule, before the
             // per-section check; a section repair, when one runs, changes it before the windows.
@@ -2032,8 +2037,17 @@ impl SsaTickTockKernelBuilder {
             }
             ctx.transform_sites.push(("gather-pack-choice".into(), count));
         }
+        let tags = if tag {
+            ctx.config.compiler.transform_header = Some(self.header_promise()?);
+            let tags = tag_alt_groups::offer(&mut ctx, &cse_groups, shift_hints, const_add_imm_hints)
+                .map_err(KernelBuilderError::Other)?;
+            greedy_hints.resize(ctx.ops.len(), 0);
+            Some(tags)
+        } else {
+            None
+        };
         let factored_shallow = cpsat_config.tuning.factored_shallow_addresses;
-        if cpsat_config.tuning.boolean_select_fma || factored_shallow {
+        if !tag && (cpsat_config.tuning.boolean_select_fma || factored_shallow) {
             if window_probe_spec.is_some() {
                 return Err(KernelBuilderError::Other(
                     "Boolean select FMA offers require a whole-kernel solve without a window probe".into(),
@@ -2059,7 +2073,7 @@ impl SsaTickTockKernelBuilder {
                 greedy_budget_exceeded,
             );
         }
-        if cpsat_config.tuning.loaded_address_field_choice && window_probe_spec.is_none() {
+        if !tag && cpsat_config.tuning.loaded_address_field_choice && window_probe_spec.is_none() {
             let count = crate::kernel_builder::transform::loaded_address_field::offer_loaded_address_field(&mut ctx)
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("loaded-address-field-choice".into(), count));
@@ -2079,14 +2093,14 @@ impl SsaTickTockKernelBuilder {
             }
         }
         let cse_groups_ref = if cse_groups.is_empty() { None } else { Some(cse_groups.as_slice()) };
-        if cpsat_config.tuning.unit_fma_choice && window_probe_spec.is_none() {
+        if !tag && cpsat_config.tuning.unit_fma_choice && window_probe_spec.is_none() {
             let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
             let count = crate::kernel_builder::transform::unit_fma::offer_unit_fma(&mut ctx, first_vreg)
                 .map_err(KernelBuilderError::Other)?;
             ctx.transform_sites.push(("unit-fma-choice".into(), count));
         }
         // Validate this offer against all earlier proposal families together.
-        if cpsat_config.tuning.packet_full_bias_choices || cpsat_config.tuning.affine_bit_join {
+        if !tag && (cpsat_config.tuning.packet_full_bias_choices || cpsat_config.tuning.affine_bit_join) {
             if window_probe_spec.is_some() {
                 return Err(KernelBuilderError::Other("affine bit join requires a whole-kernel solve".into()));
             }
@@ -2148,7 +2162,7 @@ impl SsaTickTockKernelBuilder {
             ctx.transform_sites.push(("resident-scalar-const".into(), count));
         }
 
-        if (cpsat_config.tuning.constant_materialization || cpsat_config.tuning.shared_constant_dag) && window_probe_spec.is_none() {
+        if !tag && (cpsat_config.tuning.constant_materialization || cpsat_config.tuning.shared_constant_dag) && window_probe_spec.is_none() {
             let spec = &self.config.spec;
             let header = self.header_promise()?;
             let layout = super::transform::values::MemoryLayout::problem_with_tree(spec.n_nodes, spec.batch_size);
@@ -2298,6 +2312,9 @@ impl SsaTickTockKernelBuilder {
         };
 
         // Apply cycle assignments
+        if let Some(tags) = tags {
+            tags.record(&mut ctx, &cpsat_result).map_err(KernelBuilderError::Other)?;
+        }
         if broadcast_reload_offers != 0 {
             let staged = cpsat_result.alt_resolution.as_ref().map_or(0, |choice| {
                 choice.chosen.iter().filter(|&&implementation| implementation == 1).count()

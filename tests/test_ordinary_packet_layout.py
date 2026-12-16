@@ -420,9 +420,12 @@ def test_only_final_joint_layout_tags_alternatives(options, monkeypatch):
 
     monkeypatch.setattr(scheduler_rs, "build_tick_tock_kernel_ssa", build)
     settings = dict(options, use_greedy=False, forest_height=6, batch_size=32, rounds=7)
-    assert build_kernel_with_args(
-        **settings, auto_joint_packet_portfolio=True, greedy_alt_policy="tag", verbose=False, use_git_sha=False
-    ) == "tag"
+    assert (
+        build_kernel_with_args(
+            **settings, auto_joint_packet_portfolio=True, greedy_alt_policy="tag", verbose=False, use_git_sha=False
+        )
+        == "tag"
+    )
     assert set(trials) == {False, True}
 
 

@@ -3,6 +3,7 @@
 //! Runs the full-kernel CP-SAT solver to find an optimal schedule,
 //! using greedy decisions as warm-start hints.
 
+use super::tag_alt_groups;
 use std::collections::HashSet;
 
 use crate::cpsat_scheduler::{build_cse_groups, schedule_ssa_cpsat, SsaCpsatHints};
@@ -96,6 +97,19 @@ impl Pass for CpSatSchedulePass {
             let count = ctx.offer_gather_pack_choices(first_vreg)?;
             ctx.transform_sites.push(("gather-pack-choice".into(), count));
         }
+        let const_add_imm_hints: std::collections::HashSet<usize> = ctx
+            .greedy_decisions
+            .const_choice_encoding
+            .iter()
+            .filter(|(_, e)| matches!(e, crate::types::ConstChoiceEncoding::AddImm))
+            .map(|(id, _)| *id)
+            .collect();
+        let tag = tag_alt_groups::enabled(ctx);
+        let tags = if tag {
+            Some(tag_alt_groups::offer(ctx, &cse_groups, shift_hints, Some(&const_add_imm_hints))?)
+        } else {
+            None
+        };
         if ctx.subprogram.is_none() && cse_groups.is_empty() {
             crate::kernel_builder::transform::rematerialize::offer(
                 &ctx.ops,
@@ -106,7 +120,7 @@ impl Pass for CpSatSchedulePass {
                 greedy_budget_exceeded,
             );
         }
-        if cpsat_config.tuning.loaded_address_field_choice && ctx.subprogram.is_none() {
+        if !tag && cpsat_config.tuning.loaded_address_field_choice && ctx.subprogram.is_none() {
             let count = crate::kernel_builder::transform::loaded_address_field::offer_loaded_address_field(ctx)?;
             ctx.transform_sites.push(("loaded-address-field-choice".into(), count));
         }
@@ -128,7 +142,7 @@ impl Pass for CpSatSchedulePass {
                 ctx.transform_sites.push(("packet-payload-choice".into(), 1));
             }
         }
-        if cpsat_config.tuning.unit_fma_choice && ctx.subprogram.is_none() {
+        if !tag && cpsat_config.tuning.unit_fma_choice && ctx.subprogram.is_none() {
             let first_vreg = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
             let count = crate::kernel_builder::transform::unit_fma::offer_unit_fma(ctx, first_vreg)?;
             ctx.transform_sites.push(("unit-fma-choice".into(), count));
@@ -176,13 +190,6 @@ impl Pass for CpSatSchedulePass {
         let cpsat_pipeline_config = ctx.config.cpsat.as_ref().expect("CP-SAT config");
         let forced_shifts = cpsat_pipeline_config.forced_shifts.as_ref();
         let cse_groups_ref = if cse_groups.is_empty() { None } else { Some(cse_groups.as_slice()) };
-        let const_add_imm_hints: std::collections::HashSet<usize> = ctx
-            .greedy_decisions
-            .const_choice_encoding
-            .iter()
-            .filter(|(_, e)| matches!(e, crate::types::ConstChoiceEncoding::AddImm))
-            .map(|(id, _)| *id)
-            .collect();
         // A cut with a fixed reference (`SubprogramSpec::fixed`): the window probe's all-fixed
         // check, every op and encoding pinned to it, hinted with it, nothing to search.
         let fixed_window = ctx.subprogram.as_ref().and_then(|b| b.fixed.as_ref()).map(|reference| {
@@ -259,6 +266,9 @@ impl Pass for CpSatSchedulePass {
             })
         })?;
 
+        if let Some(tags) = tags {
+            tags.record(ctx, &cpsat_result)?;
+        }
         // Apply cycle assignments
         for (idx, op) in ctx.ops.iter_mut().enumerate() {
             if idx < cpsat_result.cycle_assignments.len() {

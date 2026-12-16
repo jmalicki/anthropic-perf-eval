@@ -201,9 +201,37 @@ Nothing blocks the generalisation. What moves:
 
 #293 ships as is (one-op implementations, same engine), and the refactor comes with the first W3 group.
 
+## Let CP-SAT choose with `--greedy-alt-policy tag`
+
+Use `tag` on a whole-kernel CP-SAT build. Greedy schedules the original SSA. The tag pass runs after section repair, barrier elision and hint capture so it sees the final operation IDs, lane dates and constant encodings. It offers groups before the existing solve. The greedy implementation is the hint for each group, and CP-SAT can change it while assigning slots, precedences and scratch lifetimes. Only the returned solution is resolved and lowered. There is no preliminary solve or floor scoring.
+
+`kernel_builder/pipeline/passes/tag_alt_groups.rs` coordinates discovery for both Rust scheduling entry points. The pass offers the following choices in order, skipping incompatible sites.
+
+- Shared constant recipes, including authenticated header lanes for literal broadcasts. The build must promise matching header words in its memory contract for a header-derived recipe.
+- Boolean-select FMAs with shared deltas. The existing factored shallow option can also be requested.
+- Add or subtract for a multiply-add with a proved unit coefficient.
+- Equivalent loaded address fields and affine packet address computations. Earlier groups retain their inline operations when sites overlap.
+
+A shared producer costs one issue when any chosen implementation needs it. An original broadcast can disappear when no selected consumer needs it. This does not turn on speculative scalar reads through `--enable-eliminate-vbroadcast`. The ordinary group presence and resolution code makes both decisions. A shared operand or a retiring broadcast does not add an independent group.
+
+The default remains `off`. The whole-kernel mode excludes greedy-only builds, emit-only exports, subprograms, window probes, window contraction and certificate stages that assume fixed instructions. Automatic layout screening keeps the original greedy trials and enables tags on the selected CP-SAT build. In Python, `dict(stats["transform_sites"])` reports `tag-offers`, `tag-taken`, per-family offers and selections, `tag-shared-producers`, `tag-optional-broadcasts` and `tag-broadcasts-retired`.
+
+### Matched 883-plan check
+
+The [native driver](research/native-883-cpsat.md) used the recorded R3 address forms, graded execution, frame-preserving memory, split-shift hints, policy-only greedy bounds and default makespan rows. Both arms used one worker, seed zero, interleaving and four deterministic units. The regression in `tests/test_greedy_alt_policy.py` supplies the tagged options.
+
+| Policy | Variables | Constraints | Deterministic units consumed | Cycles | Solver lower bound |
+|---|---:|---:|---:|---:|---:|
+| off | 71,133 | 345,127 | 4.001090 | 883 | 880 |
+| tag | 77,064 | 361,524 | 4.000928 | 883 | 872 |
+
+The 214 open groups were 124 Boolean selects, 2 constant recipes, 32 unit FMAs and 56 affine addresses. No loaded-address field matched. Three original broadcasts could retire. Both runs accepted the complete 883 hint and returned the same instruction digest. CP-SAT retained the inline form in every group. The expanded model gave a weaker bound at this budget. Neither result proves optimality.
+
+On the reduced ten-select test in `boolean_select_fma.rs`, both arms start with identical greedy dates. The tagged solve selected all ten FMAs, shared one delta setup, retired the unused broadcast and reached a proved 9 cycles against 15 with fixed implementations. The test replays the lowered memory writes.
+
 ## Greedy-only resolution (`--greedy-alt-policy`)
 
-A greedy-only build used to offer no groups, so it always scheduled implementation 0. `kernel_builder/pipeline/passes/resolve_alt_groups.rs` lets it choose once, before the greedy runs. It offers groups, picks one implementation per group, and rewrites the program with `unplaced_resolution` (absent producers computed to a fixpoint), `resolve` and `install_resolved`. The greedy then schedules an ordinary program; the greedy core is unchanged. The option is greedy-only and rejected with CP-SAT, which owns the groups there. The default is `off`.
+A greedy-only build used to offer no groups, so it always scheduled implementation 0. `kernel_builder/pipeline/passes/resolve_alt_groups.rs` lets it choose once, before the greedy runs. It offers groups, picks one implementation per group, and rewrites the program with `unplaced_resolution` (absent producers computed to a fixpoint), `resolve` and `install_resolved`. The greedy then schedules an ordinary program; the greedy core is unchanged. The controls below are greedy-only. Use `tag` to leave the choices open for CP-SAT. The default is `off`.
 
 | Policy | Choice |
 | --- | --- |

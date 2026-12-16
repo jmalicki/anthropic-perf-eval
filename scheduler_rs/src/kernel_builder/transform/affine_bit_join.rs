@@ -204,7 +204,8 @@ fn offer_joins(
         // Existing templates may constrain an inline instruction even without
         // reading its destination. Such edges cannot follow an output rename.
         for template in ctx.alt_groups.iter().flat_map(|g| &g.implementations).flat_map(|a| &a.ops) {
-            fixed_order_sources.extend(template.dep_ids.iter().copied());
+            let values: HashSet<_> = template.reads().filter_map(|v| graph.def_op(v).map(|op| op.id)).collect();
+            fixed_order_sources.extend(template.dep_ids.iter().copied().filter(|id| !values.contains(id)));
             fixed_order_sources.extend(template.vselect_only_deps.iter().chain(&template.fma_only_deps).copied());
             fixed_order_sources.extend(template.mem_deps.iter().map(|(id, _)| *id));
         }
