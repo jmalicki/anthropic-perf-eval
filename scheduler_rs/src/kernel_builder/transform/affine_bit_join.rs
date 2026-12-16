@@ -100,7 +100,7 @@ pub(crate) fn offer(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize,
     if !ctx.alt_groups.is_empty() {
         return Err("affine bit join cannot yet mix with other alternative groups".into());
     }
-    offer_joins(ctx, first_vreg, &[], true, false)
+    offer_joins(ctx, first_vreg, &[], JoinOffers::EarlyFirst)
 }
 
 /// The late-first tree can generate its shifted values once for all readers.
@@ -112,16 +112,45 @@ pub(crate) fn offer_full_bias(
     cse_groups: &[CseGroup],
     include_early_first: bool,
 ) -> Result<usize, String> {
-    offer_joins(ctx, first_vreg, cse_groups, include_early_first, true)
+    offer_joins(ctx, first_vreg, cse_groups, JoinOffers::FullBias { include_early_first })
+}
+
+/// Offer both proved address forms alongside already tagged implementations.
+/// A site already owned by a unit-FMA group stays with that group. Decline an
+/// incompatible proposal without discarding earlier tags or changing the hint.
+#[cfg(feature = "cpsat")]
+pub(crate) fn offer_tagged_addresses(
+    ctx: &mut PipelineContext,
+    first_vreg: u32,
+    cse_groups: &[CseGroup],
+) -> Result<usize, String> {
+    offer_joins(ctx, first_vreg, cse_groups, JoinOffers::Tagged)
+}
+
+#[derive(Clone, Copy)]
+enum JoinOffers {
+    EarlyFirst,
+    #[cfg(feature = "cpsat")]
+    FullBias {
+        include_early_first: bool,
+    },
+    #[cfg(feature = "cpsat")]
+    Tagged,
 }
 
 fn offer_joins(
     ctx: &mut PipelineContext,
     first_vreg: u32,
     cse_groups: &[CseGroup],
-    early_first: bool,
-    late_first: bool,
+    mode: JoinOffers,
 ) -> Result<usize, String> {
+    let (early_first, late_first, tagged) = match mode {
+        JoinOffers::EarlyFirst => (true, false, false),
+        #[cfg(feature = "cpsat")]
+        JoinOffers::FullBias { include_early_first } => (include_early_first, true, false),
+        #[cfg(feature = "cpsat")]
+        JoinOffers::Tagged => (true, true, true),
+    };
     if ctx.ops.iter().any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt)) {
         return Ok(0);
     }
@@ -171,6 +200,15 @@ fn offer_joins(
         .flat_map(|implementation| &implementation.ops)
         .flat_map(|op| op.reads().chain(op.delta_vreg).chain(op.keep_live.iter().flatten().copied()))
         .collect();
+    if tagged {
+        // Existing templates may constrain an inline instruction even without
+        // reading its destination. Such edges cannot follow an output rename.
+        for template in ctx.alt_groups.iter().flat_map(|g| &g.implementations).flat_map(|a| &a.ops) {
+            fixed_order_sources.extend(template.dep_ids.iter().copied());
+            fixed_order_sources.extend(template.vselect_only_deps.iter().chain(&template.fma_only_deps).copied());
+            fixed_order_sources.extend(template.mem_deps.iter().map(|(id, _)| *id));
+        }
+    }
     let mut has_ordering_inputs = HashSet::new();
     for (i, op) in ctx.ops.iter().enumerate() {
         let value_deps: HashSet<_> = graph.producers(i).into_iter().map(|p| ctx.ops[p].id).collect();
@@ -443,6 +481,9 @@ fn offer_joins(
                 && op.opcode.can_shift_to_alu()
         })
     {
+        if tagged {
+            return Ok(0);
+        }
         return Err("affine bit join would remove original VALU shift choices".into());
     }
     let named_sources = constant_producers(&graph);
@@ -487,6 +528,9 @@ fn offer_joins(
                 || fixed_order_sources.contains(&op.id)
                 || has_ordering_inputs.contains(&op.id))
     }) {
+        if tagged {
+            return Ok(0);
+        }
         return Err(format!(
             "affine bit join would make op {} ({:?}) with an effect or shifted hint optional",
             op.id, op.opcode,
@@ -805,6 +849,51 @@ mod tests {
         assert_eq!(ctx.alt_groups[0].implementations[2].name, "late-first-affine-bias");
     }
 
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn tagged_addresses_keep_a_sibling_unit_fma_group_and_the_inline_hint() {
+        use crate::cpsat_scheduler::alt_groups::unplaced_resolution;
+        use crate::kernel_builder::transform::unit_fma;
+
+        let mut ctx = fixture_groups(1, true, false, false, 2);
+        let one = ctx.ops.iter().find(|op| op.opcode == Opcode::And).unwrap().srcs[1].clone();
+        let last = ctx.ops.iter_mut().rfind(|op| op.opcode == Opcode::MultiplyAdd).unwrap();
+        last.srcs[1] = one;
+        let unit_id = last.id;
+        compute_ssa_dependencies(&mut ctx.ops, &ctx.vreg_def, ctx.zero_vreg, Some(&ctx.vector_group_lanes));
+        let ids: Vec<_> = ctx.ops.iter().map(|op| op.id).collect();
+        assert_eq!(unit_fma::offer_unit_fma(&mut ctx, 0).unwrap(), 1);
+        assert_eq!(offer_tagged_addresses(&mut ctx, 0, &[]).unwrap(), 1);
+        assert_eq!(ctx.alt_groups[0].inline_ops, [unit_id]);
+        assert_eq!(ctx.alt_groups[1].implementations.len(), 3);
+        assert_eq!(offer_tagged_addresses(&mut ctx, 0, &[]).unwrap(), 0);
+        let root = |op: &SsaOp| op.engine == Engine::Store;
+        let exp = Expansion::build(&ctx.ops, &ctx.alt_groups, &root, Some(&ctx.vector_group_lanes)).unwrap();
+        let hint = unplaced_resolution(&exp, &[0, 0]).unwrap();
+        let resolved = resolve(&exp, &vec![-1; exp.ops.len()], &hint).unwrap();
+        assert_eq!(resolved.iter().map(|op| op.id).collect::<Vec<_>>(), ids);
+
+        let replay = |ops| {
+            let program = SsaProgram {
+                ops,
+                vreg_def: HashMap::new(),
+                vreg_count: ctx.vreg_count,
+                const_alternatives: Vec::new(),
+                zero_vreg: ctx.zero_vreg,
+                vector_group_lanes: ctx.vector_group_lanes.clone(),
+            };
+            let mut memory: Vec<u32> = (0..64).map(|i| i * 7919).collect();
+            super::super::interp::run(&program, &mut memory).unwrap();
+            memory
+        };
+        let expected = replay(resolved);
+        for choice in [[0, 1], [0, 2], [1, 0], [1, 1], [1, 2]] {
+            let selection = unplaced_resolution(&exp, &choice).unwrap();
+            let ops = resolve(&exp, &vec![-1; exp.ops.len()], &selection).unwrap();
+            assert_eq!(replay(ops), expected, "{choice:?}");
+        }
+    }
+
     #[test]
     fn offers_only_proved_private_boolean_join_with_existing_palette() {
         let mut ctx = fixture(1, true, false, false);
@@ -1019,6 +1108,10 @@ mod tests {
             .unwrap_err()
             .contains("with an effect or shifted hint"));
         assert!(first_is_vector.alt_groups.is_empty());
+        let before = (first_is_vector.ops.len(), first_is_vector.vreg_count);
+        assert_eq!(offer_tagged_addresses(&mut first_is_vector, 0, &[]).unwrap(), 0);
+        assert!(first_is_vector.alt_groups.is_empty());
+        assert_eq!((first_is_vector.ops.len(), first_is_vector.vreg_count), before);
     }
 
     #[test]
