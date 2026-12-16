@@ -80,6 +80,7 @@ def test_defaults_come_from_rust_and_are_recorded():
     assert defaults["workers"] == 8
     assert defaults["interleave_search"] is True
     assert defaults["compact_precedence"] is True
+    assert defaults["makespan_rows"] == "auto"
     assert defaults["issue_hint_target"] is None
     assert defaults["subsolvers"] == [] and defaults["extra_subsolvers"] == [] and defaults["ignore_subsolvers"] == []
 
@@ -639,12 +640,22 @@ def test_cli_rejects_bad_levels_and_rows(argv):
 
 
 @pytest.mark.deep
-def test_makespan_rows_none_is_the_default_model(tmp_path):
+def test_makespan_rows_auto_is_the_default_model(tmp_path):
     _, base, _, _ = _run(tmp_path, "base", [])
-    _, explicit, sched, _ = _run(tmp_path, "none", ["--cpsat-makespan-rows", "none"])
+    _, explicit, sched, _ = _run(tmp_path, "auto", ["--cpsat-makespan-rows", "auto"])
     assert not _model_diff(base, explicit)
     with open(sched) as f:
-        assert json.load(f)["run_options"]["cpsat_tuning"]["makespan_rows"] == "none"
+        assert json.load(f)["run_options"]["cpsat_tuning"]["makespan_rows"] == "auto"
+
+
+@pytest.mark.deep
+@pytest.mark.parametrize("flags", [["--transform", "vector-constants-choice"], ["--cpsat-vector-literal-splats"]])
+def test_automatic_floor_skips_optional_broadcasts(tmp_path, flags):
+    args = ["--merge-hash-stages", *flags]
+    _, default, _, _ = _run(tmp_path, "default", args)
+    _, off, _, _ = _run(tmp_path, "off", [*args, "--cpsat-makespan-rows", "none"])
+    assert any(v.name.startswith("vc_alt_") for v in diff_cpsat_models.load(str(default)).variables)
+    assert default.read_bytes() == off.read_bytes()
 
 
 @pytest.mark.deep
@@ -1022,7 +1033,7 @@ def test_mandatory_issue_window_export(tmp_path, rounds, batch, floor):
         "--no-validate",
     ]
     models = []
-    for mode in ("none", "floor"):
+    for mode in ("none", "floor", "auto"):
         path = tmp_path / f"{mode}.pb"
         env = dict(os.environ, CPSAT_EXPORT_ONLY="1", CPSAT_EXPORT_MODEL=str(path))
         result = subprocess.run(
@@ -1036,7 +1047,9 @@ def test_mandatory_issue_window_export(tmp_path, rounds, batch, floor):
         assert "CP-SAT export-only" in result.stderr, result.stdout + result.stderr
         models.append(cp_model_pb2.CpModelProto.FromString(path.read_bytes()))
 
-    original, candidate = models
+    original, candidate, automatic = models
+    makespan = original.variables[original.objective.vars[0]]
+    assert automatic == (candidate if floor > makespan.domain[0] else original)
     (row_index,) = [idx for idx, row in enumerate(candidate.constraints) if row.name == "makespan_ge_static_headtail"]
     row = candidate.constraints.pop(row_index)
     assert list(row.linear.domain) == [floor, (1 << 63) - 1]

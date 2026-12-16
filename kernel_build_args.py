@@ -1217,8 +1217,9 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Offer alternate SSA scalar constants and broadcasts from proven header lanes.")
     group.add_argument("--cpsat-shared-constant-dag", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer bounded shared scalar and vector constant DAGs during native whole-kernel scheduling.")
-    group.add_argument("--cpsat-makespan-rows", choices=["none", "floor", "static", "factored_static", "bucketed", "engine_load"], default=None,
-                       help="Extra makespan lower-bound rows (default: none). floor: one proved constant head/tail bound. "
+    group.add_argument("--cpsat-makespan-rows", choices=["auto", "none", "floor", "static", "factored_static", "bucketed", "engine_load"], default=None,
+                       help="By default, auto adds one head/tail row if it strengthens the makespan bound on a supported "
+                            "whole kernel within the grid budget. Use none for older exports, floor for the full grid. "
                             "static: the floor plus per-engine head/tail "
                             "energy rows from static longest-path heads and tails. factored_static: the same rows with "
                             "shared counts for repeated Boolean work terms. bucketed: static plus "

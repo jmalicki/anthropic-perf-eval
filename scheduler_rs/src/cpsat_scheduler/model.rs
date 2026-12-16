@@ -24,7 +24,7 @@ use super::config::{
 };
 #[cfg(feature = "cpsat")]
 use super::makespan_rows::{
-    add_makespan_rows, projected_bound, projected_paths, static_paths, EngineLoad, OpClasses, RowCaps, WorkContext,
+    add_makespan_rows, projected_bound, projected_paths, EngineLoad, OpClasses, RowCaps, WorkContext,
 };
 #[cfg(feature = "cpsat")]
 use super::validation::{
@@ -694,9 +694,6 @@ pub fn schedule_ssa_cpsat(
         return Err("pooled issue work requires a whole-kernel solve".into());
     }
     let exact_engine_load = tuning.makespan_rows == MakespanRows::EngineLoad;
-    if alt_exp.is_some() && !exact_engine_load && !matches!(tuning.makespan_rows, MakespanRows::None | MakespanRows::Floor) {
-        return Err("alternative groups: use --cpsat-makespan-rows floor or engine_load".to_string());
-    }
     let n = ops.len();
 
     if n == 0 {
@@ -736,7 +733,19 @@ pub fn schedule_ssa_cpsat(
         alt_exp.as_ref(),
         tuning.vector_literal_splats,
     )?;
-    if !vc_plan.splat_values.is_empty() && tuning.makespan_rows != MakespanRows::None {
+    // The static floor counts unconditional work and edges (MRC1–4). Window
+    // probes prune intervals, and optional implementations can drop work or
+    // dependencies. Keep sections and calendar solves unchanged as well.
+    let makespan_rows = match tuning.makespan_rows {
+        MakespanRows::Auto if initial_live.is_some() || live_out_vregs.is_some()
+            || window.is_some() || issue_calendar.is_some() || alt_exp.is_some()
+            || !vc_plan.sites.is_empty() || !vc_plan.splat_values.is_empty() => MakespanRows::None,
+        mode => mode,
+    };
+    if alt_exp.is_some() && !exact_engine_load && !matches!(makespan_rows, MakespanRows::None | MakespanRows::Floor) {
+        return Err("alternative groups: use --cpsat-makespan-rows floor or engine_load".to_string());
+    }
+    if !vc_plan.splat_values.is_empty() && makespan_rows != MakespanRows::None {
         return Err("makespan rows do not model literal splat alternatives".to_string());
     }
     if !vc_plan.sites.is_empty() {
@@ -5345,7 +5354,7 @@ pub fn schedule_ssa_cpsat(
     // 11b. Makespan rows (tuning.makespan_rows, makespan_rows.rs): head/tail rows from static
     // longest-path heads and tails, and with Bucketed prefix/suffix variables that follow the
     // solution. Added after the hints so their auxiliaries are hinted from them.
-    if tuning.makespan_rows == MakespanRows::Floor && alt_exp.is_some() {
+    if makespan_rows == MakespanRows::Floor && alt_exp.is_some() {
         let eliminable_set: HashSet<usize> = eliminable_vbs.iter().map(|(vb, _, _)| *vb).collect();
         let caps = RowCaps { valu: valu_cap, alu: alu_cap, load: load_cap, store: store_cap, flow: flow_cap };
         let classes = OpClasses { shiftable: &shiftable_set, eliminable_vbs: &eliminable_set };
@@ -5360,15 +5369,17 @@ pub fn schedule_ssa_cpsat(
                 sb.bound, sb.engine.name(), sb.t, sb.q, capacity_lower_bound, sb.work, sb.capacity
             );
         }
-    } else if !exact_engine_load && tuning.makespan_rows != MakespanRows::None {
+    } else if !exact_engine_load && makespan_rows != MakespanRows::None {
         let eliminable_set: HashSet<usize> = eliminable_vbs.iter().map(|(vb, _, _)| *vb).collect();
-        // Heads and tails on the relaxed graph: no edge of an alternative that may not be taken
-        let paths = static_paths(bounds_ops, &eliminable_set);
+        // A constant floor needs only the makespan hint for the feasibility check.
+        let floor_only = matches!(makespan_rows, MakespanRows::Auto | MakespanRows::Floor);
         let hint_map: HashMap<i32, i64> = model
             .proto()
             .solution_hint
             .as_ref()
-            .map(|h| h.vars.iter().copied().zip(h.values.iter().copied()).collect())
+            .map(|h| h.vars.iter().copied().zip(h.values.iter().copied())
+                .filter(|&(v, _)| !floor_only || v == makespan.index())
+                .collect())
             .unwrap_or_default();
         let hint = |v: IntVar| hint_map.get(&v.index()).copied();
         let ctx = WorkContext {
@@ -5382,17 +5393,18 @@ pub fn schedule_ssa_cpsat(
         let added = add_makespan_rows(
             &mut model,
             &ctx,
-            &paths,
+            bounds_ops,
             &caps,
             makespan,
+            makespan_lb,
             horizon,
-            tuning.makespan_rows,
+            makespan_rows,
             &hint,
         );
         for &(var, value) in &added.hints {
             model.add_hint(var, value);
         }
-        if let Some(sb) = added.static_bound {
+        if let Some(sb) = added.static_bound.filter(|_| verbose || makespan_rows != MakespanRows::Auto) {
             eprintln!(
                 "  Static head/tail bound: makespan >= {} ({} row, head >= {}, tail >= {}; capacity floor {}), window work {}, capacity per cycle {}",
                 sb.bound,
@@ -5413,7 +5425,7 @@ pub fn schedule_ssa_cpsat(
                 added.new_vars
             );
         }
-        if verbose && tuning.makespan_rows == MakespanRows::FactoredStatic {
+        if verbose && makespan_rows == MakespanRows::FactoredStatic {
             eprintln!(
                 "  Factored static work: {} shared counts, {} nonzeros saved",
                 added.new_vars, added.factored_nonzeros_saved,

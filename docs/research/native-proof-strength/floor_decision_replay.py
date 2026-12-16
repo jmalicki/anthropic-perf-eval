@@ -142,6 +142,9 @@ def main():
             sys.executable,
             str(ROOT / "generate_ssa_kernel.py"),
             *RECIPES[case],
+            # Replay compares the complete model bytes, including redundant rows.
+            "--cpsat-makespan-rows",
+            "none",
             "--cpsat-workers",
             "1",
             "--cpsat-deterministic-time",

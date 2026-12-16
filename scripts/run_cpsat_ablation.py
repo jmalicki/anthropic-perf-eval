@@ -98,6 +98,7 @@ STANDARD_CONFIGS = [
     # 7. LP and presolve levels, makespan rows (section 9 of docs/CPSAT_CONFIG_ABLATION.md)
     ("linearization-1", "--cpsat-linearization-level 1"),
     ("probing-0", "--cpsat-probing-level 0"),
+    ("makespan-rows-none", "--cpsat-makespan-rows none"),
     ("makespan-rows-static", "--cpsat-makespan-rows static"),
     ("makespan-rows-bucketed", "--cpsat-makespan-rows bucketed"),
     # 8. Lane model of shiftable ops

@@ -251,8 +251,10 @@ impl CpsatLaneModel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MakespanRows {
-    /// No extra rows (default).
+    /// Add one stronger constant floor on supported whole-kernel graphs.
     #[default]
+    Auto,
+    /// No extra rows.
     None,
     /// Aggregate the exact selected issue work on each engine against its makespan capacity.
     /// Replaces the direct linear capacity rows.
@@ -407,7 +409,7 @@ pub struct CpsatTuning {
     pub linearization_level: i32,
     /// `cp_model_probing_level` (default 2, CP-SAT's default): presolve probing effort, 0 to 3.
     pub probing_level: i32,
-    /// Extra makespan lower-bound rows (default: none). See [`MakespanRows`].
+    /// Extra makespan lower-bound rows (default: auto). See [`MakespanRows`].
     pub makespan_rows: MakespanRows,
     /// Add pooled exact issue work. Zero pools only ALU and VALU.
     /// A positive price also adds a row with the weighted FLOW work.
@@ -623,7 +625,7 @@ impl Default for CpsatTuning {
             lane_compaction: false,
             linearization_level: 2,
             probing_level: 2,
-            makespan_rows: MakespanRows::None,
+            makespan_rows: MakespanRows::default(),
             pooled_issue_flow_weight: None,
             select_precedence_pairs: false,
             flow_pair_bound: false,

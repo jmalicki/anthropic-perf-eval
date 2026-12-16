@@ -23,7 +23,7 @@
 //! * **Engine load** (`EngineLoad`): total work of the active unit issue intervals fits in
 //!   the elapsed cycles at the configured engine capacity. The interval guards supply the
 //!   coefficients directly, including choice literals and their complements.
-//! * **Static constant row** (`Floor`, `Static`, `FactoredStatic`, `Bucketed`): `makespan >= max over engines and (t, q)
+//! * **Static constant row** (`Auto` when applicable, `Floor`, `Static`, `FactoredStatic`, `Bucketed`): `makespan >= max over engines and (t, q)
 //!   of t + q + ceil(W_min / cap)`, where `W_min` takes the cheapest encoding of every op
 //!   (shiftable ops count 8 in the joint VALU+ALU row of capacity `8 * VALU + ALU`; selects
 //!   and constants count 0). This equals `scripts/static_bounds.py` with `encodings="any"`.
@@ -128,6 +128,20 @@ pub(crate) struct OpClasses<'a> {
 pub(crate) struct StaticPaths {
     pub(crate) head: Vec<i64>,
     pub(crate) tail: Vec<i64>,
+}
+
+impl StaticPaths {
+    fn grid_shape(&self) -> Option<(usize, usize)> {
+        Some((*self.head.iter().max()? as usize + 2, *self.tail.iter().max()? as usize + 2))
+    }
+}
+
+/// The dense suffix grid can be quadratic on a chain. For the default only,
+/// skip cycles and cap storage at 64 i64 cells per op, one engine at a time.
+fn automatic_paths(ops: &[SsaOp], zero_latency_out: &HashSet<usize>) -> Option<StaticPaths> {
+    let paths = dependency_paths(ops, zero_latency_out, None, |_, _| true)?;
+    let (h, w) = paths.grid_shape()?;
+    (h.checked_mul(w)? <= ops.len().saturating_mul(64)).then_some(paths)
 }
 
 /// Longest-path heads and tails over the dependency edges of `ops`.
@@ -324,8 +338,7 @@ pub(crate) fn projected_bound(
             Some(Optional::Producer { .. }) => {}
         }
     }
-    let max_head = paths.head.iter().copied().max()? as usize;
-    let max_tail = paths.tail.iter().copied().max()? as usize;
+    let (h, w) = paths.grid_shape()?;
     let mut best: Option<StaticBound> = None;
     for engine in RowEngine::ALL {
         let cap = caps.of(engine);
@@ -333,7 +346,6 @@ pub(crate) fn projected_bound(
             continue;
         }
         // grid[t][q] = work with head == t and tail == q, then 2-D suffix sums.
-        let (h, w) = (max_head + 2, max_tail + 2);
         let mut grid = vec![0i64; h * w];
         let work = |idx| min_work(ops, idx, engine, classes);
         for &idx in &mandatory {
@@ -838,9 +850,10 @@ fn top_thresholds(values: &[i64], work: &[i64], cap: i64, k: usize) -> Vec<i64> 
 /// # Arguments
 /// * `model` - Model under construction, after its hints were added
 /// * `ctx` - Ops, times and literals
-/// * `paths` - Static heads and tails
+/// * `bounds_ops` - Relaxed graph without conditional edges of optional alternatives
 /// * `caps` - Slots per cycle
 /// * `makespan` - The makespan variable
+/// * `makespan_lb` - Existing lower bound, including any certificate
 /// * `horizon` - Upper bound of cycle domains
 /// * `mode` - Which family of head/tail rows to add
 /// * `hint` - Hinted value of a model variable (to hint the new auxiliaries)
@@ -852,9 +865,10 @@ fn top_thresholds(values: &[i64], work: &[i64], cap: i64, k: usize) -> Vec<i64> 
 pub(crate) fn add_makespan_rows(
     model: &mut CpModelBuilder,
     ctx: &WorkContext<'_>,
-    paths: &StaticPaths,
+    bounds_ops: &[SsaOp],
     caps: &RowCaps,
     makespan: IntVar,
+    makespan_lb: i64,
     horizon: i64,
     mode: MakespanRows,
     hint: &dyn Fn(IntVar) -> Option<i64>,
@@ -864,12 +878,19 @@ pub(crate) fn add_makespan_rows(
     let m = makespan;
 
     // 1. Constant row.
-    added.static_bound = static_bound(ctx.ops, paths, &ctx.classes, caps);
+    let paths = if mode == MakespanRows::Auto {
+        let Some(paths) = automatic_paths(bounds_ops, ctx.classes.eliminable_vbs) else { return added };
+        paths
+    } else {
+        static_paths(bounds_ops, ctx.classes.eliminable_vbs)
+    };
+    added.static_bound = static_bound(ctx.ops, &paths, &ctx.classes, caps)
+        .filter(|sb| mode != MakespanRows::Auto || sb.bound > makespan_lb);
     if let Some(sb) = added.static_bound {
         added.ge(model, "makespan_ge_static_headtail".to_string(), vec![(1, m)], sb.bound, None);
     }
 
-    if mode == MakespanRows::Floor {
+    if matches!(mode, MakespanRows::Auto | MakespanRows::Floor) {
         return added;
     }
 
@@ -1493,6 +1514,20 @@ mod tests {
         let caps = RowCaps { valu: 6, alu: 12, load: 2, store: 2, flow: 1 };
         let p = static_paths(&ops, &empty);
         assert_eq!(static_bound(&ops, &p, &classes, &caps).map(|b| b.bound), Some(1));
+    }
+
+    #[test]
+    fn automatic_paths_skip_cycles_and_large_grids() {
+        let empty = HashSet::new();
+        let mut ops = vec![op(0, Engine::Load, Opcode::Load, &[])];
+        for i in 1..128 {
+            ops.push(op(i, Engine::Load, Opcode::Load, &[i - 1]));
+        }
+        assert!(automatic_paths(&ops[..2], &empty).is_some());
+        assert!(automatic_paths(&ops, &empty).is_none());
+        assert_eq!(static_paths(&ops, &empty).head[127], 127);
+        ops[0].dep_ids.insert(1);
+        assert!(automatic_paths(&ops[..2], &empty).is_none());
     }
 
     /// Two chained loads, then four loads that need both: the four start at cycle 2 and need
