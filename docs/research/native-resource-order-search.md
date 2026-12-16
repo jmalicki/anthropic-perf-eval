@@ -114,7 +114,7 @@ options = dict(plan["build_options"])
 options.update(
     address_forms={f"r3.g{i}": f for i, f in enumerate(plan["incumbent"]["address_encoding"])},
     cpsat_greedy_alap_slack="none", cpsat_symmetry_rows="none", cpsat_lane_model="free",
-    asap_alap_tightening="energetic", cpsat_compact_precedence=False, cpsat_makespan_rows="none",
+    asap_alap_tightening="energetic", cpsat_compact_precedence=False,
     cpsat_objective="makespan",
 )
 (Path(os.environ["OUT"]) / "options.json").write_text(json.dumps(options))

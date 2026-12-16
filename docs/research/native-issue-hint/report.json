@@ -7,7 +7,7 @@
       "cpsat_deterministic_time": 0.08320437865499877,
       "cpsat_stop": "proved",
       "cpsat_variables": 471,
-      "cpsat_constraints": 1580
+      "cpsat_constraints": 1581
     },
     "machine": {
       "cycles": 55,
@@ -46,7 +46,7 @@
       "cpsat_deterministic_time": 0.0003049524000000059,
       "cpsat_stop": "proved",
       "cpsat_variables": 471,
-      "cpsat_constraints": 1580,
+      "cpsat_constraints": 1581,
       "cpsat_issue_hint": {
         "target": 55,
         "projection": "Optimal",
@@ -94,7 +94,7 @@
       "cpsat_deterministic_time": 0.004957827949396849,
       "cpsat_stop": "proved",
       "cpsat_variables": 471,
-      "cpsat_constraints": 1580,
+      "cpsat_constraints": 1581,
       "cpsat_issue_hint": {
         "target": 55,
         "projection": "Optimal",
@@ -142,7 +142,7 @@
       "cpsat_deterministic_time": 0.08366758365499877,
       "cpsat_stop": "proved",
       "cpsat_variables": 471,
-      "cpsat_constraints": 1580,
+      "cpsat_constraints": 1581,
       "cpsat_issue_hint": {
         "target": 54,
         "projection": "Infeasible",

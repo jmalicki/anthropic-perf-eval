@@ -53,7 +53,7 @@ options = plan["build_options"] | dict(
     rounds=16, batch_size=256, forest_height=10, use_greedy=False,
     enable_eliminate_vbroadcast=False, cpsat_split_shift_hint=True,
     cpsat_greedy_bounds="policy-only", cpsat_greedy_alap_slack="none",
-    cpsat_symmetry_rows="none", cpsat_makespan_rows="none",
+    cpsat_symmetry_rows="none", debug_ablation="disable-makespan-floor",
     cpsat_objective="makespan", cpsat_deterministic_time=12,
     cpsat_time_limit=480, cpsat_workers=1, cpsat_interleave=True,
     cpsat_random_seed=0, address_forms=forms,
@@ -67,7 +67,7 @@ save_kernel_to_json(instrs, "native.kernel.json", 10, 256, 16, 123, values_only=
 print({k: v for k, v in stats.items() if k.startswith("cpsat_")})
 ```
 
-Set `cpsat_makespan_rows="static"` for the matched static arm.
+Replace the debug ablation with `cpsat_makespan_rows="static"` for the matched static arm.
 
 The result reports the native status, budget stop, consumed deterministic time and model size. A whole-kernel solve that returns no incumbent includes the solver outcome in the build failure. The returned lower bound applies to the model and its selected compiler configuration.
 

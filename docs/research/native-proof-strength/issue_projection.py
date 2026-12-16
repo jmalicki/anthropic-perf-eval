@@ -195,8 +195,20 @@ def complete(source, horizon, dates, remaining, *, change_one=False):
 
 
 def direct_controls(source, budget):
+    # The caller parses a fresh copy per control. In both fixtures the compiler
+    # appends the floor last, so removing it preserves every interval index.
     goal = makespan_index(source)
-    with_floor = bounded(source, goal, source_floor(source))
+    row = source.constraints.pop()
+    floor = source_floor(source)
+    require(
+        row.name in ("makespan_ge_static_headtail", "makespan_ge_projected_headtail")
+        and not row.enforcement_literal
+        and list(row.linear.vars) == [goal]
+        and list(row.linear.coeffs) == [1]
+        and list(row.linear.domain) == [floor, (1 << 63) - 1],
+        "expected the certified makespan floor as the final source row",
+    )
+    with_floor = bounded(source, goal, floor)
     results = {}
     for name, model in (("source", source), ("with_floor", with_floor)):
         result, values = optimize(model, budget, 0)

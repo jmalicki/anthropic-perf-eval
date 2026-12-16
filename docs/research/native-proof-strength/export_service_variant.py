@@ -32,7 +32,6 @@ def main():
         cpsat_greedy_bounds="policy-only",
         cpsat_greedy_alap_slack="none",
         cpsat_symmetry_rows="none",
-        cpsat_makespan_rows="none",
         cpsat_objective="makespan",
         cpsat_deterministic_time=0.001,
         cpsat_time_limit=480,

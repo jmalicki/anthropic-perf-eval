@@ -20,7 +20,6 @@ def run(mode, directory, offer, shifting):
         enable_eliminate_vbroadcast=False,
         const_choice="load",
         select_choice="vselect",
-        cpsat_makespan_rows="none",
         cpsat_greedy_alap_slack="none",
         cpsat_objective="makespan",
         cpsat_symmetry_rows="none",

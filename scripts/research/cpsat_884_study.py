@@ -63,7 +63,8 @@ def export(folder):
             build_kernel_with_args(
                 emission_plan=expand_plan(plan, 16, 32, 10),
                 verbose=True,
-                cpsat_makespan_rows=rows,
+                debug_ablation="disable-makespan-floor" if rows == "none" else None,
+                cpsat_makespan_rows="static" if rows == "static" else None,
                 **options,
             )
         except RuntimeError as exc:

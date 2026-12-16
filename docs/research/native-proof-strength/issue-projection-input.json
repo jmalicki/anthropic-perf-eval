@@ -62,7 +62,6 @@
     "select_choice": "vselect",
     "emit_pauses": false,
     "force_zero_gap": true,
-    "cpsat_makespan_rows": "none",
     "cpsat_greedy_alap_slack": "none",
     "cpsat_symmetry_rows": "none",
     "cpsat_objective": "makespan",
@@ -78,7 +77,7 @@
     }
   },
   "models": {
-    "fixed": "8a292626f36e3896141708672d5969f200f23549c2bb40b1cf3dddcaeeb31894",
-    "open": "8ec0e8b28bbc47f8d3d810513a8c509b1cbe2d46a562a7a30db9c8f69b38dbbe"
+    "fixed": "fa9016ec4779b7eb3b85ccbcdd154d8f2f8405be6d2daa9fd007a8eb14a8fa6a",
+    "open": "615899f207e838c8e93f93fa0a1767d8e423f365471965f9362d68274df02096"
   }
 }

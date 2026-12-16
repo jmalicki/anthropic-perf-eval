@@ -24,7 +24,6 @@ def compare(output):
         select_choice="vselect",
         emit_pauses=False,
         force_zero_gap=True,
-        cpsat_makespan_rows="none",
         cpsat_greedy_alap_slack="none",
         cpsat_symmetry_rows="none",
         cpsat_objective="makespan",

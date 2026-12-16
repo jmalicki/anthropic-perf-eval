@@ -27,7 +27,7 @@ if full:
     options = plan["build_options"] | dict(rounds=16, batch_size=256, forest_height=10,
         use_greedy=False, enable_eliminate_vbroadcast=False, cpsat_split_shift_hint=True,
         cpsat_greedy_bounds="policy-only", cpsat_greedy_alap_slack="none", cpsat_symmetry_rows="none",
-        cpsat_makespan_rows="none", cpsat_objective="makespan", address_forms=forms,
+        cpsat_objective="makespan", address_forms=forms,
         emission_plan=expand_plan(plan, 16, 32, 10))
 else:
     options = dict(rounds=3, batch_size=16, use_greedy=False)
