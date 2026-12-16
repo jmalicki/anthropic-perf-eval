@@ -197,6 +197,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_makespan_rows", "makespan_rows"),
     ("debug_ablation", "debug_ablation"),
     ("cpsat_pooled_issue_flow_weight", "pooled_issue_flow_weight"),
+    ("cpsat_pooled_issue_window", "pooled_issue_window"),
     ("cpsat_vector_literal_splats", "vector_literal_splats"),
     ("cpsat_boolean_select_fma", "boolean_select_fma"),
     ("cpsat_factored_shallow_addresses", "factored_shallow_addresses"),
@@ -1264,6 +1265,9 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "direct capacity rows. See scheduler_rs/src/cpsat_scheduler/makespan_rows.rs.")
     group.add_argument("--cpsat-pooled-issue-flow-weight", type=_slack_or_none, default=None, metavar="WEIGHT",
                        help="Add exact pooled ALU+VALU issue work. A positive weight also prices FLOW in a second row.")
+    group.add_argument("--cpsat-pooled-issue-window", type=_positive_int, default=None, metavar="N",
+                       help="Add pooled issue constraints for the first N cycles, the last N cycles and both "
+                            "windows combined. Requires --cpsat-pooled-issue-flow-weight (0 for ALU and VALU only).")
     group.add_argument("--cpsat-makespan-lower-bound", type=certified_lower_bound, default=None, metavar="CERT",
                        help="Certified makespan lower bound for the full-kernel CP-SAT model: a certificate JSON from "
                             "scripts/research/time_indexed_bound.py --certify (the time-indexed relaxation of the same "

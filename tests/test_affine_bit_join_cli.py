@@ -42,3 +42,35 @@ def test_pooled_issue_flow_weight_is_optional_and_nonnegative():
         parser.parse_args(["--cpsat-pooled-issue-flow-weight", "-1"])
     with pytest.raises(ValueError, match="pooled_issue_flow_weight must be nonnegative"):
         scheduler_rs.resolve_cpsat_tuning('{"pooled_issue_flow_weight":-1}')
+
+
+def test_pooled_issue_window_uses_the_configured_flow_weight():
+    import scheduler_rs
+
+    parser = argparse.ArgumentParser()
+    add_kernel_build_args(parser)
+    assert json.loads(scheduler_rs.resolve_cpsat_tuning(None))["pooled_issue_window"] is None
+    for weight in (0, 3):
+        args = parser.parse_args(["--cpsat-pooled-issue-flow-weight", str(weight), "--cpsat-pooled-issue-window", "8"])
+        config = args_to_build_kwargs(args, use_git_sha=False)
+        assert json.loads(config["cpsat_tuning_json"]) == {"pooled_issue_flow_weight": weight, "pooled_issue_window": 8}
+        effective = json.loads(config["run_options_json"])["cpsat_tuning"]
+        assert effective["pooled_issue_window"] == 8
+        assert effective["pooled_issue_flow_weight"] == weight
+
+
+def test_pooled_issue_window_requires_positive_width_and_explicit_weight():
+    import pytest
+    import scheduler_rs
+
+    parser = argparse.ArgumentParser()
+    add_kernel_build_args(parser)
+    for width in (0, -1):
+        with pytest.raises(SystemExit):
+            parser.parse_args(["--cpsat-pooled-issue-window", str(width)])
+        with pytest.raises(ValueError, match="pooled_issue_window must be positive"):
+            scheduler_rs.resolve_cpsat_tuning(json.dumps({"pooled_issue_window": width, "pooled_issue_flow_weight": 0}))
+    for weight in ([], ["--cpsat-pooled-issue-flow-weight", "off"]):
+        args = parser.parse_args(["--cpsat-pooled-issue-window", "1", *weight])
+        with pytest.raises(ValueError, match="pooled_issue_window requires pooled_issue_flow_weight"):
+            args_to_build_kwargs(args, use_git_sha=False)

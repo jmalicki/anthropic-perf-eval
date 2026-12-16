@@ -419,6 +419,9 @@ pub struct CpsatTuning {
     /// Add pooled exact issue work. Zero pools only ALU and VALU.
     /// A positive price also adds a row with the weighted FLOW work.
     pub pooled_issue_flow_weight: Option<i64>,
+    /// Width in cycles for the startup, drain and combined pooled issue rows.
+    /// Requires an explicit pooled_issue_flow_weight, including zero for arithmetic alone.
+    pub pooled_issue_window: Option<i64>,
     /// Add redundant guarded pairwise precedence rows for optimized select latency.
     pub select_precedence_pairs: bool,
     /// Discover an unconditional makespan floor from optional unit FLOW pairs.
@@ -633,6 +636,7 @@ impl Default for CpsatTuning {
             makespan_rows: MakespanRows::default(),
             debug_ablation: None,
             pooled_issue_flow_weight: None,
+            pooled_issue_window: None,
             select_precedence_pairs: false,
             flow_pair_bound: false,
             guarded_flow_service: false,
@@ -700,6 +704,14 @@ impl CpsatTuning {
     pub fn validate(&self) -> Result<(), String> {
         if self.pooled_issue_flow_weight.is_some_and(|w| w < 0) {
             return Err("pooled_issue_flow_weight must be nonnegative".into());
+        }
+        if let Some(width) = self.pooled_issue_window {
+            if width <= 0 {
+                return Err("pooled_issue_window must be positive".into());
+            }
+            if self.pooled_issue_flow_weight.is_none() {
+                return Err("pooled_issue_window requires pooled_issue_flow_weight (zero is valid)".into());
+            }
         }
         if let Some(target) = self.issue_hint_target {
             if matches!(target, IssueHintTarget::Explicit(n) if n < 0) || self.objective != CpsatObjective::Makespan {
