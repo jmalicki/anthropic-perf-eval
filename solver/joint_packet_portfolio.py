@@ -36,6 +36,7 @@ def place(options, folder, *, emit_only=False):
     trial = dict(
         options,
         use_cpsat=False,
+        window_contract_json=None,
         broadcast_reload_limit=0,
         force_broadcast_reload=False,
         force_zero_gap=None,
@@ -46,8 +47,11 @@ def place(options, folder, *, emit_only=False):
         emit_only=emit_only,
         verbose=False,
     )
-    if options.get("broadcast_reload_limit") and options.get("run_options_json"):
+    if (options.get("broadcast_reload_limit") or options.get("window_contract_json")) and options.get(
+        "run_options_json"
+    ):
         metadata = json.loads(options["run_options_json"])
+        metadata.pop("window_contract", None)
         metadata.pop("broadcast_reload_limit", None)
         metadata.pop("force_broadcast_reload", None)
         trial["run_options_json"] = json.dumps(metadata)

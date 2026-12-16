@@ -2487,6 +2487,10 @@ pub struct CompilerConfig {
     /// encoding options can then carry over the standalone calendar. The default
     /// (`Full`) uses ASAP deferral, clamping and capacity deferral.
     pub cpsat_greedy_policy_bounds: bool,
+    /// Window spec for the CP-SAT path (`--window-contract`; JSON in the
+    /// `cpsat_scheduler::window::WindowProbeSpec` format). `None`: the `CPSAT_WINDOW_PROBE`
+    /// environment variable still applies. Either replaces the whole-program solve.
+    pub window_spec_json: Option<String>,
     /// When the greedy shifts a vector op to the scalar ALU (default: `WhenFull`).
     pub greedy_shift_policy: GreedyShiftPolicyKind,
     /// Pace target for `greedy_shift_policy` `Pace`/`ReservePace`: vector ops to run as 8
@@ -2902,6 +2906,7 @@ impl Default for CompilerConfig {
             greedy_justify_iterations: 0,
             cpsat_split_shift_hint: false,
             cpsat_greedy_policy_bounds: false,
+            window_spec_json: None,
             greedy_shift_policy: GreedyShiftPolicyKind::default(),
             greedy_shift_target: None,
             greedy_load_priority: super::ssa_greedy::LoadPriority::Key,

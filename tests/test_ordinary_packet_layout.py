@@ -359,3 +359,58 @@ def test_joint_packets_keeps_valid_ordinary_when_the_calibration_does_not_alloca
     assert report["selected"] == "ordinary"
     assert report["ordinary"] == 9
     assert "no contiguous packet window" in report["refused"][0]["reason"]
+
+
+@pytest.mark.parametrize(
+    "policy", ["auto_packet_band", "auto_xor_masks", "auto_cached_pair_high", "auto_joint_packet_portfolio"]
+)
+def test_only_final_layout_receives_window_contract(options, policy, tmp_path, monkeypatch):
+    import scheduler_rs
+
+    original = scheduler_rs.build_tick_tock_kernel_ssa
+    trials = []
+
+    def build(**kwargs):
+        metadata = json.loads(kwargs["run_options_json"])
+        if kwargs.get("speculative_build"):
+            assert not kwargs["use_cpsat"]
+            assert kwargs.get("window_contract_json") is None
+            assert not metadata.get("window_contract")
+            trials.append(bool(kwargs.get("emit_only")))
+            return original(**kwargs)
+        assert kwargs["use_cpsat"]
+        assert json.loads(kwargs["window_contract_json"]) == metadata["window_contract"]
+        return metadata["window_contract"]
+
+    monkeypatch.setattr(scheduler_rs, "build_tick_tock_kernel_ssa", build)
+    report = tmp_path / "windows.json"
+    settings = dict(options, use_greedy=False, forest_height=6, batch_size=32, rounds=7)
+    spec = build_kernel_with_args(
+        **settings,
+        **{policy: True},
+        verbose=False,
+        use_git_sha=False,
+        window_contract=True,
+        window_contract_report=str(report),
+        window_contract_tail=7,
+    )
+    assert spec["output"] == str(report)
+    assert spec["contract"]["tail_window"] == 7
+    assert False in trials
+    if policy == "auto_joint_packet_portfolio":
+        assert True in trials
+    assert not report.exists()
+
+
+def test_deferred_bank_portfolio_cannot_share_a_window_report(options):
+    settings = dict(
+        options,
+        use_greedy=False,
+        transform=["packet-grandchild-bank"],
+        packet_grandchild_cpsat_choice=True,
+        window_contract=True,
+        use_git_sha=False,
+    )
+    with pytest.raises(ValueError, match="--window-contract.*--packet-grandchild-cpsat-choice"):
+        args_to_build_kwargs(**settings)
+    assert args_to_build_kwargs(**settings, packet_grandchild_cpsat_seed_bounded=True)["window_contract_json"]

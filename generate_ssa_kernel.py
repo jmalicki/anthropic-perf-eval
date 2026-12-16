@@ -50,6 +50,7 @@ from kernel_build_args import (
     build_kernel_with_args,
     n_nodes_for_height,
     non_default_emission_options,
+    window_contract_spec,
 )
 from scripts.output_paths import require_distinct_outputs
 from solver.memory_contract import MemoryContract, format_effects, precondition_refusals, run_and_check
@@ -133,6 +134,12 @@ def main():
                         help="After allocation, lower splats with unobserved lanes without moving issue bundles")
 
     args = parser.parse_args()
+    try:
+        window_spec = window_contract_spec(vars(args).get)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if window_spec is not None and args.validate_only:
+        parser.error("--window-contract requires a new build and cannot run with --validate-only")
     if args.scalar_issue_dtime is not None and (
         not math.isfinite(args.scalar_issue_dtime) or args.scalar_issue_dtime <= 0
     ):
@@ -198,12 +205,15 @@ def main():
                   file=sys.stderr)
             return 2
 
-    if (args.physical_operand_sharing is not None or args.scalar_issue_dtime is not None
+    if (window_spec is not None or args.physical_operand_sharing is not None or args.scalar_issue_dtime is not None
             or args.physical_dead_store_producers or args.physical_partial_splats or args.physical_scratch_retime):
         schedule = args.output_json if args.output_json is not None else DEFAULT_SCHEDULER_JSON
         if args.save_kernel is None and args.validate:
             args.save_kernel = "kernel_to_validate.json"
         outputs = [schedule]
+        if window_spec is not None:
+            # A warm-start dump stops the build before it would write the report.
+            outputs.append(window_spec["warm_start_only"] or window_spec["output"])
         if args.physical_operand_sharing is not None:
             if args.save_kernel is None:
                 args.save_kernel = f"{schedule}.operand-sharing.kernel.json"
@@ -216,7 +226,8 @@ def main():
         if args.cpsat_bound_stage:
             outputs.extend((f"{base}.bound_greedy.json", f"{base}.bound.json"))
         try:
-            require_distinct_outputs(outputs, inputs=(p for p in (args.emission_plan, args.transform_plan) if p))
+            inputs = (args.emission_plan, args.transform_plan, args.origin_certificate)
+            require_distinct_outputs(outputs, inputs=(p for p in inputs if p))
         except (OSError, ValueError) as exc:
             parser.error(str(exc))
 
@@ -720,6 +731,14 @@ def apply_physical_word_rewrite(instrs, args, *, module, kind, schedule_role, co
     }
 
 
+def _greedy_bound_args(args):
+    """Keep the window contract and all its options on the final CP-SAT build only."""
+    options = {name: value for name, value in vars(args).items()
+               if name != "window_contract" and not name.startswith("window_contract_")}
+    options["use_greedy"] = True
+    return argparse.Namespace(**options)
+
+
 def count_bounds_stage1(args):
     """--count-bounds: incumbent -> replay -> Stage 1 certificate -> args.choice_restrictions.
 
@@ -730,16 +749,13 @@ def count_bounds_stage1(args):
 
     Returns a non-zero exit status when the incumbent itself is not valid, else 0.
     """
-    import copy
     import subprocess
 
     out_json = args.output_json if args.output_json is not None else DEFAULT_SCHEDULER_JSON
     base = os.path.splitext(out_json)[0]
     inc_json, cert_path = base + ".count_bounds_incumbent.json", base + ".count_bounds.json"
-    g = copy.copy(args)
-    g.use_greedy = True
     print(f"count bounds: building the greedy incumbent ({inc_json})...")
-    instrs, stats = build_kernel_with_args(g, verbose=False, output_json=inc_json)
+    instrs, stats = build_kernel_with_args(_greedy_bound_args(args), verbose=False, output_json=inc_json)
     if stats.get("budget_exceeded"):
         print("count bounds: the greedy incumbent exceeds the scratch budget; it is not a feasible "
               "incumbent, so nothing is restricted")
@@ -784,7 +800,6 @@ def bound_stage(args):
     """--cpsat-bound-stage: greedy schedule -> time-indexed LP bound with an exact certificate ->
     args.cpsat_makespan_lower_bound. The LP runs in a subprocess (pip OR-Tools and scheduler_rs
     cannot share a process). Anything but a checked certificate leaves the model unchanged."""
-    import copy
     import subprocess
 
     from kernel_build_args import certified_lower_bound
@@ -792,10 +807,8 @@ def bound_stage(args):
     out_json = args.output_json if args.output_json is not None else DEFAULT_SCHEDULER_JSON
     base = os.path.splitext(out_json)[0]
     greedy_json, cert_path = base + ".bound_greedy.json", base + ".bound.json"
-    g = copy.copy(args)
-    g.use_greedy = True
     print(f"bound stage: building the greedy schedule ({greedy_json})...")
-    build_kernel_with_args(g, verbose=False, output_json=greedy_json)
+    build_kernel_with_args(_greedy_bound_args(args), verbose=False, output_json=greedy_json)
     with open(greedy_json) as f:
         n_ops = len(json.load(f).get("ssa_ops") or [])
     # --fma-latency: a select without a precomputed delta takes 2 cycles on the multiply-add path,

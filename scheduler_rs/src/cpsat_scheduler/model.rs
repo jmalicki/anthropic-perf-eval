@@ -4643,7 +4643,7 @@ pub fn schedule_ssa_cpsat(
             eprintln!(
                 "  Window [{}, {}): {} ops before (fixed), {} inside (free{}), {} after (move as one block), {} free",
                 window.start,
-                window.start + window.len,
+                window.end(),
                 counts.before,
                 counts.inside,
                 if window.fix_window_encodings { ", encodings fixed" } else { "" },
@@ -5857,7 +5857,6 @@ pub fn schedule_ssa_cpsat(
     super::window::LAST_SOLVE.set(Some((solve_stats.clone(), status)));
     if window.is_some() {
         eprintln!("[window probe]   solve: {} at {} deterministic time", stop, response.deterministic_time);
-        *super::window::LAST_WINDOW_SOLVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(solve_stats.clone());
     }
     let solve_time = start_time.elapsed().as_secs_f64();
     if matches!(stop, WALL_BACKSTOP | EARLY_STOP) {

@@ -118,6 +118,8 @@ A sweep needs one model build per window. Before PR #60 that build alone took 45
 
 ## Status
 
+The same machinery also runs as a compiler mode, not an analysis: `--window-contract` chains head windows and one tail window on the warm start, then lowers the result. See [research/window-contract-883.md](research/window-contract-883.md).
+
 Partial, because the shared machine's CPU is reserved for higher-priority work:
 - complete: the W=25 sweep, both modes;
 - partial: W=50 with free encodings, 37 of 56 windows; the W=25 rolling pass, stopped at cycle 370;

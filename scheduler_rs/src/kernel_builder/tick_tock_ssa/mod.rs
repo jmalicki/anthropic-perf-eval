@@ -1309,6 +1309,48 @@ impl SsaTickTockKernelBuilder {
             run_pass_with_error_export!(&mut ctx, &super::pipeline::passes::GreedyJustifyPass);
         }
 
+        // Window optimality probe (analysis; CPSAT_WINDOW_PROBE=spec.json) or window contraction
+        // (`--window-contract`, `CompilerConfig::window_spec_json`): instead of the whole-program
+        // solve, re-optimise windows of the warm start with everything outside each window fixed,
+        // write the report, and carry on with the improved schedule (or the warm start). See
+        // cpsat_scheduler::window and docs/WINDOW_OPTIMALITY_PROBE.md.
+        let window_probe_spec = match (
+            ctx.config.compiler.window_spec_json.as_deref(),
+            crate::cpsat_scheduler::window::WindowProbeSpec::from_env(),
+        ) {
+            (_, Err(e)) => Err(e),
+            (Some(_), Ok(Some(_))) => Err("give the window spec once: CPSAT_WINDOW_PROBE or --window-contract".into()),
+            (Some(text), Ok(None)) => crate::cpsat_scheduler::window::WindowProbeSpec::from_json(text).map(Some),
+            (None, Ok(spec)) => Ok(spec),
+        };
+        let window_probe_spec = match window_probe_spec {
+            Ok(spec) => spec,
+            Err(e) => {
+                let error = KernelBuilderError::Other(e);
+                export_partial_result_on_error_safe(&ctx, &error);
+                return Err(error);
+            }
+        };
+        if let Some(path) = window_probe_spec.as_ref().and_then(|spec| spec.warm_start_only.as_ref()) {
+            // The gate before any solve: the greedy (plus justification) schedule, before the
+            // per-section check; a section repair, when one runs, changes it before the windows.
+            let mut cycles: Vec<(usize, i32)> = ctx.ops.iter().map(|op| (op.id, op.cycle)).collect();
+            cycles.sort_unstable();
+            let mut shifted: Vec<usize> = ctx.greedy_decisions.shifted_ops.iter().copied().collect();
+            shifted.sort_unstable();
+            let warm = serde_json::json!({
+                "makespan": cycles.iter().map(|&(_, c)| c + 1).max().unwrap_or(0),
+                "budget_exceeded": ctx.greedy_metrics.budget_exceeded,
+                "cycles": cycles,
+                "shifted_ops": shifted,
+            });
+            let error = match std::fs::write(path, warm.to_string()) {
+                Ok(()) => format!("warm start written to {path}; stopped before any CP-SAT solve (warm_start_only)"),
+                Err(e) => format!("warm_start_only {path}: {e}"),
+            };
+            return Err(KernelBuilderError::Other(error));
+        }
+
         let greedy_cycles = ctx.greedy_metrics.cycles;
         let greedy_budget_exceeded = ctx.greedy_metrics.budget_exceeded;
         let greedy_peak_live = ctx.greedy_metrics.peak_live;
@@ -1977,18 +2019,7 @@ impl SsaTickTockKernelBuilder {
         };
 
 
-        // Window optimality probe (analysis only; CPSAT_WINDOW_PROBE=spec.json): instead of the
-        // whole-program solve, re-optimise windows of the warm start with everything outside
-        // each window fixed, write the report, and carry on with the best rolling-pass schedule
-        // (or the warm start). See cpsat_scheduler::window and docs/WINDOW_OPTIMALITY_PROBE.md.
-        let window_probe_spec = match crate::cpsat_scheduler::window::WindowProbeSpec::from_env() {
-            Ok(spec) => spec,
-            Err(e) => {
-                let error = KernelBuilderError::Other(e);
-                export_partial_result_on_error_safe(&ctx, &error);
-                return Err(error);
-            }
-        };
+        // `window_probe_spec` (parsed after the greedy, above) replaces the whole-program solve.
         if window_probe_spec.is_none() && ctx.ops.iter().any(|op| op.parallel_mux_choice) {
             let reserved = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
             crate::kernel_builder::transform::collected_field_select::offer_groups(&mut ctx, reserved);
