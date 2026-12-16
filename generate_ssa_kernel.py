@@ -138,6 +138,11 @@ def main():
         window_spec = window_contract_spec(vars(args).get)
     except ValueError as exc:
         parser.error(str(exc))
+    if args.greedy_alt_policy == "tag":
+        if args.validate_only:
+            parser.error("--greedy-alt-policy tag requires a new build")
+        if args.count_bounds or args.cpsat_bound_stage:
+            parser.error("the certificate stages do not model the alternative groups opened by --greedy-alt-policy tag")
     if window_spec is not None and args.validate_only:
         parser.error("--window-contract requires a new build and cannot run with --validate-only")
     if args.scalar_issue_dtime is not None and (

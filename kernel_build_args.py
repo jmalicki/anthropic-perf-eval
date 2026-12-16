@@ -1389,13 +1389,11 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
     group.add_argument("--window-contract-warm-start", default=argparse.SUPPRESS, metavar="PATH",
                        help="With --window-contract: write the warm start (per-op cycles, shifted ops, budget "
                             "flag) to PATH without validation and fail the build intentionally before any CP-SAT solve")
-    group.add_argument("--greedy-alt-policy", choices=["off", "first", "floor", "last"], default="off",
-                       help="Greedy-only: offer alternative groups before the greedy and resolve them "
-                            "(kernel_builder/pipeline/passes/resolve_alt_groups.rs). 'off' (default) offers "
-                            "none; 'first' offers and keeps implementation 0 (the program comes back "
-                            "unchanged); 'floor' picks, group by group, the implementation with the lowest "
-                            "capacity floor of the emission; 'last' (ablation) takes every group's last implementation. "
-                            "Offered: Boolean-select FMAs (R24, R4) only")
+    group.add_argument("--greedy-alt-policy", choices=["off", "first", "floor", "last", "tag"], default="off",
+                       help="Alternative groups are off by default. 'tag' keeps the original greedy warm start "
+                            "and leaves implementation choices open for whole-kernel CP-SAT. With --use-greedy, "
+                            "'first' keeps the original implementation, 'floor' minimizes the capacity floor "
+                            "one group at a time, and 'last' takes each group's last implementation.")
     group.add_argument("--greedy-store-fanout-first", action="store_true",
                        help="Prioritize ready stores by the number of memory reads depending on them.")
     group.add_argument("--greedy-alu-priority", choices=["key", "native-first"], default="key",
@@ -1594,7 +1592,10 @@ def check_encoding_option_combinations(get) -> None:
         if owner:
             raise ValueError(f"--greedy-const-policy {policy} is ignored when {owner} owns the ConstChoice encoding")
     alt_policy = get("greedy_alt_policy", "off")
-    if alt_policy != "off" and not get("use_greedy", False):
+    if alt_policy == "tag":
+        if get("use_greedy", False) or get("window_contract", False):
+            raise ValueError("--greedy-alt-policy tag requires whole-kernel CP-SAT without --use-greedy or --window-contract")
+    elif alt_policy != "off" and not get("use_greedy", False):
         raise ValueError(f"--greedy-alt-policy {alt_policy} is greedy-only: with CP-SAT the solver owns the "
                          "alternative groups (add --use-greedy)")
 

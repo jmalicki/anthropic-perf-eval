@@ -1,4 +1,4 @@
-"""Greedy-only resolution of alternative groups (`--greedy-alt-policy`,
+"""CP-SAT tagging and greedy-only resolution of alternative groups (`--greedy-alt-policy`,
 scheduler_rs/src/kernel_builder/pipeline/passes/resolve_alt_groups.rs).
 
 The stage-1 883 plan is a greedy build (about 7 s), so these pins run in the shallow tier. The
@@ -14,6 +14,7 @@ Boolean-select FMA groups (`boolean_select_fma`, R24/R4).
   resolution path; the Rust differential tests check each source on its own fixture.
 """
 
+import argparse
 import hashlib
 import json
 import subprocess
@@ -23,7 +24,7 @@ from pathlib import Path
 import pytest
 
 import scheduler_rs
-from kernel_build_args import check_encoding_option_combinations
+from kernel_build_args import add_kernel_build_args, args_to_build_kwargs, check_encoding_option_combinations
 
 ROOT = Path(__file__).resolve().parents[1]
 PLAN_883 = ROOT / "docs/studies/stage1-graded-883-plan.json"
@@ -34,6 +35,33 @@ OFFERS = {"greedy-alt-constant-offers": 2, "greedy-alt-select-offers": 124, "gre
 def digest(path):
     instrs = json.loads(path.read_text())["instrs"]
     return hashlib.sha256(json.dumps(instrs, separators=(",", ":"), ensure_ascii=True).encode()).hexdigest()
+
+
+def test_tag_leaves_the_build_on_whole_kernel_cpsat():
+    parser = argparse.ArgumentParser()
+    add_kernel_build_args(parser)
+    assert parser.parse_args([]).greedy_alt_policy == "off"
+    args = parser.parse_args(["--greedy-alt-policy", "tag"])
+    options = args_to_build_kwargs(args, use_git_sha=False)
+    assert options["use_cpsat"]
+    assert options["greedy_alt_policy"] == json.loads(options["run_options_json"])["greedy_alt_policy"] == "tag"
+    for flag in ("--use-greedy", "--window-contract"):
+        with pytest.raises(ValueError, match="requires whole-kernel CP-SAT"):
+            args_to_build_kwargs(parser.parse_args(["--greedy-alt-policy", "tag", flag]), use_git_sha=False)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"use_cpsat": False},
+        {"use_cpsat": True, "window_contract_json": "{}"},
+        {"use_cpsat": True, "subprogram_json": "{}"},
+        {"use_cpsat": True, "emit_only": True},
+    ],
+)
+def test_binding_requires_whole_kernel_for_tag(options):
+    with pytest.raises(ValueError, match="requires whole-kernel CP-SAT"):
+        scheduler_rs.build_tick_tock_kernel_ssa(3, 15, 16, 1, verbose=False, greedy_alt_policy="tag", **options)
 
 
 def test_policy_needs_the_greedy():
@@ -47,7 +75,7 @@ def test_policy_needs_the_greedy():
 @pytest.mark.parametrize(
     "kwargs, message",
     [
-        ({"greedy_alt_policy": "priced"}, "must be 'off', 'first', 'floor' or 'last'"),
+        ({"greedy_alt_policy": "priced"}, "Invalid greedy_alt_policy 'priced'.*tag"),
         ({"greedy_alt_policy": "first", "use_cpsat": True}, "greedy-only"),
     ],
 )

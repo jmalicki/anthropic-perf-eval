@@ -47,10 +47,15 @@ def place(options, folder, *, emit_only=False):
         emit_only=emit_only,
         verbose=False,
     )
-    if (options.get("broadcast_reload_limit") or options.get("window_contract_json")) and options.get(
+    tag = options.get("greedy_alt_policy") == "tag"
+    if tag:
+        trial["greedy_alt_policy"] = "off"
+    if (tag or options.get("broadcast_reload_limit") or options.get("window_contract_json")) and options.get(
         "run_options_json"
     ):
         metadata = json.loads(options["run_options_json"])
+        if tag:
+            metadata["greedy_alt_policy"] = "off"
         metadata.pop("window_contract", None)
         metadata.pop("broadcast_reload_limit", None)
         metadata.pop("force_broadcast_reload", None)
