@@ -60,7 +60,7 @@ class FirstHit(cp_model.CpSolverSolutionCallback):
             self.dtime = self.deterministic_time
 
 
-def run(path, *, budget, seed, root, goal):
+def run(path, *, budget, seed, root, goal, linearization_level=None):
     validate_budget(budget)
     raw = path.read_bytes()
     proto = cp_model_pb2.CpModelProto.FromString(raw)
@@ -71,6 +71,8 @@ def run(path, *, budget, seed, root, goal):
     solver = cp_model.CpSolver()
     p = solver.parameters
     p.num_workers = 1
+    if linearization_level is not None:
+        p.linearization_level = linearization_level
     p.random_seed = seed
     p.max_deterministic_time = budget
     p.relative_gap_limit = 0
@@ -155,6 +157,7 @@ def main():
     parser.add_argument("model", type=Path)
     parser.add_argument("--budget", required=True, type=float)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--linearization-level", type=int, choices=(0, 1, 2))
     parser.add_argument("--goal", type=int)
     parser.add_argument("--root", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
@@ -162,7 +165,14 @@ def main():
     vector = args.output.with_suffix(".solution.json")
     if args.output.exists() or vector.exists():
         parser.error("choose fresh output and solution paths")
-    receipt, solution = run(args.model, budget=args.budget, seed=args.seed, root=args.root, goal=args.goal)
+    receipt, solution = run(
+        args.model,
+        budget=args.budget,
+        seed=args.seed,
+        root=args.root,
+        goal=args.goal,
+        linearization_level=args.linearization_level,
+    )
     if solution is not None and not args.root:
         with vector.open("x") as stream:
             stream.write(json.dumps(solution) + "\n")

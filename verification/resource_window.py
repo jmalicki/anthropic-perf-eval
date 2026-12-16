@@ -114,8 +114,38 @@ def check_guards(ctx=None):
     return _refute("K1-guards", And(partial, disabled, conjunction, polarity, empty, shared, negative), ctx=ctx)
 
 
+def check_counts(ctx=None):
+    """Fold one more bit into an identical signed column, including the objective.
+
+    Apply the step to each projected row and the objective, starting with
+    zero bits. Relaxing any omitted variable to its cheaper box endpoint
+    can only decrease an upper-side LHS. Iterating covers all omitted
+    variables. Regroup after every cut. Counts need only contain the image
+    of each feasible source assignment for both endpoint bounds to hold.
+    """
+    n, count, c, x, low, high = Ints("n count c x low high", ctx)
+    bit = If(Bool("bit", ctx), 1, 0)
+    bad_sum = And(
+        0 <= count,
+        count <= n,
+        Or(count + bit < 0, count + bit > n + 1, c * (count + bit) != c * count + c * bit),
+    )
+    bad_box = And(low <= x, x <= high, c * If(c >= 0, low, high) > c * x)
+    return _refute("K1-counts", bad_sum, bad_box, ctx=ctx)
+
+
+def check_different_columns(ctx=None):
+    """Same whole-horizon work need not imply equal coefficients in a subwindow."""
+    x, y = Ints("x y", ctx)
+    # The first job must run at zero. Only the second fits after a mandatory job at zero.
+    wrong_merge = And(0 <= x, x <= 1, 0 <= y, y <= 1, 1 + x <= 1, 1 + x + y > 1)
+    return _refute("K1-unequal", wrong_merge, ctx=ctx)
+
+
 RESOURCE_WINDOW_CHECKS = [
+    ("K1-counts", "Equal columns and projection onto Boolean guards", check_counts),
+    ("K1-unequal", "Whole-horizon equality alone cannot justify merging columns", check_different_columns),
     ("K1-window", "Contained unit demands and signed resource rows preserve every assignment", check_window),
     ("K1-guards", "Dropping K1 preconditions can exclude a feasible assignment", check_guards),
 ]
-EXPECT_SAT = {"K1-guards"}
+EXPECT_SAT = {"K1-guards", "K1-unequal"}
