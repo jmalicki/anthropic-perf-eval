@@ -1207,8 +1207,9 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "(requires the makespan objective and deterministic time limit).")
     group.add_argument("--cpsat-fork-join-lags", action=argparse.BooleanOptionalAction, default=None,
                        help="Add implied mandatory unit-job fork/join capacity lags (default: off).")
-    group.add_argument("--cpsat-terminal-store-bound", action=argparse.BooleanOptionalAction, default=None,
-                       help="Tighten the makespan floor when stores limit terminal arithmetic (default: off).")
+    group.add_argument("--cpsat-terminal-store-bound", action="store_true", default=None,
+                       help="Use the terminal store bound when the scheduler proves a tighter limit on final "
+                            "arithmetic capacity. Enabled by default.")
     group.add_argument("--cpsat-guarded-flow-service", action=argparse.BooleanOptionalAction, default=None,
                        help="Bound each native implementation by the FLOW work compulsory in that arm.")
     group.add_argument("--cpsat-flow-pair-bound", action=argparse.BooleanOptionalAction, default=None,
@@ -1263,11 +1264,12 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "prefix-end/suffix-start variables per bucket of heads that follow the solution. "
                             "engine_load: aggregate selected issue work by engine instead of the legacy "
                             "direct capacity rows. See scheduler_rs/src/cpsat_scheduler/makespan_rows.rs.")
-    group.add_argument("--cpsat-pooled-issue-flow-weight", type=_slack_or_none, default=None, metavar="WEIGHT",
-                       help="Add exact pooled ALU+VALU issue work. A positive weight also prices FLOW in a second row.")
+    group.add_argument("--cpsat-pooled-issue-flow-weight", type=_positive_int, default=None, metavar="WEIGHT",
+                       help="Set the positive FLOW weight in pooled ALU, VALU and FLOW bounds (default 4). "
+                            "The scheduler also bounds arithmetic alone.")
     group.add_argument("--cpsat-pooled-issue-window", type=_positive_int, default=None, metavar="N",
-                       help="Add pooled issue constraints for the first N cycles, the last N cycles and both "
-                            "windows combined. Requires --cpsat-pooled-issue-flow-weight (0 for ALU and VALU only).")
+                       help="Set the number of cycles excluded at startup, at the end or at both ends when "
+                            "bounding compulsory pooled issue work (default 1).")
     group.add_argument("--cpsat-makespan-lower-bound", type=certified_lower_bound, default=None, metavar="CERT",
                        help="Certified makespan lower bound for the full-kernel CP-SAT model: a certificate JSON from "
                             "scripts/research/time_indexed_bound.py --certify (the time-indexed relaxation of the same "
@@ -1470,8 +1472,14 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             f"and the allocator {UNBOUNDED_SCRATCH_WORDS} words (unless --scratch-budget-override "
                             "is given). Measures what any scratch-saving technique could buy at most.")
 
-    group.add_argument("--debug-ablation", choices=["disable-makespan-floor"], default=None,
-                       help="Debug only. Disable an optimization for a controlled comparison.")
+    group.add_argument("--debug-ablation", default=None,
+                       choices=["disable-makespan-floor", "disable-pooled-issue", "disable-makespan-bounds",
+                                "disable-issue-windows", "disable-issue-windows-and-flow"],
+                       help="Debug only. disable-makespan-floor omits the static head/tail floor. "
+                            "disable-pooled-issue omits pooled issue and terminal store bounds. "
+                            "disable-makespan-bounds omits both sets of bounds for archived model replay. "
+                            "disable-issue-windows keeps only whole-kernel pooled rows and the static floor. "
+                            "disable-issue-windows-and-flow also omits the mixed FLOW row.")
 
     # Constraint / CSE options
     import scheduler_rs

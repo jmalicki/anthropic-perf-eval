@@ -562,12 +562,22 @@ def _constraint_names(model):
     return [c.name for c in model.constraints]
 
 
-def test_debug_ablation_disables_only_the_constant_floor():
-    args = _parse(["--debug-ablation", "disable-makespan-floor"])
+@pytest.mark.parametrize(
+    "ablation",
+    [
+        "disable-makespan-floor",
+        "disable-pooled-issue",
+        "disable-makespan-bounds",
+        "disable-issue-windows",
+        "disable-issue-windows-and-flow",
+    ],
+)
+def test_debug_ablation_preserves_the_configured_bounds(ablation):
+    args = _parse(["--debug-ablation", ablation])
     kwargs = kernel_build_args.args_to_build_kwargs(args, use_git_sha=False)
-    assert json.loads(kwargs["cpsat_tuning_json"]) == {"debug_ablation": "disable-makespan-floor"}
+    assert json.loads(kwargs["cpsat_tuning_json"]) == {"debug_ablation": ablation}
     tuning = json.loads(kwargs["run_options_json"])["cpsat_tuning"]
-    assert tuning == {**json.loads(scheduler_rs.resolve_cpsat_tuning()), "debug_ablation": "disable-makespan-floor"}
+    assert tuning == {**json.loads(scheduler_rs.resolve_cpsat_tuning()), "debug_ablation": ablation}
 
 
 def test_new_constraint_groups_are_listed():
@@ -865,12 +875,15 @@ def test_select_precedence_pairs_zero_selects(tmp_path):
     assert baseline == enabled
 
 
-def test_terminal_store_bound_opt_in():
+def test_terminal_store_bound_is_enabled_by_default():
     defaults = json.loads(scheduler_rs.resolve_cpsat_tuning())
-    assert defaults["terminal_store_bound"] is False
-    for flag, enabled in (("--cpsat-terminal-store-bound", True), ("--no-cpsat-terminal-store-bound", False)):
-        kwargs = kernel_build_args.args_to_build_kwargs(_parse([flag]), use_git_sha=False)
-        assert json.loads(kwargs["cpsat_tuning_json"])["terminal_store_bound"] is enabled
+    assert defaults["terminal_store_bound"] is True
+    kwargs = kernel_build_args.args_to_build_kwargs(_parse(["--cpsat-terminal-store-bound"]), use_git_sha=False)
+    assert json.loads(kwargs["cpsat_tuning_json"]) == {"terminal_store_bound": True}
+    with pytest.raises(SystemExit):
+        _parse(["--no-cpsat-terminal-store-bound"])
+    with pytest.raises(ValueError):
+        scheduler_rs.resolve_cpsat_tuning('{"terminal_store_bound": false}')
 
 
 def test_flow_pair_bound_opt_in():
@@ -1016,7 +1029,7 @@ def test_flow_pair_bound_export(tmp_path, shape):
 
 @pytest.mark.parametrize("rounds,batch,floor", [(5, 32, 79), (1, 16, 17)])
 def test_mandatory_issue_window_export(tmp_path, rounds, batch, floor):
-    """The existing static floor adds one implied row to the ordinary solver model."""
+    """Each debug control removes only the relevant implied rows from the whole model."""
     from ortools.sat import cp_model_pb2
 
     flags = [
@@ -1048,9 +1061,10 @@ def test_mandatory_issue_window_export(tmp_path, rounds, batch, floor):
         "none",
         "--no-validate",
     ]
-    models = []
-    for mode, extra in [("off", ["--debug-ablation", "disable-makespan-floor"]), ("default", [])]:
-        path = tmp_path / f"{mode}.pb"
+
+    def export(ablation=None):
+        extra = ["--debug-ablation", ablation] if ablation else []
+        path = tmp_path / f"{ablation or 'default'}.pb"
         env = dict(os.environ, CPSAT_EXPORT_ONLY="1", CPSAT_EXPORT_MODEL=str(path))
         result = subprocess.run(
             [sys.executable, os.path.join(ROOT, "generate_ssa_kernel.py"), *flags, *extra],
@@ -1061,9 +1075,10 @@ def test_mandatory_issue_window_export(tmp_path, rounds, batch, floor):
             timeout=110,
         )
         assert "CP-SAT export-only" in result.stderr, result.stdout + result.stderr
-        models.append(cp_model_pb2.CpModelProto.FromString(path.read_bytes()))
+        return cp_model_pb2.CpModelProto.FromString(path.read_bytes())
 
-    original, candidate = models
+    candidate = export()
+    original = export("disable-makespan-floor")
     (row_index,) = [idx for idx, row in enumerate(candidate.constraints) if row.name == "makespan_ge_static_headtail"]
     row = candidate.constraints.pop(row_index)
     assert list(row.linear.domain) == [floor, (1 << 63) - 1]
@@ -1071,3 +1086,25 @@ def test_mandatory_issue_window_export(tmp_path, rounds, batch, floor):
     assert list(row.linear.vars) == list(original.objective.vars)
     assert list(row.linear.coeffs) == [1]
     assert candidate == original
+    candidate.constraints.insert(row_index, row)
+
+    # The terminal store proof adds three more rows when it succeeds.
+    pooled = {"pooled_issue_alu_valu", "pooled_issue_alu_valu_flow"}
+    pooled.update(
+        f"pooled_issue_{side}{suffix}"
+        for side in ("startup", "drain", "both")
+        for suffix in ("", "_flow", "_full_flow")
+    )
+    if "makespan_ge_terminal_store_service" in _constraint_names(candidate):
+        pooled.update({"makespan_ge_terminal_store_service", "pooled_issue_terminal", "pooled_issue_terminal_full_flow"})
+
+    for model, control in (
+        (original, export("disable-makespan-bounds")),
+        (candidate, export("disable-pooled-issue")),
+    ):
+        indexes = [i for i, ct in enumerate(model.constraints) if ct.name in pooled]
+        assert len(indexes) == len(pooled)
+        assert {model.constraints[i].name for i in indexes} == pooled
+        for i in reversed(indexes):
+            del model.constraints[i]
+        assert model == control
