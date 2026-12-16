@@ -23,7 +23,7 @@ uv run python -m scripts.memory_contract_report --kernel final.kernel.json \
 
 Only the winner goes through the final scheduler. Automatic selection enables per-lane split-shift hints and defaults to policy-only bounds for the greedy start so the solver can use the winning placement. Explicit `--cpsat-greedy-bounds full` can change that start. `--greedy-full-bounds` applies to both screening and the start. With all three phases off, the usual solver defaults still apply.
 
-In the default separate mode, the packet shortlists each have a separate `--auto-dtime` allowance. The final scheduling budget comes from `--cpsat-deterministic-time`. Record the solver's actual `deterministic_time` from the response summary. Interleaved search can exceed the requested budget in a single batch. The wall time is only a backstop. A run that hits it is incomplete.
+By default each packet family gets its own `--auto-dtime` allowance. The final scheduling budget comes from `--cpsat-deterministic-time`. Record the solver's actual `deterministic_time` from the response summary. Interleaved search can exceed the requested budget in a single batch. The wall time is only a backstop. A run that hits it is incomplete.
 
 ## Shared early shortlist
 
@@ -68,6 +68,24 @@ Phase 1 retained 42 scratch-feasible candidates. Phase 2 ranked 63 unplaced prog
 
 The final instruction list has SHA-256 `9092f55a56845bdaf21a923716f0585a9c3a864caa713403e831c424320cadf6` using compact JSON in emitted order. It passed symbolic dataflow replay, reference validation and frame checks on both header layouts. The strict upstream harness confirmed 884 cycles, correctness and all eight speed thresholds.
 
+### Whole-kernel results
+
+Release builds on 2026-12-16, height 10, batch 256, 16 rounds, graded, frame-preserving and values only. Each final solve requested 60 deterministic units with native OR-Tools 9.15.9999 and eight interleaved workers. To reproduce the plain run, omit all phase switches from the whole-kernel command above on `455ae31d9`.
+
+| Selection | Commit | Early deterministic units | Final deterministic units | Starting ticks | Final ticks | Bound for emission | Simulator cycles | Upstream speed tests |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Plain main | `455ae31d9` | 0 | 430.535 | 1,992 | 1,992 | 1,257 | 1,991 | 3/8 |
+| Separate shortlists | `6b0776fd2` | 0.035084 | 392.883 | 884 | 884 | 880 | 884 | 8/8 |
+| Shared shortlist | `9f00f4337` | 0.085682 | 392.883 | 884 | 884 | 880 | 884 | 8/8 |
+
+All three runs finished before the wall-clock backstop. Each interleaved search overshot the requested budget in one batch. The table reports actual consumption. All three solves returned FEASIBLE, leaving optimality open. The bounds apply only to the corresponding emission. All passed symbolic replay, numeric validation, memory checks on both layouts and upstream correctness.
+
+The plain schedule had one empty tick. Its greedy-only control scored 1,990 cycles. With separate shortlists, greedy and CP-SAT produced identical phase reports. CP-SAT changed just one operation in the emitted instructions, moving a scalar XOR from tick 330 to 329 (zero-based). This improved the tie-breaker and left the simulator score unchanged.
+
+The shared catalogue matched the union of the separate catalogues after removing the duplicate original. It contained the original, 62 packet bands and 96 connected records. All six proposals were child-first record chains. The incumbent and two placements per proposal made 13 packet trials, down from 20 with separate shortlists (7 + 13). The two approaches both ran 56 additional Phase 1 trials. The shared model spent more early deterministic work despite screening fewer placements. The proposal caps differed by design, six total versus six per family.
+
+Both selection modes gave the same whole-kernel model fingerprint `0x3bdf67b8f0e5ec2`. The independently solved kernel JSONs were byte-identical. Their ordered instruction SHA-256 was `be1c8315912da6e938ba92f72e27e8b2c5c164397391cd87b3ba639b29926045` using the same compact serialization as the greedy run.
+
 ## What each switch adds
 
 1. **Basic representations** (`--auto-phase1`). The compiler tries both index forms, both hash forms, and seven cached access variants (standard, then bits, bits-flow and Möbius with index or path bits). It uses the caller's scheduling policy and a wavefront policy with round barriers removed, unlimited groups in flight, stagger 9, final loads last, split shifts, inflation threshold 0.95 and at least ten justification iterations. The default input produces 56 distinct trials. This phase uses greedy only.
@@ -78,10 +96,10 @@ The packet phases use the scheduling policy selected by Phase 1, or the caller's
 
 ## How to interpret a result
 
-Phases 2 and 3 each run a separate small CP-SAT model on costs from unplaced programs. Each model chooses a compatible implementation and prices the aggregate constant and select encodings, mandatory engine work, pooled arithmetic, critical path and head/tail demands. For record chains it also prices a count of full-bias addresses, charging shared broadcasts per round. Eligible sites are tried in round/group order. The original address implementation is also scheduled. Address forms A/B/C are offered uniformly across matching sites. Mixed per-site forms, arbitrary record layouts and all possible rewrite orders remain outside this finite search.
+Phases 2 and 3 use small CP-SAT models on costs from unplaced programs, either separately or together. Each model chooses a compatible implementation and prices the aggregate constant and select encodings, mandatory engine work, pooled arithmetic, critical path and head/tail demands. For record chains it also prices a count of full-bias addresses, charging shared broadcasts per round. Eligible sites are tried in round/group order. The original address implementation is also scheduled. Address forms A/B/C are offered uniformly across matching sites. Mixed per-site forms, arbitrary record layouts and all possible rewrite orders remain outside this finite search.
 
-`--auto-shortlist` defaults to six distinct proposals per packet phase. `--auto-dtime` defaults to two deterministic units **total per packet phase**, shared across successive solves. It excludes SSA enumeration, native greedy builds and validation. The Python solver runs in a child process to keep the two OR-Tools libraries separate. A proposal estimate can be optimistic or pessimistic. It is never an exclusion or a proof about the final schedule. When no proposal is available the previous program survives.
+`--auto-shortlist` defaults to six distinct proposals per shortlist. `--auto-dtime` defaults to two deterministic units **total per shortlist**, shared across successive solves. It excludes SSA enumeration, native greedy builds and validation. The Python solver runs in a child process to keep the two OR-Tools libraries separate. A proposal estimate can be optimistic or pessimistic. It is never an exclusion or a proof about the final schedule. When no proposal is available the previous program survives.
 
 All screening placements use the native greedy compiler. A scratch refusal discards only that trial. Ties keep the first candidate, starting with the caller's build. Only the overall winner is rebuilt with the requested scheduler, export and validation. The phase switches do not enable physical retiming or tape passes.
 
-In separate mode the scheduler JSON contains the effective options and `run_options.auto_baseline` for the original values of varied fields. Each enabled `run_options.auto_phaseN` contains a zero-based `selected` index and `trials` with option changes relative to the original caller. The packet reports include their complete catalogue, refusals, proposals, solver status and consumed deterministic time. When a trial succeeds, `trials[selected].cycles` gives its greedy simulator score. The final solver can change the schedule. Use the upstream simulator for the final score and the schedule JSON for scheduled ticks and lower bounds. The ablation runner reports `simulator_cycles` separately for successful arms and compares them when available. Its `makespan` field measures scheduled ticks and may differ if the tape has empty or pause bundles.
+The scheduler JSON contains the effective options and `run_options.auto_baseline` for the original values of varied fields. Each phase or shared report contains a zero-based `selected` index and `trials` with option changes relative to the original caller. The packet reports include their complete catalogue, refusals, proposals, solver status and consumed deterministic time. When a trial succeeds, `trials[selected].cycles` gives its greedy simulator score. The final solver can change the schedule. Use the upstream simulator for the final score and the schedule JSON for scheduled ticks and lower bounds. The ablation runner reports `simulator_cycles` separately for successful arms and compares them when available. Its `makespan` field measures scheduled ticks and may differ if the tape has empty or pause bundles.
