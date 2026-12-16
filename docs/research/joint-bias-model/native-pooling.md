@@ -1,11 +1,6 @@
 # Native pooled issue rows
 
-The whole-kernel option `--cpsat-pooled-issue-flow-weight` adds
-redundant makespan constraints from the existing exact engine-load
-maps. A value of zero asks for one row that pools ALU and VALU at the
-machine's vector width. A positive value also adds a row with that FLOW
-weight. Both use the configured engine capacities. Leaving the option
-unset preserves the model bytes.
+Whole-kernel pooling now runs by default alongside [startup, drain and terminal store bounds](../../ALTERNATIVE_GROUPS.md#pricing-startup-and-drain-capacity). This study predates the change. Its driver uses `--debug-ablation` to preserve the original whole-calendar comparisons. The study's `--pool-flow-weight 0` selects the arithmetic-only ablation. The generator's `--cpsat-pooled-issue-flow-weight` accepts positive prices only.
 
 For each participating engine `e`, its active unit issue intervals
 give `W_e <= C_e M`, where `M` is the original makespan. The new row
@@ -68,8 +63,8 @@ capacities 3/2/2, with a paid exterior ALU reservation outside makespan.
 Each feasible original case also fixes all original solver variables
 before checking the strengthened model. It exercises cancellation
 and declines a missing engine capacity, a negative price, and integer
-overflow. The CLI regression checks the optional default and rejects
-negative prices in both argument parsing and native tuning.
+overflow. The CLI regression checks the default price and rejects
+nonpositive prices in both argument parsing and native tuning.
 
 Use the repository solver lease and the native extension for these
 commands. Use the `expanded` input from the [source export commands](../r5-joint-bias.md#reproduction),

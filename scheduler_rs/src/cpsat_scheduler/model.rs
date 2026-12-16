@@ -594,9 +594,8 @@ pub fn schedule_ssa_cpsat(
         hint_select_choice_vselect_by_default,
         ref tuning,
     } = config;
+    tuning.validate_pooled_issue()?;
     if tuning.issue_hint_target.is_some()
-        || tuning.pooled_issue_flow_weight.is_some()
-        || tuning.pooled_issue_window.is_some()
         || (tuning.lane_compaction && hints.window.is_none())
     {
         // Public Rust callers can construct the tuning without the JSON binding's validation.
@@ -690,10 +689,6 @@ pub fn schedule_ssa_cpsat(
         }
         None => ops,
     };
-    let pooled_flow_weight = tuning.pooled_issue_flow_weight;
-    if pooled_flow_weight.is_some() && (window.is_some() || initial_live.is_some() || live_out_vregs.is_some()) {
-        return Err("pooled issue work requires a whole-kernel solve".into());
-    }
     let exact_engine_load = tuning.makespan_rows == MakespanRows::EngineLoad;
     let n = ops.len();
 
@@ -739,13 +734,29 @@ pub fn schedule_ssa_cpsat(
     // Structural groups have their own projection below (MRC7).
     let makespan_rows = tuning.makespan_rows;
     let floor_only = makespan_rows == MakespanRows::Floor;
-    let floor_enabled = tuning.debug_ablation != Some(DebugAblation::DisableMakespanFloor)
-        && initial_live.is_none() && live_out_vregs.is_none()
+    let whole_kernel = initial_live.is_none() && live_out_vregs.is_none()
         && window.is_none() && issue_calendar.is_none()
         && vc_plan.sites.is_empty() && vc_plan.splat_values.is_empty();
-    if tuning.pooled_issue_window.is_some() && (!vc_plan.sites.is_empty() || !vc_plan.splat_values.is_empty()) {
-        return Err("pooled issue windows do not support vector-constant alternatives".into());
-    }
+    let floor_enabled = whole_kernel && !matches!(
+        tuning.debug_ablation,
+        Some(DebugAblation::DisableMakespanFloor | DebugAblation::DisableMakespanBounds)
+    );
+    // A section can have an empty input set. Test the presence of the
+    // boundary, not the number of live values. The original floor and
+    // pooled bounds are independently ablatable.
+    let pooled_flow_weight = if whole_kernel && live_through_vregs.is_none() {
+        match tuning.debug_ablation {
+            Some(DebugAblation::DisablePooledIssue | DebugAblation::DisableMakespanBounds) => None,
+            Some(DebugAblation::DisableIssueWindowsAndFlow) => Some(0),
+            _ => Some(tuning.pooled_issue_flow_weight),
+        }
+    } else {
+        None
+    };
+    let pooled_windows = pooled_flow_weight.is_some() && !matches!(
+        tuning.debug_ablation,
+        Some(DebugAblation::DisableIssueWindows | DebugAblation::DisableIssueWindowsAndFlow)
+    );
     if alt_exp.is_some() && !exact_engine_load && !floor_only {
         return Err("alternative groups: use --cpsat-makespan-rows floor or engine_load".to_string());
     }
@@ -2430,14 +2441,25 @@ pub fn schedule_ssa_cpsat(
 
     // Collect the unit issue intervals before appending exterior reservations.
     let mut engine_loads = Vec::new();
-    let retain_intervals = tuning.pooled_issue_window.is_some();
-    let track_load = |engine, group: Option<OptionalConstraintGroup>| {
+    // The capacity_* switches control standalone rows. The pooled rows
+    // still use the engine intervals, whose physical capacities remain in force.
+    let standalone = |engine| {
+        let group = match engine {
+            Engine::Alu => OptionalConstraintGroup::CapacityAlu,
+            Engine::Valu => OptionalConstraintGroup::CapacityValu,
+            Engine::Flow => OptionalConstraintGroup::CapacityFlow,
+            Engine::Load => OptionalConstraintGroup::CapacityLoad,
+            _ => return true,
+        };
+        !disable_optional_constraint_groups.contains(&group)
+    };
+    let track_load = |engine| {
         let pooled = match engine {
             Engine::Alu | Engine::Valu => pooled_flow_weight.is_some(),
             Engine::Flow => pooled_flow_weight.is_some_and(|weight| weight > 0),
             _ => false,
         };
-        (exact_engine_load || pooled) && group.is_none_or(|group| !disable_optional_constraint_groups.contains(&group))
+        pooled || (exact_engine_load && standalone(engine))
     };
 
     // One constant interval per occupied segment. Adding its exact demand is equivalent to
@@ -2515,7 +2537,7 @@ pub fn schedule_ssa_cpsat(
             }
         }
 
-        if track_load(Engine::Valu, Some(OptionalConstraintGroup::CapacityValu)) {
+        if track_load(Engine::Valu) {
             // For each counted shared SUB, activity implies at least one guarded precedence
             // to an FMA cycle. Require this even if CSE groups were supplied by the caller.
             let contained_subs = cse_groups.into_iter().flatten().zip(&cse_shared_sub_valu_intervals)
@@ -2533,7 +2555,7 @@ pub fn schedule_ssa_cpsat(
                     contained.then_some(interval)
                 });
             engine_loads.push(EngineLoad::collect(
-                &model, Engine::Valu, valu_cap, valu_intervals.iter().copied().chain(contained_subs), retain_intervals,
+                &model, Engine::Valu, valu_cap, valu_intervals.iter().copied().chain(contained_subs), pooled_windows,
             ));
         }
 
@@ -2588,8 +2610,8 @@ pub fn schedule_ssa_cpsat(
             }
         }
 
-        if track_load(Engine::Alu, Some(OptionalConstraintGroup::CapacityAlu)) {
-            engine_loads.push(EngineLoad::collect(&model, Engine::Alu, alu_cap, alu_intervals.iter().copied(), retain_intervals));
+        if track_load(Engine::Alu) {
+            engine_loads.push(EngineLoad::collect(&model, Engine::Alu, alu_cap, alu_intervals.iter().copied(), pooled_windows));
         }
         add_reservations(&mut model, Engine::Alu, &mut alu_intervals, &mut alu_demands);
         if !alu_intervals.is_empty() {
@@ -2636,7 +2658,7 @@ pub fn schedule_ssa_cpsat(
             load_demands.extend(std::iter::repeat_n(1, splat.loads.len()));
         }
 
-        if track_load(Engine::Load, Some(OptionalConstraintGroup::CapacityLoad)) {
+        if track_load(Engine::Load) {
             engine_loads.push(EngineLoad::collect(&model, Engine::Load, load_cap, load_intervals.iter().copied(), false));
         }
         add_reservations(&mut model, Engine::Load, &mut load_intervals, &mut load_demands);
@@ -2665,7 +2687,7 @@ pub fn schedule_ssa_cpsat(
         let mut intervals: Vec<IntervalVar> =
             store_ops.iter().map(|&idx| alt_interval(&mut model, idx)).collect();
         let mut demands: Vec<i64> = vec![1; intervals.len()];
-        if track_load(Engine::Store, None) {
+        if track_load(Engine::Store) {
             engine_loads.push(EngineLoad::collect(&model, Engine::Store, store_cap, intervals.iter().copied(), false));
         }
         add_reservations(&mut model, Engine::Store, &mut intervals, &mut demands);
@@ -2764,8 +2786,8 @@ pub fn schedule_ssa_cpsat(
             );
         }
 
-        if track_load(Engine::Flow, Some(OptionalConstraintGroup::CapacityFlow)) {
-            engine_loads.push(EngineLoad::collect(&model, Engine::Flow, flow_cap, flow_intervals.iter().copied(), retain_intervals));
+        if track_load(Engine::Flow) {
+            engine_loads.push(EngineLoad::collect(&model, Engine::Flow, flow_cap, flow_intervals.iter().copied(), pooled_windows));
         }
         add_reservations(&mut model, Engine::Flow, &mut flow_intervals, &mut flow_demands);
         if !flow_intervals.is_empty() {
@@ -4744,7 +4766,7 @@ pub fn schedule_ssa_cpsat(
         // bounded by completion, and each counted shared SUB by its active FMA consumer.
         // Summing per-cycle slot usage over [0, makespan) yields the aggregate row.
         let mut added = 0;
-        for load in &engine_loads {
+        for load in engine_loads.iter().filter(|load| standalone(load.engine)) {
             added += usize::from(load.add_row(&mut model, makespan));
         }
         if verbose {
@@ -5627,20 +5649,14 @@ pub fn schedule_ssa_cpsat(
     } else {
         Vec::new()
     };
-    let check_stores = tuning.terminal_store_bound && vc_plan.sites.is_empty()
-        && window.is_none() && initial_live.is_none() && issue_calendar.is_none();
-    if check_stores || tuning.pooled_issue_window.is_some() {
+    if pooled_windows {
         let eliminable = eliminable_vbs.iter().map(|(idx, _, _)| *idx).collect();
         if let Some(paths) = projected_paths(ops, alt_exp.as_ref(), &HashSet::new(), &eliminable) {
             let classes = OpClasses { shiftable: &shiftable_set, eliminable_vbs: &eliminable };
-            let terminal = if check_stores {
-                super::terminal_store_bound::discover(
-                    model.proto(), makespan.index(), max_cycle.index(), ops, times, &paths, &classes,
-                    alt_exp.as_ref().zip(alt_vars.as_ref()),
-                )
-            } else {
-                None
-            };
+            let terminal = super::terminal_store_bound::discover(
+                model.proto(), makespan.index(), max_cycle.index(), ops, times, &paths, &classes,
+                alt_exp.as_ref().zip(alt_vars.as_ref()),
+            );
             if let Some(bound) = &terminal {
                 let row = model.add_ge(makespan, bound.lower);
                 model.set_constraint_name(row, "makespan_ge_terminal_store_service");
@@ -5652,13 +5668,10 @@ pub fn schedule_ssa_cpsat(
                     );
                 }
             }
-            if let (Some(width), Some(weight)) = (tuning.pooled_issue_window, pooled_flow_weight) {
-                EngineLoad::add_pooled_windows(
-                    &engine_loads, &mut model, makespan, &paths, times, width, weight, terminal.as_ref(),
-                )?;
-            }
-        } else if tuning.pooled_issue_window.is_some() {
-            return Err("pooled issue windows require acyclic projected paths".into());
+            EngineLoad::add_pooled_windows(
+                &engine_loads, &mut model, makespan, &paths, times, tuning.pooled_issue_window,
+                tuning.pooled_issue_flow_weight, terminal.as_ref(),
+            )?;
         }
     }
     if tuning.compact_precedence && window.is_none() {

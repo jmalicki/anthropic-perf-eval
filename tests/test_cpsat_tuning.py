@@ -1089,7 +1089,8 @@ def test_mandatory_issue_window_export(tmp_path, rounds, batch, floor):
     candidate.constraints.insert(row_index, row)
 
     # The terminal store proof adds three more rows when it succeeds.
-    pooled = {"pooled_issue_alu_valu", "pooled_issue_alu_valu_flow"}
+    whole = {"pooled_issue_alu_valu", "pooled_issue_alu_valu_flow"}
+    pooled = whole.copy()
     pooled.update(
         f"pooled_issue_{side}{suffix}"
         for side in ("startup", "drain", "both")
@@ -1098,13 +1099,17 @@ def test_mandatory_issue_window_export(tmp_path, rounds, batch, floor):
     if "makespan_ge_terminal_store_service" in _constraint_names(candidate):
         pooled.update({"makespan_ge_terminal_store_service", "pooled_issue_terminal", "pooled_issue_terminal_full_flow"})
 
-    for model, control in (
-        (original, export("disable-makespan-bounds")),
-        (candidate, export("disable-pooled-issue")),
+    for source, ablation, removed in (
+        (original, "disable-makespan-bounds", pooled),
+        (candidate, "disable-pooled-issue", pooled),
+        (candidate, "disable-issue-windows", pooled - whole),
+        (candidate, "disable-issue-windows-and-flow", pooled - {"pooled_issue_alu_valu"}),
     ):
-        indexes = [i for i, ct in enumerate(model.constraints) if ct.name in pooled]
-        assert len(indexes) == len(pooled)
-        assert {model.constraints[i].name for i in indexes} == pooled
+        model = cp_model_pb2.CpModelProto()
+        model.CopyFrom(source)
+        indexes = [i for i, ct in enumerate(model.constraints) if ct.name in removed]
+        assert len(indexes) == len(removed)
+        assert {model.constraints[i].name for i in indexes} == removed
         for i in reversed(indexes):
             del model.constraints[i]
-        assert model == control
+        assert model == export(ablation)

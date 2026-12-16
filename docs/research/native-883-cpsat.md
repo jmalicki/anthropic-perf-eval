@@ -53,7 +53,7 @@ options = plan["build_options"] | dict(
     rounds=16, batch_size=256, forest_height=10, use_greedy=False,
     enable_eliminate_vbroadcast=False, cpsat_split_shift_hint=True,
     cpsat_greedy_bounds="policy-only", cpsat_greedy_alap_slack="none",
-    cpsat_symmetry_rows="none", debug_ablation="disable-makespan-floor",
+    cpsat_symmetry_rows="none", debug_ablation="disable-makespan-bounds",
     cpsat_objective="makespan", cpsat_deterministic_time=12,
     cpsat_time_limit=480, cpsat_workers=1, cpsat_interleave=True,
     cpsat_random_seed=0, address_forms=forms,

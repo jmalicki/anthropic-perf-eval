@@ -251,7 +251,16 @@ impl CpsatLaneModel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum DebugAblation {
+    /// Remove only the original static head/tail floor.
     DisableMakespanFloor,
+    /// Remove the entire pooled family, including terminal store service.
+    DisablePooledIssue,
+    /// Reproduce models predating both automatic bounds.
+    DisableMakespanBounds,
+    /// Keep just the whole-calendar pooled rows and original floor.
+    DisableIssueWindows,
+    /// Keep just whole-calendar arithmetic pooling and the original floor.
+    DisableIssueWindowsAndFlow,
 }
 
 /// Extra makespan lower-bound rows (`CpsatTuning::makespan_rows`). See `makespan_rows.rs`.
@@ -414,21 +423,20 @@ pub struct CpsatTuning {
     pub probing_level: i32,
     /// Extra makespan lower-bound rows (default: floor). See [`MakespanRows`].
     pub makespan_rows: MakespanRows,
-    /// Debug ablation. Suppress only the constant head/tail row.
+    /// Controlled comparisons of the automatic redundant bounds.
     pub debug_ablation: Option<DebugAblation>,
-    /// Add pooled exact issue work. Zero pools only ALU and VALU.
-    /// A positive price also adds a row with the weighted FLOW work.
-    pub pooled_issue_flow_weight: Option<i64>,
-    /// Width in cycles for the startup, drain and combined pooled issue rows.
-    /// Requires an explicit pooled_issue_flow_weight, including zero for arithmetic alone.
-    pub pooled_issue_window: Option<i64>,
+    /// Positive FLOW price in pooled arithmetic work (default 4).
+    pub pooled_issue_flow_weight: i64,
+    /// Positive width of the startup and drain windows (default 1).
+    pub pooled_issue_window: i64,
     /// Add redundant guarded pairwise precedence rows for optimized select latency.
     pub select_precedence_pairs: bool,
     /// Discover an unconditional makespan floor from optional unit FLOW pairs.
     pub flow_pair_bound: bool,
     /// Bound each implementation from guaranteed FLOW issue windows.
     pub guarded_flow_service: bool,
-    /// Tighten the joint arithmetic floor when distinct mandatory stores limit its last two ticks.
+    /// Compatibility with explicit positive requests. Only debug ablation
+    /// can suppress the default terminal store proof on eligible graphs.
     pub terminal_store_bound: bool,
     /// Add implied mandatory unit-job fork/join capacity lags (default: off).
     pub fork_join_lags: bool,
@@ -635,12 +643,12 @@ impl Default for CpsatTuning {
             probing_level: 2,
             makespan_rows: MakespanRows::default(),
             debug_ablation: None,
-            pooled_issue_flow_weight: None,
-            pooled_issue_window: None,
+            pooled_issue_flow_weight: 4,
+            pooled_issue_window: 1,
             select_precedence_pairs: false,
             flow_pair_bound: false,
             guarded_flow_service: false,
-            terminal_store_bound: false,
+            terminal_store_bound: true,
             fork_join_lags: false,
             issue_hint_target: None,
             boolean_select_fma: false,
@@ -697,22 +705,25 @@ impl CpsatTuning {
         Ok(tuning)
     }
 
+    pub(super) fn validate_pooled_issue(&self) -> Result<(), String> {
+        if self.pooled_issue_flow_weight <= 0 {
+            return Err("pooled_issue_flow_weight must be positive".into());
+        }
+        if self.pooled_issue_window <= 0 {
+            return Err("pooled_issue_window must be positive".into());
+        }
+        if !self.terminal_store_bound {
+            return Err("terminal_store_bound requires --debug-ablation disable-pooled-issue to disable".into());
+        }
+        Ok(())
+    }
+
     /// Check value ranges that the types do not express.
     ///
     /// # Returns
     /// `Err` naming the offending field when a value cannot be passed to the solver.
     pub fn validate(&self) -> Result<(), String> {
-        if self.pooled_issue_flow_weight.is_some_and(|w| w < 0) {
-            return Err("pooled_issue_flow_weight must be nonnegative".into());
-        }
-        if let Some(width) = self.pooled_issue_window {
-            if width <= 0 {
-                return Err("pooled_issue_window must be positive".into());
-            }
-            if self.pooled_issue_flow_weight.is_none() {
-                return Err("pooled_issue_window requires pooled_issue_flow_weight (zero is valid)".into());
-            }
-        }
+        self.validate_pooled_issue()?;
         if let Some(target) = self.issue_hint_target {
             if matches!(target, IssueHintTarget::Explicit(n) if n < 0) || self.objective != CpsatObjective::Makespan {
                 return Err("issue_hint_target requires a nonnegative target and the makespan objective".into());

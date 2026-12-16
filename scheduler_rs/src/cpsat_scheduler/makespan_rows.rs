@@ -742,7 +742,7 @@ mod pooled_windows;
 #[cfg(feature = "cpsat")]
 pub(crate) struct EngineLoad {
     intervals: Vec<IntervalVar>,
-    engine: Engine,
+    pub(super) engine: Engine,
     capacity: i64,
     required: i64,
     coefficients: BTreeMap<i32, i64>,

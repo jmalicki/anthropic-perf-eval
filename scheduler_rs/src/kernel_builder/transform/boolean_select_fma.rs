@@ -706,8 +706,7 @@ mod tests {
                 verbose: false,
                 tuning: CpsatTuning {
                     workers: 1,
-                    pooled_issue_flow_weight: windows.then_some(4),
-                    pooled_issue_window: windows.then_some(1),
+                    debug_ablation: (!windows).then_some(crate::cpsat_scheduler::config::DebugAblation::DisablePooledIssue),
                     random_seed: Some(0),
                     objective: CpsatObjective::Makespan,
                     greedy_alap_slack: None,
