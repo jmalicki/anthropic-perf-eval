@@ -1032,6 +1032,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             .map_err(|err| pyo3::exceptions::PyValueError::new_err(err.to_string()))?;
         let restored_placements = builder.restored_packet_placement_windows(&program);
         let mut ctx = PipelineContext::new(program, PipelineConfig {
+            verbose,
             compiler: crate::kernel_builder::config::CompilerConfig {
                 transform_batch_size: Some(batch_size),
                 transform_n_nodes: Some(n_nodes),

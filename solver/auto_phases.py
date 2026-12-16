@@ -1,0 +1,111 @@
+"""Opt-in greedy search over basic representations and early CP-SAT packet proposals."""
+
+from itertools import product
+import json
+
+
+def candidates(options):
+    """Cross the caller's policy and an open wavefront with every basic emission."""
+    wavefront = dict(
+        greedy_barriers="none",
+        greedy_priority="wavefront",
+        greedy_groups_in_flight=0,
+        greedy_stagger_cycles=9,
+        greedy_load_priority="final-last",
+        greedy_split_shift=True,
+        pressure_inflation_threshold=0.95,
+        greedy_justify=max(10, options["greedy_justify"]),
+    )
+    # Keep the exact caller first, including a non-default starting point. Standard
+    # selects do not read branch bits, so their two sources are the same emission.
+    yield {}
+    seen = {()}
+    for policy, index, merge, cache in product(
+        ({}, wavefront), ("zero-based", "mirrored"), (False, True), ("standard", "bits", "bits-flow", "mobius")
+    ):
+        for source in ("index",) if cache == "standard" else ("index", "path"):
+            settings = dict(
+                policy, index_form=index, merge_hash_stages=merge, cached_select=cache, select_bit_source=source
+            )
+            changes = {k: v for k, v in settings.items() if options[k] != v}
+            key = tuple(sorted(changes.items()))
+            if key not in seen:
+                seen.add(key)
+                yield changes
+
+
+def variant(options, changes):
+    metadata = json.loads(options["run_options_json"]) | changes
+    updated = dict(options | changes, run_options_json=json.dumps(metadata))
+    if changes.get("packet_records"):
+        updated["packet_records"] = json.dumps(changes["packet_records"])
+    return updated
+
+
+def screen(options, choices, report):
+    """Try native builds without writing files. Only the winner gets the normal export."""
+    import scheduler_rs
+    from generate_ssa_kernel import simulator_cycles
+
+    trials = []
+    best = None
+    for changes in choices:
+        trial = {"changes": changes, "cycles": None}
+        trials.append(trial)
+        try:
+            tape, stats = scheduler_rs.build_tick_tock_kernel_ssa(
+                **dict(
+                    variant(options, changes),
+                    output_json=None,
+                    speculative_build=True,
+                    export_error_json=False,
+                    verbose=False,
+                )
+            )
+        except (scheduler_rs.ScratchBudgetExceeded, scheduler_rs.ScratchAllocationFailed) as exc:
+            trial["reason"] = str(exc.args[0])
+            continue
+        if stats["budget_exceeded"]:
+            trial["reason"] = "scratch budget exceeded"
+            continue
+        cycles, _ = simulator_cycles(tape)
+        trial.update(cycles=cycles, scheduled_cycles=stats["cycles"], peak_live_words=stats["peak_live"])
+        if best is None or cycles < trials[best]["cycles"]:
+            best = len(trials) - 1
+
+    report.update(cycle_format=2, selected=best, trials=trials)
+    return best
+
+
+def choose(options, phases, limit, budget, verbose):
+    """Every phase competes against the incumbent. Phase 3 can run without phase 2."""
+    metadata = json.loads(options["run_options_json"])
+    reports = {}
+    ordinary, ordinary_changes = options, {}
+    winner = {}
+    for phase in phases:
+        if phase == 1:
+            choices, report = list(candidates(options)), {}
+        else:
+            from solver.early_packets import proposals
+
+            proposals_, report = proposals(ordinary, phase, limit, budget)
+            choices = [winner, *(ordinary_changes | changes for changes in proposals_)]
+        best = screen(options, choices, report)
+        if best is not None:
+            winner = choices[best]
+            if verbose:
+                print(
+                    f"Phase {phase}: {len(choices)} trials, winner #{best} ({report['trials'][best]['cycles']} cycles)",
+                    flush=True,
+                )
+        reports[f"auto_phase{phase}"] = report
+        if phase == 1:
+            ordinary_changes = winner
+            ordinary = variant(options, winner)
+    chosen = variant(options, winner)
+    keys = sorted({k for report in reports.values() for t in report["trials"] for k in t["changes"]})
+    chosen["run_options_json"] = json.dumps(
+        json.loads(chosen["run_options_json"]) | reports | {"auto_baseline": {k: metadata.get(k) for k in keys}}
+    )
+    return chosen

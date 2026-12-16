@@ -58,6 +58,21 @@ def choose(options):
     if not layouts:
         receipt = {"selected": "original", "trials": [], "legal_layouts": 0}
         return dict(options, run_options_json=json.dumps(dict(metadata, auto_packet_band=receipt))), receipt
+    candidates = packet_candidates(layouts, options["select_choice"])
+    selected, receipt = _screen(options, candidates, metadata, "auto_packet_band", {"legal_layouts": len(layouts)})
+    if (
+        receipt["selected"] != "original"
+        and selected.get("packet_levels") == 3
+        and selected.get("packet_address_reuse_prefix")
+        and selected.get("select_choice") in {"optimize", "vselect"}
+        and not selected.get("address_forms")
+    ):
+        selected, receipt["address_cover"] = choose_address_cover(selected)
+    return selected, receipt
+
+
+def packet_candidates(layouts, select_choice):
+    """Complete native layout and consumer alternatives, before scheduling."""
     candidates = [({}, [], "original")]
     for layout in layouts:
         shallow = bool(layout["shallow_packet_groups"])
@@ -66,13 +81,13 @@ def choose(options):
         linked = layout["packet_address_reuse_prefix"] is not None
         name = f"sibling={shallow}/descendant={deep}/carry={carried}/linked={linked}"
         candidates.append((layout, [], name))
-        if shallow and not deep and options["select_choice"] in {"optimize", "vselect"}:
+        if shallow and not deep and select_choice in {"optimize", "vselect"}:
             candidates.append((layout, _STRIDED, f"{name}/strided"))
         if deep == 3:
             candidates.extend([(layout, _BANK, f"{name}/bank"), (layout, _BANK + _CLEANUP, f"{name}/bank-cleanup")])
             if shallow and linked:
                 candidates.append((layout, _AFFINE_BANK + _LATE_CLEANUP, f"{name}/affine-bank-cleanup"))
-                if options["select_choice"] in {"optimize", "vselect"}:
+                if select_choice in {"optimize", "vselect"}:
                     strided = _AFFINE_BANK + _STRIDED
                     fused = strided + ["pack-xor"] + _LATE_CLEANUP
                     candidates.extend(
@@ -92,16 +107,7 @@ def choose(options):
                         ]
                     )
 
-    selected, receipt = _screen(options, candidates, metadata, "auto_packet_band", {"legal_layouts": len(layouts)})
-    if (
-        receipt["selected"] != "original"
-        and selected.get("packet_levels") == 3
-        and selected.get("packet_address_reuse_prefix")
-        and selected.get("select_choice") in {"optimize", "vselect"}
-        and not selected.get("address_forms")
-    ):
-        selected, receipt["address_cover"] = choose_address_cover(selected)
-    return selected, receipt
+    return candidates
 
 
 def choose_address_cover(options):

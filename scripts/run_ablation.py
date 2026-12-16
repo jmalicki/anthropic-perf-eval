@@ -147,6 +147,10 @@ def run_arm(arm_name, extra_args_str, rounds, batch_size, time_limit, shared_arg
 
     # Always parse makespan and load JSON when present (even on non-zero exit)
     makespan = _parse_makespan(stdout_output)
+    # Capture the generator's final score separately. Empty issue rows and
+    # standalone pauses can make a policy's schedule length a misleading delta.
+    scores = re.findall(r"^  Cycles: (\d+)[ \t]*$", stdout_output, re.MULTILINE)
+    simulator_cycles = int(scores[0]) if proc.returncode == 0 and len(scores) == 1 else None
     json_data = None
     if Path(output_json).exists():
         try:
@@ -186,6 +190,7 @@ def run_arm(arm_name, extra_args_str, rounds, batch_size, time_limit, shared_arg
         rounds,
         batch_size,
         makespan=makespan,
+        simulator_cycles=simulator_cycles,
         elapsed_time=elapsed_time,
         solver_status=final_status or solver_status or "UNKNOWN",
         return_code=proc.returncode,
@@ -420,6 +425,7 @@ def _make_result(
     output_json,
     log_file,
     log_sha256=None,
+    simulator_cycles=None,
     json_data=None,
     solve_time_secs=None,
     time_to_feasibility=None,
@@ -442,6 +448,7 @@ def _make_result(
         "rounds": rounds,
         "batch_size": batch_size,
         "makespan": makespan,
+        "simulator_cycles": simulator_cycles,
         "elapsed_time": elapsed_time,
         "solve_time_secs": solve_time_secs,
         "time_to_feasibility": time_to_feasibility,
@@ -527,6 +534,9 @@ def print_summary(results):
         print(f"\n  [{label}] {r['arm_name']}")
         if r["extra_args"]:
             print(f"    Options: {r['extra_args']}")
+        score = r.get("simulator_cycles")
+        if score is not None:
+            print(f"    Simulator cycles: {score}")
         if makespan is not None:
             print(f"    Makespan: {makespan} cycles")
         else:
@@ -561,10 +571,13 @@ def print_summary(results):
                 print(f"    Milestones: {' → '.join(head)} ... {' → '.join(tail)}")
 
         # Compare to baseline
-        if i > 0 and baseline.get("makespan") and makespan:
+        if i > 0 and baseline.get("simulator_cycles") and score is not None:
+            diff = score - baseline["simulator_cycles"]
+            print(f"    vs baseline: {diff:+d} simulator cycles ({diff / baseline['simulator_cycles']:+.1%})")
+        elif i > 0 and baseline.get("makespan") and makespan:
             diff = makespan - baseline["makespan"]
             pct = (diff / baseline["makespan"]) * 100
-            print(f"    vs baseline: {diff:+d} cycles ({pct:+.1f}%)")
+            print(f"    vs baseline: {diff:+d} scheduled ticks ({pct:+.1f}%)")
 
         if i > 0 and baseline.get("time_to_feasibility") and r.get("time_to_feasibility"):
             tdiff = r["time_to_feasibility"] - baseline["time_to_feasibility"]

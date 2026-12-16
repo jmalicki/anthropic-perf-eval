@@ -4,7 +4,7 @@ This page lists the expected performance of each major approach on the benchmark
 
 Each approach keeps its own best row, even when another approach beats it overall, so that each one can be improved later. A second row appears only when it is better on another axis that matters: a stricter contract, or reproducibility from main. Recipes dominated within their approach are not listed.
 
-**Found by the compiler on its own, from the problem alone: 1,990 cycles (74.2x, graded greedy).** Every faster kernel depends on human input (flags, a saved plan, or tape passes); [the ladder](#what-the-compiler-finds-on-its-own) measures what each piece is worth.
+**Default greedy** runs in 1,990 cycles (74.2x, graded). Enabling [automatic selection phases 1–3](AUTO_PHASES.md) reaches **884 cycles** from the ordinary input with no caller-supplied layout, plan or tape. CP-SAT shortlists implementations before greedy scheduling. The [historical ladder](#what-the-compiler-finds-on-its-own) measures the earlier approaches.
 
 **Best overall: 880 cycles (167.9x)**, our own kernel, frame-preserving on both header layouts, reproduced end to end from main on 2026-12-08 ([row 1](#the-table), [recipe](#reproduce-the-880-kernel)).
 
@@ -93,6 +93,8 @@ Only what the docs or these runs support; "not known" otherwise. Every bound bel
 6. **1,014:** the generator prints a load-bound emission floor of 995 for this run. Later approaches lowered it by changing the emission (Stage 1 plans, packets).
 
 ## What the compiler finds on its own
+
+See [automatic greedy selection](AUTO_PHASES.md) for the opt-in Phase 1–3 search and a cumulative ablation command. The historical ladder below predates those switches.
 
 The rows above all use human input: the 880 replays a chain of tape passes, the 883 replays a saved Stage 1 plan, and even the 888 needs hand-picked flags. This section measures what the compiler finds from the benchmark problem alone, with no saved plan, recipe file, archived input or hand-picked site argument, and then what each piece of human input is worth.
 
