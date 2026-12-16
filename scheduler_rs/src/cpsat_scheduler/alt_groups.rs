@@ -1877,10 +1877,15 @@ mod cpsat_tests {
 
     #[test]
     fn optional_groups_keep_their_optimum_under_supported_makespan_rows() {
+        use crate::cpsat_scheduler::config::DebugAblation;
         use crate::cpsat_scheduler::{CpsatStatus, CpsatTuning, MakespanRows};
 
         let (ops, groups) = selects(4);
-        for makespan_rows in [MakespanRows::None, MakespanRows::Floor, MakespanRows::EngineLoad] {
+        for (makespan_rows, debug_ablation) in [
+            (MakespanRows::Floor, Some(DebugAblation::DisableMakespanFloor)),
+            (MakespanRows::Floor, None),
+            (MakespanRows::EngineLoad, None),
+        ] {
             let solved = schedule_ssa_cpsat(
                 &ops,
                 SsaCpsatConfig {
@@ -1888,7 +1893,7 @@ mod cpsat_tests {
                     deterministic_time_limit: Some(1.0),
                     verbose: false,
                     force_zero_gap: true,
-                    tuning: CpsatTuning { makespan_rows, workers: 1, ..Default::default() },
+                    tuning: CpsatTuning { makespan_rows, debug_ablation, workers: 1, ..Default::default() },
                     ..Default::default()
                 },
                 SsaCpsatHints { alt_groups: Some(&groups), ..Default::default() },

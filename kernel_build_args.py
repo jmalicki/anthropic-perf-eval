@@ -160,6 +160,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_linearization_level", "linearization_level"),
     ("cpsat_probing_level", "probing_level"),
     ("cpsat_makespan_rows", "makespan_rows"),
+    ("debug_ablation", "debug_ablation"),
     ("cpsat_pooled_issue_flow_weight", "pooled_issue_flow_weight"),
     ("cpsat_vector_literal_splats", "vector_literal_splats"),
     ("cpsat_boolean_select_fma", "boolean_select_fma"),
@@ -195,7 +196,7 @@ CPSAT_TUNING_OPTIONS = [
 ]
 
 # Tuning keys whose value "none" is an enum variant, not "switched off" (JSON null).
-ENUM_TUNING_KEYS = {"makespan_rows", "symmetry_rows"}
+ENUM_TUNING_KEYS = {"symmetry_rows"}
 
 CPSAT_LANE_MODELS = ["free", "sorted", "pinned", "sorted-pinned"]
 
@@ -1217,9 +1218,9 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Offer alternate SSA scalar constants and broadcasts from proven header lanes.")
     group.add_argument("--cpsat-shared-constant-dag", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer bounded shared scalar and vector constant DAGs during native whole-kernel scheduling.")
-    group.add_argument("--cpsat-makespan-rows", choices=["auto", "none", "floor", "static", "factored_static", "bucketed", "engine_load"], default=None,
-                       help="By default, auto adds one head/tail row if it strengthens the makespan bound on a supported "
-                            "whole kernel within the grid budget. Use none for older exports, floor for the full grid. "
+    group.add_argument("--cpsat-makespan-rows", choices=["floor", "static", "factored_static", "bucketed", "engine_load"], default=None,
+                       help="The default floor adds one head/tail row when it strengthens the makespan bound "
+                            "on a supported whole kernel. "
                             "static: the floor plus per-engine head/tail "
                             "energy rows from static longest-path heads and tails. factored_static: the same rows with "
                             "shared counts for repeated Boolean work terms. bucketed: static plus "
@@ -1411,6 +1412,9 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="ANALYSIS ONLY: drop the scratch constraint from the CP-SAT model and give the greedy "
                             f"and the allocator {UNBOUNDED_SCRATCH_WORDS} words (unless --scratch-budget-override "
                             "is given). Measures what any scratch-saving technique could buy at most.")
+
+    group.add_argument("--debug-ablation", choices=["disable-makespan-floor"], default=None,
+                       help="Debug only. Disable an optimization for a controlled comparison.")
 
     # Constraint / CSE options
     import scheduler_rs

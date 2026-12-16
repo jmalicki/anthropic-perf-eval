@@ -247,20 +247,23 @@ impl CpsatLaneModel {
     }
 }
 
+/// Controlled comparisons selected by `--debug-ablation`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DebugAblation {
+    DisableMakespanFloor,
+}
+
 /// Extra makespan lower-bound rows (`CpsatTuning::makespan_rows`). See `makespan_rows.rs`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MakespanRows {
-    /// Add one stronger constant floor on supported whole-kernel graphs.
-    #[default]
-    Auto,
-    /// No extra rows.
-    None,
     /// Aggregate the exact selected issue work on each engine against its makespan capacity.
     /// Replaces the direct linear capacity rows.
     EngineLoad,
     /// Only the strongest constant head/tail work bound, across engines and windows.
     /// Projects dependency paths and demand when implementations are optional.
+    #[default]
     Floor,
     /// Head/tail energy rows from the static longest-path heads and tails: per engine, the
     /// work of the ops that cannot start before cycle t (or must be followed by q cycles)
@@ -409,8 +412,10 @@ pub struct CpsatTuning {
     pub linearization_level: i32,
     /// `cp_model_probing_level` (default 2, CP-SAT's default): presolve probing effort, 0 to 3.
     pub probing_level: i32,
-    /// Extra makespan lower-bound rows (default: auto). See [`MakespanRows`].
+    /// Extra makespan lower-bound rows (default: floor). See [`MakespanRows`].
     pub makespan_rows: MakespanRows,
+    /// Debug ablation. Suppress only the constant head/tail row.
+    pub debug_ablation: Option<DebugAblation>,
     /// Add pooled exact issue work. Zero pools only ALU and VALU.
     /// A positive price also adds a row with the weighted FLOW work.
     pub pooled_issue_flow_weight: Option<i64>,
@@ -626,6 +631,7 @@ impl Default for CpsatTuning {
             linearization_level: 2,
             probing_level: 2,
             makespan_rows: MakespanRows::default(),
+            debug_ablation: None,
             pooled_issue_flow_weight: None,
             select_precedence_pairs: false,
             flow_pair_bound: false,

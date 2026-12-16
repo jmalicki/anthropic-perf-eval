@@ -19,8 +19,9 @@ The scope version is `1` for labels that account for these restrictions. Local-w
 Each pair uses the same program, objective, hint and seed. Both arms proved the
 same optimum with zero gap.
 Times are deterministic units to **OPTIMAL**. Maxima are over the listed seeds.
+The commands below use the current debug flag to reproduce the original off arm.
 
-| Rounds × batch | Start | Seeds | Optimum | Median, none → auto | Maximum, none → auto |
+| Rounds × batch | Start | Seeds | Optimum | Median, off → floor | Maximum, off → floor |
 |---|---|---|---:|---:|---:|
 | 3 × 24 | Greedy | 0–7 | 54 | 1.70596 → 1.73374 | 1.99526 → 2.00946 |
 | 4 × 16 | Greedy | 0–3 | 73 | 3.09958 → 2.13154 | 3.17951 → 2.16623 |
@@ -34,7 +35,7 @@ at four. Run under a build slot for each listed seed and instance (`3x24` or `4x
 ```sh
 uv run python -m scripts.run_cpsat_ablation --instances "$instance" --budget 24 \
   --shared-args="--forest-height 4 --n-nodes 31 --cpsat-workers 1 --cpsat-objective makespan --force-zero-gap --cpsat-random-seed $seed" \
-  --config "none:--cpsat-makespan-rows none" --config "auto:" --out-dir "build/floor/$instance/$seed"
+  --config "off:--debug-ablation disable-makespan-floor" --config "floor:" --out-dir "build/floor/$instance/$seed"
 ```
 
 The five-round case isolates proof work. Repeat the [uncapped 79-cycle hint check](research/native-proof-strength/optional_pair_optimum.md)
@@ -47,14 +48,14 @@ still dominate a solve from a weaker start.
 At six rounds and batch 64 (`4903732db`, native `v9.15.9999`), a depth-two program
 was selected because its greedy schedule already meets the floor. Both arms proved
 148 cycles with byte-identical kernels, 385 peak live words and successful symbolic
-and simulator validation. Seed 1 took 6.29427 deterministic units with `none` and
-0.031292 with `auto`. This single pair isolates proof cost. The generator clamps
+and simulator validation. Seed 1 took 6.29427 deterministic units with the floor disabled and
+0.031292 with the floor enabled. This single pair isolates proof cost. The generator clamps
 the requested tree reduction depth of 0 to 2.
 
 ```sh
 uv run python -m scripts.run_cpsat_ablation --instances 6x64 --budget 32 \
   --shared-args="--greedy-barriers none --greedy-priority wavefront --greedy-split-shift --pressure-inflation-threshold 0.95 --merge-hash-stages --index-form mirrored --cached-select bits --cpsat-split-shift-hint --cpsat-greedy-bounds policy-only --cpsat-objective makespan --cpsat-workers 1 --force-zero-gap --greedy-justify 10 --values-only --select-bit-source path --tree-reduce-max-depth 0 --cpsat-random-seed 1" \
-  --config "none:--cpsat-makespan-rows none" --config "auto:" --out-dir build/floor/6x64
+  --config "off:--debug-ablation disable-makespan-floor" --config "floor:" --out-dir build/floor/6x64
 ```
 
 ---

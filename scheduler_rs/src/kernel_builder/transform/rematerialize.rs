@@ -136,10 +136,7 @@ pub(crate) fn discover(ops: &[SsaOp], lanes: &HashMap<VReg, Vec<VReg>>, first_re
 pub(crate) fn eligible_mode(scratch_budget: usize, enable_valu_shift: bool, makespan_rows: MakespanRows) -> bool {
     scratch_budget > 0
         && !enable_valu_shift
-        && matches!(
-            makespan_rows,
-            MakespanRows::Auto | MakespanRows::None | MakespanRows::Floor | MakespanRows::EngineLoad
-        )
+        && matches!(makespan_rows, MakespanRows::Floor | MakespanRows::EngineLoad)
 }
 
 /// Called only for whole programs without section boundaries or existing CSE

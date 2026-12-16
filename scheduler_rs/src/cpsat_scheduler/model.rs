@@ -19,12 +19,12 @@ use super::symmetry_ordering::SymmetryOrdering;
 #[cfg(feature = "cpsat")]
 use super::op_times::{create_op_variables, ConstChoiceVars, FmaPath, OpKinds, TimeDomains};
 use super::config::{
-    ConstChoiceMode, CpsatObjective, CpsatStatus, CpsatTuning, CumulativePropagator, MakespanRows,
+    ConstChoiceMode, CpsatObjective, CpsatStatus, CpsatTuning, CumulativePropagator, DebugAblation, MakespanRows,
     OptionalConstraintGroup, ScratchTime, SelectChoiceMode, SymmetryRows, ValuShiftMode,
 };
 #[cfg(feature = "cpsat")]
 use super::makespan_rows::{
-    add_makespan_rows, projected_bound, projected_paths, EngineLoad, OpClasses, RowCaps, WorkContext,
+    add_makespan_rows, projected_paths, EngineLoad, OpClasses, RowCaps, WorkContext,
 };
 #[cfg(feature = "cpsat")]
 use super::validation::{
@@ -733,19 +733,19 @@ pub fn schedule_ssa_cpsat(
         alt_exp.as_ref(),
         tuning.vector_literal_splats,
     )?;
-    // The static floor counts unconditional work and edges (MRC1–4). Window
-    // probes prune intervals, and optional implementations can drop work or
-    // dependencies. Keep sections and calendar solves unchanged as well.
-    let makespan_rows = match tuning.makespan_rows {
-        MakespanRows::Auto if initial_live.is_some() || live_out_vregs.is_some()
-            || window.is_some() || issue_calendar.is_some() || alt_exp.is_some()
-            || !vc_plan.sites.is_empty() || !vc_plan.splat_values.is_empty() => MakespanRows::None,
-        mode => mode,
-    };
-    if alt_exp.is_some() && !exact_engine_load && !matches!(makespan_rows, MakespanRows::None | MakespanRows::Floor) {
+    // The floor requires all charged work and dependencies to be present.
+    // Window probes prune intervals and vector constants may drop producers.
+    // Structural groups have their own projection below (MRC7).
+    let makespan_rows = tuning.makespan_rows;
+    let floor_only = makespan_rows == MakespanRows::Floor;
+    let floor_enabled = tuning.debug_ablation != Some(DebugAblation::DisableMakespanFloor)
+        && initial_live.is_none() && live_out_vregs.is_none()
+        && window.is_none() && issue_calendar.is_none()
+        && vc_plan.sites.is_empty() && vc_plan.splat_values.is_empty();
+    if alt_exp.is_some() && !exact_engine_load && !floor_only {
         return Err("alternative groups: use --cpsat-makespan-rows floor or engine_load".to_string());
     }
-    if !vc_plan.splat_values.is_empty() && makespan_rows != MakespanRows::None {
+    if !vc_plan.splat_values.is_empty() && !floor_only {
         return Err("makespan rows do not model literal splat alternatives".to_string());
     }
     if !vc_plan.sites.is_empty() {
@@ -5354,25 +5354,9 @@ pub fn schedule_ssa_cpsat(
     // 11b. Makespan rows (tuning.makespan_rows, makespan_rows.rs): head/tail rows from static
     // longest-path heads and tails, and with Bucketed prefix/suffix variables that follow the
     // solution. Added after the hints so their auxiliaries are hinted from them.
-    if makespan_rows == MakespanRows::Floor && alt_exp.is_some() {
-        let eliminable_set: HashSet<usize> = eliminable_vbs.iter().map(|(vb, _, _)| *vb).collect();
-        let caps = RowCaps { valu: valu_cap, alu: alu_cap, load: load_cap, store: store_cap, flow: flow_cap };
-        let classes = OpClasses { shiftable: &shiftable_set, eliminable_vbs: &eliminable_set };
-        let omitted = HashSet::new();
-        if let Some(sb) = projected_paths(ops, alt_exp.as_ref(), &omitted, &eliminable_set)
-            .and_then(|paths| projected_bound(ops, &paths, &classes, &caps, alt_exp.as_ref(), &omitted))
-        {
-            let row = model.add_ge(makespan, sb.bound);
-            model.set_constraint_name(row, "makespan_ge_projected_headtail");
-            eprintln!(
-                "  Projected head/tail bound: makespan >= {} ({} row, head >= {}, tail >= {}; capacity floor {}), window work {}, capacity per cycle {}",
-                sb.bound, sb.engine.name(), sb.t, sb.q, capacity_lower_bound, sb.work, sb.capacity
-            );
-        }
-    } else if !exact_engine_load && makespan_rows != MakespanRows::None {
+    if !exact_engine_load && (!floor_only || floor_enabled) {
         let eliminable_set: HashSet<usize> = eliminable_vbs.iter().map(|(vb, _, _)| *vb).collect();
         // A constant floor needs only the makespan hint for the feasibility check.
-        let floor_only = matches!(makespan_rows, MakespanRows::Auto | MakespanRows::Floor);
         let hint_map: HashMap<i32, i64> = model
             .proto()
             .solution_hint
@@ -5394,9 +5378,10 @@ pub fn schedule_ssa_cpsat(
             &mut model,
             &ctx,
             bounds_ops,
+            alt_exp.as_ref(),
             &caps,
             makespan,
-            makespan_lb,
+            floor_enabled.then_some(makespan_lb),
             horizon,
             makespan_rows,
             &hint,
@@ -5404,9 +5389,10 @@ pub fn schedule_ssa_cpsat(
         for &(var, value) in &added.hints {
             model.add_hint(var, value);
         }
-        if let Some(sb) = added.static_bound.filter(|_| verbose || makespan_rows != MakespanRows::Auto) {
+        if let Some(sb) = added.static_bound.filter(|_| verbose || !floor_only) {
+            let kind = if alt_exp.is_some() { "Projected" } else { "Static" };
             eprintln!(
-                "  Static head/tail bound: makespan >= {} ({} row, head >= {}, tail >= {}; capacity floor {}), window work {}, capacity per cycle {}",
+                "  {kind} head/tail bound: makespan >= {} ({} row, head >= {}, tail >= {}; capacity floor {}), window work {}, capacity per cycle {}",
                 sb.bound,
                 sb.engine.name(),
                 sb.t,
