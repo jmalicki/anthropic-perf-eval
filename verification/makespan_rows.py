@@ -230,22 +230,23 @@ def _row_violations(ops, M, terms, tail_counts_own_cycle=False, bucket=2, vb_lat
     head, tail = static_paths(ops, tail_counts_own_cycle, vb_latency)
     viol = []
     engines = ["valu", "alu", "load", "store", "flow", "joint"]
-    # Constant rows over (t, q).
-    for e in engines:
-        for t in range(max(head) + 1):
-            for q in range(max(tail) + 1):
-                w = sum(min_work(ops[i][0], e) for i in range(n) if head[i] >= t and tail[i] >= q)
+    # Exhaust every pair, including the one-sided rows where t or q is zero.
+    # The Rust selector can choose any subset without affecting soundness.
+    for t in range(max(head) + 1):
+        for q in range(max(tail) + 1):
+            members = [i for i in range(n) if head[i] >= t and tail[i] >= q]
+            if not members:
+                continue
+            for e in engines:
+                w = sum(min_work(ops[i][0], e) for i in members)
                 if w > 0:
                     viol.append(M < t + q + (w + _cap(e) - 1) // _cap(e))
+            if (t or q) and not tail_counts_own_cycle:
+                for e in ("valu", "alu", "load", "flow"):
+                    work = Sum([_actual_work(ops, i, e, terms) for i in members])
+                    viol.append(_cap(e) * (M - t - q) < work)
     if tail_counts_own_cycle:
         return Or(viol) if viol else False
-    # Literal rows over head windows and tail windows (all thresholds).
-    for e in ["valu", "alu", "load", "flow"]:
-        for side, values in (("head", head), ("tail", tail)):
-            for t in range(1, max(values) + 1):
-                work = [_actual_work(ops, i, e, terms) for i in range(n) if values[i] >= t]
-                if work:
-                    viol.append(_cap(e) * (M - t) < Sum([w if not isinstance(w, int) else w for w in work] + [0]))
     # Bucketed rows: prefix_end = max finish term, suffix_start = min start.
     c, shift, lane, fma = terms["c"], terms["shift"], terms["lane"], terms["fma"]
     lane_max = terms["lane_max"]
@@ -388,7 +389,25 @@ def check_choice_join_lag(ctx=None, *, use_dearer_arm=False):
     )
 
 
+def check_window_peak_unsound(ctx=None):
+    """MR5 shows that charging maximum possible ALU work cuts a feasible schedule (SAT)."""
+    start = time.time()
+    ops = [("load", [])] + [("valu_shift", [0])] * 3 + [("const", [0]), ("store", [1, 2, 3, 4])]
+    s, M, terms = _encode(ops, horizon=4)
+    # In [1, M - 1), two ops split their lanes over both cycles, the third
+    # uses VALU, and the constant uses LOAD so its FLOW demand is zero.
+    s.add(M == 4, terms["load_path"][4], Not(terms["shift"][3]))
+    for i in (1, 2):
+        s.add(terms["shift"][i], terms["lane"][i][0] != terms["lane"][i][1])
+    s.add(Not(_row_violations(ops, M, terms)))
+    # The two-sided window has four ALU slots. Each one-sided window has
+    # six, enough even for the incorrect charge of all three shiftables.
+    s.add(_cap("alu") * (M - 1 - 1) < 3 * LANES)
+    return "MR5-window-peak", str(s.check()), time.time() - start, {}
+
+
 MAKESPAN_ROW_CHECKS = [
+    ("MR5-window-peak", "Charging peak ALU work excludes a split schedule (SAT)", check_window_peak_unsound),
     ("MR4-choice-join", "Every active choice guarantees the cheapest arm lag", check_choice_join_lag),
     (
         "MR4-dearer-arm",
@@ -414,7 +433,7 @@ MAKESPAN_ROW_CHECKS = [
     ),
 ]
 
-EXPECT_SAT = {"MR1-old-tail-definition", "MR3-vbroadcast-latency-1", "MR4-dearer-arm"}
+EXPECT_SAT = {"MR1-old-tail-definition", "MR3-vbroadcast-latency-1", "MR4-dearer-arm", "MR5-window-peak"}
 
 
 if __name__ == "__main__":

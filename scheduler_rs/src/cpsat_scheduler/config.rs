@@ -265,6 +265,8 @@ pub enum MakespanRows {
     /// Projects dependency paths and demand when implementations are optional.
     #[default]
     Floor,
+    /// Floor plus at most one encoding-dependent two-sided window per engine.
+    EncodingWindows,
     /// Head/tail energy rows from the static longest-path heads and tails: per engine, the
     /// work of the ops that cannot start before cycle t (or must be followed by q cycles)
     /// fits in [t, makespan - q).

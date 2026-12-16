@@ -736,12 +736,17 @@ pub fn schedule_ssa_cpsat(
     // The floor requires all charged work and dependencies to be present.
     // Window probes prune intervals and vector constants may drop producers.
     // Structural groups have their own projection below (MRC7).
-    let makespan_rows = tuning.makespan_rows;
-    let floor_only = makespan_rows == MakespanRows::Floor;
-    let floor_enabled = tuning.debug_ablation != Some(DebugAblation::DisableMakespanFloor)
-        && initial_live.is_none() && live_out_vregs.is_none()
+    let whole_graph = initial_live.is_none() && live_out_vregs.is_none()
         && window.is_none() && issue_calendar.is_none()
         && vc_plan.sites.is_empty() && vc_plan.splat_values.is_empty();
+    let floor_enabled = whole_graph && tuning.debug_ablation != Some(DebugAblation::DisableMakespanFloor);
+    // op_work assumes mandatory operations. Optional groups still get their
+    // projected floor, and probes and sections keep the ordinary floor policy.
+    let makespan_rows = match tuning.makespan_rows {
+        MakespanRows::EncodingWindows if !whole_graph || alt_exp.is_some() => MakespanRows::Floor,
+        mode => mode,
+    };
+    let floor_only = makespan_rows == MakespanRows::Floor;
     if alt_exp.is_some() && !exact_engine_load && !floor_only {
         return Err("alternative groups: use --cpsat-makespan-rows floor or engine_load".to_string());
     }
@@ -5381,7 +5386,8 @@ pub fn schedule_ssa_cpsat(
             alt_exp.as_ref(),
             &caps,
             makespan,
-            floor_enabled.then_some(makespan_lb),
+            makespan_lb,
+            floor_enabled,
             horizon,
             makespan_rows,
             &hint,

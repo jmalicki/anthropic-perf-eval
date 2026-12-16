@@ -56,7 +56,11 @@ induction over the reverse order with MRC2: every slot of o lies in ``[head(o), 
 tail(o)]`` (the multiply_add slot in ``[head + 1, M - tail]``, but its VALU work is not
 counted). (2) A window ``head >= t`` / ``tail >= q`` then holds its ops' slots in ``[t, M - 1 -
 q]``; MRC4 bounds the counted work by the occupied units, MRC3 by ``cap * (M - t - q)``: the
-constant row with ``min_work`` and the literal rows with ``op_work``. (3) The bucketed energy rows are the same count over ``[0, prefix_end_k]``
+constant row with ``min_work`` and the literal rows with ``op_work``. This includes
+two-sided literal windows. Even when the chosen encodings use zero units of that
+engine, a nonempty cohort of mandatory ops implies ``M >= t + q + 1`` by the issue
+clock of any member (MRC1 and MRC2). A score used to select a window supplies no
+premise about the actual encodings. (3) The bucketed energy rows are the same count over ``[0, prefix_end_k]``
 and ``[suffix_start_k, M - 1]`` (MRC5, MRC6); the chain rows hold for a max / min over
 growing sets; the work sums are exact and within ``[0, max_total]`` (each ``op_work`` is
 non-negative).

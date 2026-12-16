@@ -671,7 +671,58 @@ def test_automatic_floor_skips_optional_broadcasts(tmp_path, flags):
     _, default, _, _ = _run(tmp_path, "default", args)
     _, off, _, _ = _run(tmp_path, "off", [*args, "--debug-ablation", "disable-makespan-floor"])
     assert any(v.name.startswith("vc_alt_") for v in diff_cpsat_models.load(str(default)).variables)
-    assert default.read_bytes() == off.read_bytes()
+    _, windows, _, _ = _run(tmp_path, "windows", [*args, "--cpsat-makespan-rows", "encoding_windows"])
+    assert default.read_bytes() == off.read_bytes() == windows.read_bytes()
+
+
+@pytest.mark.deep
+def test_encoding_windows_only_add_literal_rows(tmp_path):
+    shape = [
+        "--forest-height",
+        "4",
+        "--n-nodes",
+        "31",
+        "--rounds",
+        "3",
+        "--batch-size",
+        "24",
+        "--cpsat-objective",
+        "makespan",
+    ]
+    windows = [*shape, "--cpsat-makespan-rows", "encoding_windows"]
+    _, floor_path, _, _ = _run(tmp_path, "floor", shape)
+    output, path, schedule, _ = _run(tmp_path, "windows", windows, quiet=False)
+    _, off_path, _, _ = _run(tmp_path, "without_floor", [*windows, "--debug-ablation", "disable-makespan-floor"])
+    floor = diff_cpsat_models.load(str(floor_path))
+    model = diff_cpsat_models.load(str(path))
+    off = diff_cpsat_models.load(str(off_path))
+    assert json.loads(schedule.read_text())["run_options"]["cpsat_tuning"]["makespan_rows"] == "encoding_windows"
+    assert not unhinted_variables(model)
+    assert "solution hint is complete and is feasible" in output
+    assert "makespan rows cut off the hint" not in output
+
+    # The debug ablation removes only the constant row. No auxiliary variables,
+    # domain edits or different hints can account for the comparison.
+    (idx,) = [i for i, row in enumerate(model.constraints) if row.name == "makespan_ge_static_headtail"]
+    constant = model.constraints.pop(idx)
+    assert model == off
+    model.constraints.insert(idx, constant)
+    rows = model.constraints[len(floor.constraints) :]
+    del model.constraints[len(floor.constraints) :]
+    assert model == floor
+    assert {row.name for row in rows} == {"makespan_window_alu_4_1", "makespan_window_flow_36_13"}
+    for row in rows:
+        assert not row.enforcement_literal
+        coeffs = dict(zip(row.linear.vars, row.linear.coeffs, strict=True))
+        capacity = coeffs.pop(model.objective.vars[0])
+        if "flow" in row.name:
+            # Nine selects, with each multiply-add path saving one FLOW issue.
+            assert (capacity, row.linear.domain[0]) == (1, 36 + 13 + 9)
+            assert len(coeffs) == 9 and set(coeffs.values()) == {1}
+            assert all(model.variables[i].name.startswith("select_choice_") for i in coeffs)
+        else:
+            assert capacity == 12 and set(coeffs.values()) == {-8}
+            assert all(model.variables[i].name.startswith("shift_") for i in coeffs)
 
 
 @pytest.mark.deep

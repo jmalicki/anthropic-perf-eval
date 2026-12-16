@@ -12,6 +12,92 @@ The scope version is `1` for labels that account for these restrictions. Local-w
 
 ---
 
+## Encoding-dependent makespan windows
+
+2026-12-15, code `9eb2d5604` (early stagger at `673b23804`), native OR-Tools `v9.15.9999`. Each pair started from
+the same greedy hint and ran one worker to **OPTIMAL** with zero gap. Both modes
+proved the same scheduled optimum and produced the listed simulator cycles.
+Every kernel passed symbolic dataflow replay, reference value validation and
+sampled frame-preservation checks. Times are deterministic units to proof.
+
+| Rounds × batch | Seeds | Cycles | Peak live words | Median, floor → windows | Maximum, floor → windows |
+|---|---|---:|---:|---:|---:|
+| 3 × 24 | 0–3 | 54 | 268–292 | 1.74649 → 1.84057 | 2.00946 → 2.15453 |
+| 4 × 16 | 0–3 | 73 | 307–315 | 2.13154 → 2.16032 | 2.16623 → 2.23359 |
+| 16 × 256 | 1 | 1,332 | 1,025 | 0.614789 → 0.614789 | 0.614789 → 0.614789 |
+| 16 × 256, early stagger | 1 | 1,087 | 993 | 0.706029 → 1.04761 | 0.706029 → 1.04761 |
+
+The extra ALU and FLOW rows increased work in seven of eight small pairs.
+Four seeds give limited evidence about the long tail. Each full-size pair
+started with a greedy schedule at its own LOAD floor and took zero branches.
+The two rows on the 1,087 emission increased the cost of confirming the optimum
+by 48%. Keep `encoding_windows` opt-in.
+
+Run the following in a build slot with a release extension.
+
+```sh
+for seed in 0 1 2 3; do
+  uv run python -m scripts.run_cpsat_ablation --instances 3x24,4x16 --budget 24 \
+    --shared-args="--forest-height 4 --n-nodes 31 --cpsat-workers 1 --cpsat-objective makespan --force-zero-gap --cpsat-random-seed $seed" \
+    --config "floor:" --config "windows:--cpsat-makespan-rows encoding_windows" \
+    --out-dir "build/encoding-windows/$seed"
+done
+uv run python -m scripts.run_cpsat_ablation --instances 16x256 --budget 32 \
+  --shared-args="--greedy-barriers none --greedy-priority wavefront --greedy-split-shift \
+--pressure-inflation-threshold 0.95 --merge-hash-stages --index-form mirrored \
+--cached-select bits --cpsat-split-shift-hint --cpsat-greedy-bounds policy-only --cpsat-objective makespan \
+--cpsat-workers 1 --force-zero-gap --greedy-justify 10 --values-only --select-bit-source path \
+--tree-reduce-max-depth 2 --cpsat-random-seed 1 --greedy-groups-in-flight 32 \
+--greedy-stagger-cycles 9 --no-cpsat-interleave" \
+  --config "floor:" --config "windows:--cpsat-makespan-rows encoding_windows" \
+  --out-dir build/encoding-windows/full
+```
+
+### What the two rows imply on a different 16 × 256 emission
+
+For the emission below, the LOAD floor is 1,087 ticks. Let `M` be the makespan
+and `S` the number of the 4,736 shiftable operations sent to ALU. Both rows
+cover operations with at least one tick before and after them. Each shift
+saves one VALU slot and costs eight ALU slots.
+
+| Engine | Constraint | Implication at M = 1,087 |
+|---|---|---|
+| VALU | `6M + S >= 7665` | `S >= 1143` |
+| ALU | `12M - 8S >= 144` | `S <= 1612` |
+
+The original 1,088-tick hint (1,308 shifts) left both LOAD slots empty at tick
+63. Adding `--greedy-early-stagger 4:3` reduces the priority offset for each
+of the first four group transitions from 12 ticks to three. The fourth gather
+group now starts at tick 63. All 2,048 LOAD issues fit in ticks 51 through
+1,074, two per tick. The new schedule shifts 1,241 operations.
+
+Only the hint changed in each exported model. Both assignments passed replay
+against both models. The two 1,087-tick solves produced byte-identical kernels.
+The improved hint closes the gap independently of the encoding rows. These
+times measure confirmation with that hint. They do not measure how long CP-SAT
+takes to find the last tick from the original 1,088-tick start.
+
+In a separate test, Python OR-Tools 9.15.6755 solved the exported models
+with an added `M <= 1087` cutoff, one interleaved worker, seed 1, randomized
+search, linearization and probing at level 2, and zero gap. Starting with the
+original 1,088 hint, the floor and experimental arms both returned `UNKNOWN`.
+They consumed 236.77 and 231.72 deterministic units respectively, exceeding the
+128-unit setting while completing solver tasks. Neither run measures time to
+proof. Replacing only the hint with the 1,087 assignment gave `OPTIMAL` in
+both cutoff models with zero branches. Each solution passed replay in both.
+
+```sh
+uv run python -m scripts.run_cpsat_ablation --instances 16x256 --budget 128 \
+  --shared-args="--greedy-barriers none --greedy-priority wavefront --greedy-split-shift \
+--pressure-inflation-threshold 0.95 --merge-hash-stages --index-form mirrored \
+--cached-select bits --cpsat-split-shift-hint --cpsat-greedy-bounds policy-only \
+--cpsat-objective makespan --cpsat-workers 1 --greedy-groups-in-flight 32 \
+--greedy-stagger-cycles 12 --greedy-load-priority final-last --greedy-justify 20 \
+--greedy-early-stagger 4:3 --force-zero-gap --cpsat-random-seed 1 --no-cpsat-interleave" \
+  --config "floor:" --config "windows:--cpsat-makespan-rows encoding_windows" \
+  --out-dir build/encoding-windows/early
+```
+
 ## Automatic makespan floor
 
 2026-12-15, code `58d4f0db2`. The three- and four-round runs used native OR-Tools

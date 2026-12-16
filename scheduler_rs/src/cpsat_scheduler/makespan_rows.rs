@@ -23,12 +23,15 @@
 //! * **Engine load** (`EngineLoad`): total work of the active unit issue intervals fits in
 //!   the elapsed cycles at the configured engine capacity. The interval guards supply the
 //!   coefficients directly, including choice literals and their complements.
-//! * **Static constant row** (`Floor`, `Static`, `FactoredStatic`, `Bucketed`): `makespan >= max over engines and (t, q)
+//! * **Static constant row** (`Floor`, `EncodingWindows`, `Static`, `FactoredStatic`, `Bucketed`): `makespan >= max over engines and (t, q)
 //!   of t + q + ceil(W_min / cap)`, where `W_min` takes the cheapest encoding of every op
 //!   (shiftable ops count 8 in the joint VALU+ALU row of capacity `8 * VALU + ALU`; selects
 //!   and constants count 0). This equals `scripts/static_bounds.py` with `encodings="any"`.
 //!   With optional implementations, `Floor` projects the paths and sums the mandatory work
 //!   and minimum workload over each group's implementations for every window.
+//! * **Encoding windows** (`EncodingWindows`): for each of VALU, ALU, Load and
+//!   Flow, choose one intersection of a head and tail window by potential
+//!   demand. Only the actual encoding literals enter the inequality.
 //! * **Static literal rows** (`Static`, `FactoredStatic`, `Bucketed`): for VALU, ALU, Load and Flow, the work of
 //!   a head window (`head >= t`) or a tail window (`tail >= q`) as a linear expression of the
 //!   shift, SelectChoice and ConstChoice literals, at up to [`LITERAL_ROWS_PER_SIDE`]
@@ -315,50 +318,64 @@ pub(crate) fn projected_bound(
     expansion: Option<&Expansion>,
     omitted: &HashSet<usize>,
 ) -> Option<StaticBound> {
-    // Sweep the head threshold t downwards. At threshold t we have inserted exactly
-    // the operations with head >= t. Between distinct heads no demand changes, so
-    // the largest t in each such interval dominates every smaller one.
     let mut order: Vec<_> = (0..ops.len()).filter(|i| !omitted.contains(i)).collect();
     order.sort_unstable_by_key(|&i| std::cmp::Reverse(paths.head[i]));
-    let max_tail = *paths.tail.iter().max()? as usize;
     let mut best: Option<StaticBound> = None;
     for engine in RowEngine::ALL {
-        let cap = caps.of(engine);
-        if cap <= 0 {
-            continue;
+        let capacity = caps.of(engine);
+        let slots = |i| min_work(ops, i, engine, classes);
+        if let Some((bound, t, q, work)) = strongest_window(paths, &order, capacity, expansion, slots) {
+            // RowEngine::ALL is in tie-break order.
+            if best.is_none_or(|b| bound > b.bound) {
+                best = Some(StaticBound { bound, engine, t, q, work, capacity });
+            }
         }
-        let mut tree = TailTree::new(max_tail, cap);
-        let mut groups = expansion.map_or_else(Vec::new, |e| {
-            e.groups.iter().map(|g| GroupTails::new(g.implementations.len())).collect()
-        });
-        for batch in order.chunk_by(|&i, &j| paths.head[i] == paths.head[j]) {
-            // Equal heads enter together. A partial batch would give the wrong work
-            // for the reported window, especially when the cheapest form changes.
-            for &i in batch {
-                let slots = min_work(ops, i, engine, classes);
-                if slots == 0 {
-                    continue;
-                }
-                let tail = paths.tail[i] as usize;
-                match expansion.and_then(|e| e.optional[i].as_ref()) {
-                    None => tree.add(tail, slots),
-                    Some(Optional::Impl { g, k }) => groups[*g].insert(*k, tail, slots, &mut tree),
-                    Some(Optional::Producer { .. }) => {}
-                }
-            }
-            let t = paths.head[batch[0]];
-            let score = tree.nodes[1].score;
-            if score == 0 {
+    }
+    best
+}
+
+/// Return (score, head, tail, work) for this engine, maximizing
+/// t + q + ceil(work / cap). A score is a valid makespan floor only when
+/// `slots` counts compulsory work. Encoding windows use it only for ranking.
+fn strongest_window(
+    paths: &StaticPaths,
+    order: &[usize],
+    cap: i64,
+    expansion: Option<&Expansion>,
+    slots: impl Fn(usize) -> i64,
+) -> Option<(i64, i64, i64, i64)> {
+    if cap <= 0 {
+        return None;
+    }
+    // Sweep heads downwards. After an equal-head batch the tree contains
+    // exactly the ops with head >= t. Between distinct heads demand stays
+    // constant, so only the largest t in each such interval can win.
+    let max_tail = *paths.tail.iter().max()? as usize;
+    let mut tree = TailTree::new(max_tail, cap);
+    let mut groups = expansion.map_or_else(Vec::new, |e| {
+        e.groups.iter().map(|g| GroupTails::new(g.implementations.len())).collect()
+    });
+    let mut best = None;
+    for batch in order.chunk_by(|&i, &j| paths.head[i] == paths.head[j]) {
+        for &i in batch {
+            let weight = slots(i);
+            if weight == 0 {
                 continue;
             }
-            let bound = t + (score + cap - 1) / cap;
-            // Preserve the original witness order on ties: first engine, smallest
-            // head (visited last), then smallest tail attaining the rounded bound.
-            if best.is_some_and(|b| bound < b.bound || (bound == b.bound && engine != b.engine)) {
-                continue;
+            let tail = paths.tail[i] as usize;
+            match expansion.and_then(|e| e.optional[i].as_ref()) {
+                None => tree.add(tail, weight),
+                Some(Optional::Impl { g, k }) => groups[*g].insert(*k, tail, weight, &mut tree),
+                Some(Optional::Producer { .. }) => {}
             }
+        }
+        let t = paths.head[batch[0]];
+        let score = tree.nodes[1].score;
+        let bound = t + (score + cap - 1) / cap;
+        // Break rounded ties by smallest t (visited last), then smallest q.
+        if score > 0 && best.is_none_or(|(b, _, _, _)| bound >= b) {
             let (q, work) = tree.first_above((bound - t - 1) * cap);
-            best = Some(StaticBound { bound, engine, t, q, work, capacity: cap });
+            best = Some((bound, t, q, work));
         }
     }
     best
@@ -868,6 +885,59 @@ fn work_terms(w: &LinearWork, coeff: i64) -> (Vec<(i64, IntVar)>, i64) {
     (w.terms.iter().map(|&(c, b)| (c * coeff, IntVar::from(b))).collect(), w.constant * coeff)
 }
 
+/// Work charged to [t, makespan - q) must fit in cap * (makespan - t - q).
+/// For W = constant + sum(a_i * x_i), move the variable terms to the left.
+/// A complemented shift literal contributes both a constant and a negative term.
+#[cfg(feature = "cpsat")]
+fn work_row(name: String, m: IntVar, cap: i64, margin: i64, work: &LinearWork) -> Row {
+    let (wt, wc) = work_terms(work, -1);
+    let mut terms = vec![(cap, m)];
+    terms.extend(wt);
+    Row { name, terms, domain: (cap * margin - wc, i64::MAX), enforce: None }
+}
+
+/// Rank strict intersections by the most work this engine might have to do.
+/// Maxima across literals need not be jointly feasible. They select thresholds
+/// only and never become a constant lower bound. Rebuild W from the original
+/// literals for the winning cohort. Even if a particular assignment charges
+/// zero slots, a mandatory member's issue clock implies M >= t + q + 1.
+///
+/// For example, an unshifted vector costs one VALU slot. Shifting it removes
+/// that slot and adds VLEN scalar slots, all inside this same window even if
+/// the lanes issue on different cycles (MRC1-4 in makespan_rows_class.py).
+#[cfg(feature = "cpsat")]
+fn encoding_windows(ctx: &WorkContext<'_>, paths: &StaticPaths, caps: &RowCaps, m: IntVar, lb: i64) -> Vec<Row> {
+    // Restrict the search to strict intersections. The static family handles one-sided windows.
+    let mut order: Vec<_> = (0..ctx.ops.len()).filter(|&i| paths.head[i] > 0 && paths.tail[i] > 0).collect();
+    order.sort_unstable_by_key(|&i| std::cmp::Reverse(paths.head[i]));
+    let mut rows = Vec::new();
+    for engine in [RowEngine::Valu, RowEngine::Alu, RowEngine::Load, RowEngine::Flow] {
+        let cap = caps.of(engine);
+        let works: Vec<_> = (0..ctx.ops.len()).map(|i| op_work(ctx, i, engine)).collect();
+        if !order.iter().any(|&i| works[i].has_literals()) {
+            continue;
+        }
+        let Some((score, t, q, _)) = strongest_window(paths, &order, cap, None, |i| works[i].max_value()) else {
+            continue;
+        };
+        // No encoding in any window can tighten the existing floor.
+        if score <= lb {
+            continue;
+        }
+        let mut work = LinearWork::default();
+        for (i, w) in works.iter().enumerate() {
+            if paths.head[i] >= t && paths.tail[i] >= q {
+                work.add(w);
+            }
+        }
+        if work.has_literals() {
+            let name = format!("makespan_window_{}_{}_{}", engine.name(), t, q);
+            rows.push(work_row(name, m, cap, t + q, &work));
+        }
+    }
+    rows
+}
+
 /// Up to `k` thresholds `t >= 1` of one side (head or tail values), highest
 /// `t + ceil(work(value >= t) / cap)` first (ties: smaller threshold).
 fn top_thresholds(values: &[i64], work: &[i64], cap: i64, k: usize) -> Vec<i64> {
@@ -896,7 +966,8 @@ fn top_thresholds(values: &[i64], work: &[i64], cap: i64, k: usize) -> Vec<i64> 
 /// * `expansion` - Structural choices whose guarded edges and work need projection
 /// * `caps` - Slots per cycle
 /// * `makespan` - The makespan variable
-/// * `floor_lb` - Bound to improve, or None if the constant row is disabled
+/// * `makespan_lb` - Existing lower bound, including any certificate
+/// * `floor_enabled` - Whether to emit the constant row
 /// * `horizon` - Upper bound of cycle domains
 /// * `mode` - Which family of head/tail rows to add
 /// * `hint` - Hinted value of a model variable (to hint the new auxiliaries)
@@ -912,7 +983,8 @@ pub(crate) fn add_makespan_rows(
     expansion: Option<&Expansion>,
     caps: &RowCaps,
     makespan: IntVar,
-    floor_lb: Option<i64>,
+    makespan_lb: i64,
+    floor_enabled: bool,
     horizon: i64,
     mode: MakespanRows,
     hint: &dyn Fn(IntVar) -> Option<i64>,
@@ -928,16 +1000,30 @@ pub(crate) fn add_makespan_rows(
     let Some(paths) = projected_paths(graph, expansion, &omitted, ctx.classes.eliminable_vbs) else {
         return added;
     };
-    added.static_bound = floor_lb.and_then(|lb| {
+    // Keep the same encoding windows when the debug ablation removes the
+    // constant row. Its proven value remains valid for ranking windows.
+    let windows = mode == MakespanRows::EncodingWindows;
+    let floor = if floor_enabled || windows {
         projected_bound(ctx.ops, &paths, &ctx.classes, caps, expansion, &omitted)
-            .filter(|sb| mode != MakespanRows::Floor || sb.bound > lb)
-    });
+    } else {
+        None
+    };
+    let floor_family = mode == MakespanRows::Floor || windows;
+    added.static_bound = floor.filter(|sb| floor_enabled && (!floor_family || sb.bound > makespan_lb));
     if let Some(sb) = added.static_bound {
         let name = if expansion.is_some() { "makespan_ge_projected_headtail" } else { "makespan_ge_static_headtail" };
         added.ge(model, name.to_string(), vec![(1, m)], sb.bound, None);
     }
 
-    if mode == MakespanRows::Floor {
+    if windows {
+        let lb = floor.map_or(makespan_lb, |sb| makespan_lb.max(sb.bound));
+        let rows = encoding_windows(ctx, &paths, caps, m, lb);
+        added.literal_rows = rows.len();
+        for row in rows {
+            added.add(model, row);
+        }
+    }
+    if floor_family {
         return added;
     }
 
@@ -968,11 +1054,8 @@ pub(crate) fn add_makespan_rows(
                     continue;
                 }
                 // cap * (makespan - threshold) >= work
-                let (wt, wc) = work_terms(&work, -1);
-                let mut terms = vec![(cap, m)];
-                terms.extend(wt);
                 let name = format!("makespan_rows_{}_{}_{}", engine.name(), side, threshold);
-                literal_rows.push(Row { name, terms, domain: (cap * threshold - wc, i64::MAX), enforce: None });
+                literal_rows.push(work_row(name, m, cap, threshold, &work));
             }
         }
     }
@@ -1162,6 +1245,65 @@ mod tests {
         let mut o = SsaOp::new(id, engine, opcode, Some(VReg::scalar(id as u32)), vec![Operand::VReg(VReg::scalar(1000))]);
         o.dep_ids = deps.iter().copied().collect();
         o
+    }
+
+    /// With one tick between the load and store, the joint floor allows all
+    /// seven adds (56 <= 60). VALU needs at least one shift and ALU permits at
+    /// most one. Neither one-sided window would force that choice.
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn encoding_windows_tie_demand_to_the_selected_engine() {
+        use crate::cpsat_scheduler::op_times::{create_op_variables, OpKinds, TimeDomains};
+        let mut ops = vec![op(0, Engine::Load, Opcode::Load, &[])];
+        let adds: Vec<_> = (1..=7).collect();
+        ops.extend(adds.iter().map(|&i| op(i, Engine::Valu, Opcode::Add, &[0])));
+        ops.push(op(8, Engine::Store, Opcode::Store, &adds));
+        let mut model = CpModelBuilder::default();
+        let m = model.new_int_var([(3, 8)]);
+        let times = Default::default();
+        let vars = create_op_variables(
+            &mut model, &ops,
+            &TimeDomains { final_asap: &times, final_alap: &times, asap: &times, alap: &times, horizon: 4 },
+            &OpKinds {
+                shiftable_valu: &adds, eliminable_vbs: &[], const_choice_ops: &[],
+                const_choice_n_way: &BTreeMap::new(), const_choice_mode: ConstChoiceMode::Optimize,
+                select_choice_ops: &[], select_choice_mode: Default::default(), cse_groups: None,
+            },
+            false,
+        );
+        let ctx = WorkContext {
+            ops: &ops,
+            times: &vars.times,
+            classes: OpClasses { shiftable: &adds.iter().copied().collect(), eliminable_vbs: &HashSet::new() },
+            const_choice: &vars.const_choice,
+            const_choice_mode: ConstChoiceMode::Optimize,
+        };
+        let caps = RowCaps { valu: 6, alu: 12, load: 2, store: 2, flow: 1 };
+        let result = add_makespan_rows(
+            &mut model, &ctx, &ops, None, &caps, m, 2, true, 4, MakespanRows::EncodingWindows, &|_| None,
+        );
+        assert_eq!(result.static_bound.unwrap().bound, 3);
+        assert_eq!((result.literal_rows, result.new_vars), (2, 0));
+        // A certificate at seven already covers the maximum ALU demand
+        // (56 slots in five ticks) as well as all seven possible VALU slots.
+        let result_at_seven = add_makespan_rows(
+            &mut model, &ctx, &ops, None, &caps, m, 7, true, 8, MakespanRows::EncodingWindows, &|_| None,
+        );
+        assert!(result_at_seven.rows.is_empty());
+        for mask in 0..128u32 {
+            let shifts = mask.count_ones() as i64;
+            for span in [3, 4] {
+                let violations = result.hint_violations(&|var| {
+                    if var == m {
+                        return Some(span);
+                    }
+                    let bit = adds.iter().position(|&i| IntVar::from(vars.times[i].shift().unwrap()) == var).unwrap();
+                    Some(i64::from((mask >> bit) & 1))
+                });
+                assert_eq!(violations.contains(&"makespan_window_valu_1_1".to_string()), 7 - shifts > 6 * (span - 2));
+                assert_eq!(violations.contains(&"makespan_window_alu_1_1".to_string()), 8 * shifts > 12 * (span - 2));
+            }
+        }
     }
 
     #[cfg(feature = "cpsat")]
