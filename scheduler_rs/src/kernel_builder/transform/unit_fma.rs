@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 #[cfg(feature = "cpsat")]
 use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl, Expansion};
 #[cfg(feature = "cpsat")]
-use crate::cpsat_scheduler::ValuShiftMode;
+use crate::cpsat_scheduler::{CseGroup, ValuShiftMode};
 #[cfg(feature = "cpsat")]
 use crate::kernel_builder::pipeline::PipelineContext;
 use crate::kernel_builder::round_budget::ScratchAliases;
@@ -266,6 +266,16 @@ fn root(op: &SsaOp) -> bool {
 
 #[cfg(feature = "cpsat")]
 pub(crate) fn offer_unit_fma(ctx: &mut PipelineContext, first_vreg: u32) -> Result<usize, String> {
+    offer_tagged_unit_fma(ctx, first_vreg, &[], None)
+}
+
+#[cfg(feature = "cpsat")]
+pub(crate) fn offer_tagged_unit_fma(
+    ctx: &mut PipelineContext,
+    first_vreg: u32,
+    cse_groups: &[CseGroup],
+    shift_hints: Option<&HashSet<usize>>,
+) -> Result<usize, String> {
     // Alternative implementations issue as VALU. Honor an explicit ALU-only
     // policy for all operations that can be scalarized.
     if ctx.config.compiler.enable_valu_shift
@@ -286,7 +296,8 @@ pub(crate) fn offer_unit_fma(ctx: &mut PipelineContext, first_vreg: u32) -> Resu
     ordered.extend(ctx.alt_groups.iter().flat_map(|g| g.inline_ops.iter().copied()));
     let (literals, named) = safe_literals(&graph, ctx.zero_vreg.is_some(), &ordered);
     let next_op = ctx.ops.iter().chain(templates()).map(|op| op.id).max().map_or(0, |id| id + 1);
-    let next_vreg = first_vreg.max(ctx.vreg_count);
+    let reserved = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+    let next_vreg = first_vreg.max(ctx.vreg_count).max(reserved);
     let mut groups = Vec::new();
     for (index, definer, mut arithmetic) in replacements(&graph, ctx.zero_vreg, &literals, &ordered) {
         let op = &ctx.ops[index];
@@ -320,9 +331,14 @@ pub(crate) fn offer_unit_fma(ctx: &mut PipelineContext, first_vreg: u32) -> Resu
     let mut combined = ctx.alt_groups.clone();
     combined.extend(groups);
     let expansion = Expansion::build(&ctx.ops, &combined, &root, Some(&ctx.vector_group_lanes))?;
-    if expansion.optional.iter().zip(&expansion.ops).any(|(presence, op)| {
-        presence.is_some() && (ctx.greedy_decisions.shifted_ops.contains(&op.id) || named.contains(&op.id))
-    }) {
+    if expansion.check_shared_subtractions(cse_groups, Some(&ctx.vector_group_lanes)).is_err()
+        || expansion.optional.iter().zip(&expansion.ops).any(|(presence, op)| {
+            presence.is_some()
+                && (ctx.greedy_decisions.shifted_ops.contains(&op.id)
+                    || shift_hints.is_some_and(|ids| ids.contains(&op.id))
+                    || named.contains(&op.id))
+        })
+    {
         return Ok(0);
     }
     ctx.vreg_count = next_vreg + count as u32;

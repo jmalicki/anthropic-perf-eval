@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl};
+use crate::cpsat_scheduler::CseGroup;
 use crate::kernel_builder::emit_ssa::compute_ssa_dependencies;
 use crate::kernel_builder::pipeline::PipelineContext;
 use crate::types::{Engine, Opcode, Operand, RegionKind, SsaOp, VReg};
@@ -60,7 +61,29 @@ pub(crate) fn offer_boolean_select_fma(
     first_vreg: u32,
     individual: bool,
     factored_shallow: bool,
-    _cse_groups: &[crate::cpsat_scheduler::cse_groups::CseGroup],
+    cse_groups: &[CseGroup],
+) -> Result<usize, String> {
+    offer(ctx, first_vreg, individual, factored_shallow, cse_groups, None)
+}
+
+/// The final warm start can contain shifts introduced by section repair.
+#[cfg(feature = "cpsat")]
+pub(crate) fn offer_tagged_boolean_select_fma(
+    ctx: &mut PipelineContext,
+    first_vreg: u32,
+    cse_groups: &[CseGroup],
+    shift_hints: Option<&HashSet<usize>>,
+) -> Result<usize, String> {
+    offer(ctx, first_vreg, true, false, cse_groups, shift_hints)
+}
+
+fn offer(
+    ctx: &mut PipelineContext,
+    first_vreg: u32,
+    individual: bool,
+    factored_shallow: bool,
+    cse_groups: &[CseGroup],
+    shift_hints: Option<&HashSet<usize>>,
 ) -> Result<usize, String> {
     if ctx.ops.iter().any(|op| matches!(op.opcode, Opcode::Jump | Opcode::CondJump | Opcode::Halt)) {
         return Ok(0);
@@ -111,7 +134,12 @@ pub(crate) fn offer_boolean_select_fma(
     let mut known_vector = HashMap::new();
     let mut groups = Vec::new();
     let mut setup_ops = Vec::new();
-    let mut next_reg = ctx.vreg_count.max(first_vreg);
+    // A prior group can own an exclusive literal and its broadcast together.
+    // Only its declared outputs may be read by new delta producers.
+    let occupied: HashSet<_> = ctx.alt_groups.iter().flat_map(|g| g.inline_ops.iter().copied()).collect();
+    let outputs: HashSet<_> = ctx.alt_groups.iter().flat_map(|g| g.outputs.iter().copied()).collect();
+    let reserved = cse_groups.iter().map(|g| g.sub_temp_vreg.id + 1).max().unwrap_or(0);
+    let mut next_reg = ctx.vreg_count.max(first_vreg).max(reserved);
     let mut next_op = ctx
         .ops
         .iter()
@@ -132,7 +160,8 @@ pub(crate) fn offer_boolean_select_fma(
     };
     let known = |v| facts.value(&graph, v).map(|word| word as u32);
     let may_replace = |op: &SsaOp, dest: VReg| {
-        !aliases.contains(&dest)
+        !occupied.contains(&op.id)
+            && !aliases.contains(&dest)
             && !keep_readers.contains(&dest)
             && op.trace_id.is_none()
             && op.keep_live.is_none()
@@ -141,7 +170,7 @@ pub(crate) fn offer_boolean_select_fma(
     };
     for (index, op) in ctx.ops.iter().enumerate() {
         let Some(dest) = op.dest else { continue };
-        if let Some(word) = known(dest) {
+        if let Some(word) = known(dest).filter(|_| !occupied.contains(&op.id) || outputs.contains(&dest)) {
             if dest.is_scalar() {
                 known_scalar.entry(word).or_insert(dest);
             } else {
@@ -371,19 +400,20 @@ pub(crate) fn offer_boolean_select_fma(
     )
     .and_then(|exp| {
         #[cfg(feature = "cpsat")]
-        exp.check_shared_subtractions(_cse_groups, Some(&ctx.vector_group_lanes))?;
+        exp.check_shared_subtractions(cse_groups, Some(&ctx.vector_group_lanes))?;
         Ok(exp)
     });
     let preserves_shifted_hint = expansion.as_ref().is_ok_and(|exp| {
         exp.optional.iter().zip(&exp.ops).all(|(presence, op)| {
             presence.is_none()
                 || (!ctx.greedy_decisions.shifted_ops.contains(&op.id)
+                    && !shift_hints.is_some_and(|ids| ids.contains(&op.id))
                     && (!factored_shallow || !named_suppliers.contains(&op.id)))
         })
     });
     if !preserves_shifted_hint {
         ctx.ops.truncate(start);
-        if factored_shallow {
+        if factored_shallow || (shift_hints.is_some() && expansion.is_ok()) {
             return Ok(0);
         }
         return Err(expansion
@@ -406,6 +436,10 @@ mod tests {
     use crate::kernel_builder::{SsaEmitContext, SsaProgram};
 
     fn fixture(mask: u32, selects: i64, shared_selects: i64) -> PipelineContext {
+        context(emit_fixture(mask, selects, shared_selects))
+    }
+
+    fn emit_fixture(mask: u32, selects: i64, shared_selects: i64) -> SsaEmitContext {
         let mut emit = SsaEmitContext::new();
         let zero = emit.reserve_zero_vreg();
         let input = emit.emit_load(zero);
@@ -427,6 +461,10 @@ mod tests {
             let address = emit.emit_const_choice(block * 8);
             emit.emit_vstore(address, chosen);
         }
+        emit
+    }
+
+    fn context(mut emit: SsaEmitContext) -> PipelineContext {
         compute_ssa_dependencies(&mut emit.ops, &emit.vreg_def, emit.zero_vreg, Some(&emit.vector_group_lanes));
         let program = SsaProgram {
             ops: emit.ops,
@@ -482,6 +520,62 @@ mod tests {
         let expansion = Expansion::build(&ctx.ops, &ctx.alt_groups, &|op| op.engine == Engine::Store, None).unwrap();
         assert!(matches!(&expansion.optional[inline], Some(Optional::Producer { readers }) if readers.len() == 1));
         assert!(matches!(&expansion.optional[inline + 1], Some(Optional::Producer { readers }) if readers.len() == 2));
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn tagged_constants_selects_and_unit_fma_preserve_the_warm_start() {
+        use crate::cpsat_scheduler::alt_groups::{present_ops, unplaced_resolution};
+        use crate::cpsat_scheduler::build_cse_groups;
+        use crate::kernel_builder::transform::{constant_materialization, unit_fma};
+        use crate::types::VLEN;
+
+        let mut emit = emit_fixture(1, 2, 2);
+        let x = emit.emit_vload(emit.zero_vreg.unwrap());
+        let one = emit.emit_valu(Opcode::Eq, x, x);
+        let doubled = emit.emit_fma(x, one, x);
+        let a = emit.emit_const_choice(6);
+        let b = emit.emit_const_choice(35);
+        let address = emit.emit_alu(Opcode::Add, a, b);
+        emit.emit_vstore(address, doubled);
+        let mut ctx = context(emit);
+        ctx.config.compiler.enable_valu_shift = true;
+        let original = ctx.ops.len();
+        let cse = build_cse_groups(&ctx.ops);
+        assert_eq!(cse.len(), 1);
+        let constants =
+            constant_materialization::offer_shared(&mut ctx, &[None; VLEN], MemoryLayout::problem(0), &cse, None, None)
+                .unwrap();
+        assert!(constants > 0);
+        let setup = ctx.ops.len();
+        assert_eq!(offer_tagged_boolean_select_fma(&mut ctx, 0, &cse, None).unwrap(), 2);
+        assert_eq!(ctx.ops.len(), setup + 2);
+        // A scalarized equality in the repaired hint cannot become an optional
+        // VALU issue. Refusing the unit arm must leave all earlier tags intact.
+        let shifted = HashSet::from([ctx.vreg_def[&one]]);
+        assert_eq!(unit_fma::offer_tagged_unit_fma(&mut ctx, 0, &cse, Some(&shifted)).unwrap(), 0);
+        assert_eq!(ctx.alt_groups.len(), constants + 2);
+        assert_eq!(unit_fma::offer_tagged_unit_fma(&mut ctx, 0, &cse, None).unwrap(), 1);
+        let exp = Expansion::build(
+            &ctx.ops,
+            &ctx.alt_groups,
+            &|op| op.engine == Engine::Store,
+            Some(&ctx.vector_group_lanes),
+        )
+        .unwrap();
+        exp.check_shared_subtractions(&cse, Some(&ctx.vector_group_lanes)).unwrap();
+        let mut chosen = vec![0; exp.groups.len()];
+        let present = |choices: &[usize]| present_ops(&exp, &unplaced_resolution(&exp, choices).unwrap());
+        let inline = present(&chosen);
+        assert!(inline[..original].iter().all(|&on| on));
+        assert!(inline[original..].iter().all(|&on| !on));
+        // A single shared subtraction and broadcast survive either FMA.
+        for (left, right) in [(1, 0), (0, 1), (1, 1)] {
+            chosen[constants..].copy_from_slice(&[left, right, 1]);
+            let selected = present(&chosen);
+            assert!(selected[setup] && selected[setup + 1]);
+            assert!(!selected[ctx.ops.iter().position(|op| op.dest == Some(one)).unwrap()]);
+        }
     }
 
     #[cfg(feature = "cpsat")]
