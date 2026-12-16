@@ -32,7 +32,6 @@ def settings(profile):
         "cpsat_greedy_bounds": "policy-only",
         "cpsat_greedy_alap_slack": "none",
         "cpsat_symmetry_rows": "none",
-        "cpsat_makespan_rows": "none",
         "cpsat_interleave": True,
     }
 

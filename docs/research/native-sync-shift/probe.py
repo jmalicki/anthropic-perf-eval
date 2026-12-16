@@ -29,7 +29,6 @@ def run_native(root: Path) -> None:
         "cpsat_greedy_alap_slack": "none",
         "cpsat_symmetry_rows": "none",
         "cpsat_objective": "makespan",
-        "cpsat_makespan_rows": "none",
         "cpsat_time_limit": 300,
         "cpsat_deterministic_time": 2.0,
         "cpsat_workers": 1,

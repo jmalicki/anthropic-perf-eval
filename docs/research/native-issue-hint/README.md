@@ -10,7 +10,7 @@ The ordinary result includes the returned tape, `lb_cycles`, `cpsat_status` and 
 
 ## Ordinary build results
 
-The ordinary greedy hint took 70 ticks. The automatic stage chose 55 from the projected objective with no supplied cycle count, then handed a complete assignment to the original free optimizer. All four runs returned a 55-bundle tape and the original optimizer proved a 55-tick lower bound. Each native model had 471 variables and 1,580 constraints. The reported deterministic totals for this one worker and seed are:
+The ordinary greedy hint took 70 ticks. The automatic stage chose 55 from the projected objective with no supplied cycle count, then handed a complete assignment to the original free optimizer. All four runs returned a 55-bundle tape and the original optimizer proved a 55-tick lower bound. Each native model has 471 variables and 1,581 constraints. The default floor added one constraint and preserved the archived tape and all four deterministic totals for this worker and seed.
 
 | Requested target | Projection | Exact completion | Final optimization | Total |
 | --- | ---: | ---: | ---: | ---: |

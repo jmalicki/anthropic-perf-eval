@@ -8,6 +8,8 @@ The five-round, batch-32 compiler program with four affine-select offers has opt
 | Direct optimization with the certified 77 floor | 77 / 77 in 2.086372 | 79 / 77 in 8.000094 |
 | Projected issue schedule, original-model completion and final optimization | **77 / 77 in 0.336039** | **77 / 77 in 0.337104** |
 
+The current compiler emits the 77-cycle floor in both programs. The staged runs use these exports directly. To reproduce the original direct comparison, the controls remove that row before testing with and without the independent certificate.
+
 Each arm had an eight-unit deterministic budget, one worker and seed zero. CP-SAT can slightly overrun its configured stopping limit. The table reports the bounds the final solver returned in each run. The separate resource proof applies to both original models, so it also proves the direct open arm’s 77-cycle witness optimal. Adding that floor to direct search improved the reported bound but changed the search enough to lose the 77-cycle incumbent in this run. [Complete solver and physical receipts](issue-projection-results.json)
 
 ## What transfers between stages

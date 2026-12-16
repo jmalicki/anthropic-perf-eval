@@ -12,7 +12,10 @@ import sys
 
 from endpoint import require
 from optional_pair_reduced_calibration import EXPORTS
+from ortools.sat import cp_model_pb2
 from solver.count_bounds.replay import simulate_samples
+from staged_compiler_proof import checked_floor_export
+from threshold_objective import makespan_index
 
 ROOT = Path(__file__).resolve().parents[3]
 RECIPES = {
@@ -136,7 +139,6 @@ def main():
         source_file, expected = EXPORTS[case]
         model = gzip.decompress(source_file.read_bytes())
         require(sha256(model).hexdigest() == result["source_sha256"] == expected, "source digest differs")
-        (work / "model.pb").write_bytes(model)
         (work / "solution.json").write_bytes(values)
         cmd = [
             sys.executable,
@@ -153,6 +155,30 @@ def main():
             "--save-kernel",
             str(work / "kernel.json"),
         ]
+        # Check the fresh export against the archived search model before replay.
+        path = work / "model.pb"
+        export = subprocess.run(
+            cmd,
+            cwd=ROOT,
+            env={**os.environ, "CPSAT_EXPORT_ONLY": "1", "CPSAT_EXPORT_MODEL": str(path)},
+            capture_output=True,
+            text=True,
+        )
+        require("CP-SAT export-only" in export.stderr, export.stderr)
+        source = cp_model_pb2.CpModelProto.FromString(model)
+        if case == "sorted":
+            # The archived control capped clocks at greedy + 15. Accept only
+            # wider intervals here. checked_floor_export checks every other
+            # field against the source and the one additional floor row.
+            current = cp_model_pb2.CpModelProto.FromString(path.read_bytes())
+            for old, new in zip(source.variables, current.variables, strict=True):
+                if old.domain != new.domain:
+                    require(
+                        len(new.domain) == 2 and new.domain[0] <= old.domain[0] and old.domain[-1] <= new.domain[-1],
+                        "sorted clock domain did not relax",
+                    )
+                    old.domain[:] = new.domain
+        checked_floor_export(source, path, makespan_index(source), result["source_floor"]["floor"])
         with (work / "log.txt").open("w") as log:
             subprocess.run(
                 cmd,

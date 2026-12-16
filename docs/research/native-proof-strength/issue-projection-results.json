@@ -10,7 +10,7 @@
     },
     "arms": {
       "fixed": {
-        "source_sha256": "8a292626f36e3896141708672d5969f200f23549c2bb40b1cf3dddcaeeb31894",
+        "source_sha256": "fa9016ec4779b7eb3b85ccbcdd154d8f2f8405be6d2daa9fd007a8eb14a8fa6a",
         "floor": 77,
         "completion": {
           "status": "OPTIMAL",
@@ -20,7 +20,7 @@
           "matched": 536
         },
         "verifier": {
-          "model_sha256": "fb9a84e552c5a20280acbda290b50e0323649449640725ab57460728dbafdd9d",
+          "model_sha256": "d43de7f501dd84d060d5f090241c9f014a2d19e9b518ce28af9cff7c674139c6",
           "status": "OPTIMAL",
           "budget": 7.669281921745037,
           "consumed": 0.005321402000002359,
@@ -41,7 +41,7 @@
         "deterministic_total": 0.3360394802549647
       },
       "open": {
-        "source_sha256": "8ec0e8b28bbc47f8d3d810513a8c509b1cbe2d46a562a7a30db9c8f69b38dbbe",
+        "source_sha256": "615899f207e838c8e93f93fa0a1767d8e423f365471965f9362d68274df02096",
         "floor": 77,
         "completion": {
           "status": "OPTIMAL",
@@ -51,7 +51,7 @@
           "matched": 536
         },
         "verifier": {
-          "model_sha256": "612c9a78dc396fd78c6c354ae77790b83b44d35f1c077d492bef7d92957a0487",
+          "model_sha256": "b78d6ab913a4217c1b8392df0f5abf24ea217a1c75a856d52875d4f19d203768",
           "status": "OPTIMAL",
           "budget": 7.668848507745038,
           "consumed": 0.005952779000003019,
@@ -72,7 +72,7 @@
         "deterministic_total": 0.33710427125496534
       },
       "changed_arm": {
-        "source_sha256": "8ec0e8b28bbc47f8d3d810513a8c509b1cbe2d46a562a7a30db9c8f69b38dbbe",
+        "source_sha256": "615899f207e838c8e93f93fa0a1767d8e423f365471965f9362d68274df02096",
         "floor": 77,
         "completion": {
           "status": "OPTIMAL",
@@ -82,7 +82,7 @@
           "matched": 536
         },
         "verifier": {
-          "model_sha256": "62a9e88d52fed9805b602b187f5970da6f14f743accf31b57b8cf9cdc425e118",
+          "model_sha256": "8b0083b8c2115fbdb08db2fa13bc1c0cfc0b9a13402953af5f74f4315e27c4e6",
           "status": "OPTIMAL",
           "budget": 7.668982323745038,
           "consumed": 0.005952779000003019,

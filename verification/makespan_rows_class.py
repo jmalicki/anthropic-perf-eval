@@ -17,7 +17,7 @@ Notation as in op_times.rs: ``c`` issue, lanes ``L``, ``comp`` completion (shift
 ``fma = c + 1`` (selects with a multiply_add cycle variable), ``M`` makespan. Static paths
 (makespan_rows.rs:128): ``head(o) = max(head(p) + lat)``, ``tail(o) = max(tail(s) + lat)``,
 ``lat`` 1 on data edges except 0 out of an eliminable vbroadcast, and the memory edge's own
-latency (0 for WAR, 1 otherwise).
+latency (0 for WAR or ordered WAW, 1 otherwise).
 
 Lemmas (expected UNSAT unless marked SAT):
 
@@ -61,15 +61,31 @@ and ``[suffix_start_k, M - 1]`` (MRC5, MRC6); the chain rows hold for a max / mi
 growing sets; the work sums are exact and within ``[0, max_total]`` (each ``op_work`` is
 non-negative).
 
-The projected floor uses these local facts on the mandatory graph and the active form of
-each group. A forward path can cross from mandatory work into its form just once;
-a backward path can cross from its form to mandatory work just once. Consequently each
-edge used in a charged op's head or tail is present whenever that op is present. The
-minimum demand for a window in a group is at most its demand on the selected form, so
-summing these independent minima and the mandatory demand undercounts occupied slots.
-MRC7 checks that step with symbolic demand and two groups; the argument adds the same
-inequality independently for each additional group. Inferred optional producers and
-optional constant roots contribute no charged work or retained edges.
+The projected floor uses these facts conditional on each op being present. In
+``adjacent_floor``, a mandatory neighbor or one in the same form is then present.
+For another group the maximum lag over neighbors in its selected form suffices,
+so their minimum is safe. A form without relevant edges contributes zero.
+If the union is cyclic, the fallback only propagates distances from mandatory
+neighbors or within the same form. MRC7 checks that the sum of two groups' minimum
+demands is bounded by the sum for the selected forms. Add the same inequality
+independently for each additional group.
+
+Sweep composition (ARGUED). After inserting all ops with head >= t, let W(q) be
+their mandatory demand at tail >= q plus each group's minimum at that threshold.
+Between distinct heads W is unchanged, so only the largest t in each interval matters.
+
+* In descending order of unit tails, the k-th tail is >= q iff at least k units
+  meet q. Use -1 for a missing rank. MRC8-rank checks that taking the minimum
+  k-th tail over two forms preserves this equivalence for the minimum count.
+  Fold over forms, then count the qualifying ranks for the group's share of W(q).
+* A tree leaf with w > 0 slots scores cap*q + w. Empty leaves score zero. At a
+  merge, every left threshold gains all right slots. MRC9-merge checks that an
+  occupied bin beats any given cutoff in the parent iff one child has such a bin
+  after that adjustment. Induct up the tree for the maximum, then descend left first with
+  cutoff cap*(k-1) to find the smallest q attaining k = ceil(max_score / cap).
+  An unoccupied bin below the next occupied one has the same suffix work and a
+  smaller q. Higher empty bins have no work and cannot justify a bound. Thus
+  the root gives exactly max(q + ceil(W(q) / cap)) for W(q) > 0.
 
 Assumed, not derived (file:line at the commit of this file):
 
@@ -370,6 +386,32 @@ def check_projected_maximum(ctx=None):
     return _projected_demand(True, ctx)
 
 
+def check_projected_rank(ctx=None):
+    """One rank k and one threshold q, including ranks absent from a form."""
+    start = time.time()
+    s = Solver(ctx=ctx)
+    k, q, a, b, wa, wb = (Int(name, ctx) for name in ("k", "q", "tail_a", "tail_b", "work_a", "work_b"))
+    s.add(k >= 1, q >= 0, a >= -1, b >= -1, wa >= 0, wb >= 0)
+    s.add((a >= q) == (wa >= k), (b >= q) == (wb >= k))
+    goal = (If(a <= b, a, b) >= q) == (If(wa <= wb, wa, wb) >= k)
+    return _prove("MRC8-rank", s, goal, start)
+
+
+def check_tail_merge(ctx=None):
+    """Check TailTree's merge and first_above descent even when one child is empty."""
+    start = time.time()
+    s = Solver(ctx=ctx)
+    left, right, ls, rs, cutoff = (Int(name, ctx) for name in ("left", "right", "score_l", "score_r", "cutoff"))
+    for slots, score in ((left, ls), (right, rs)):
+        s.add(slots >= 0, score >= slots, Implies(slots == 0, score == 0))
+    total = left + right
+    merged = If(ls + right >= rs, ls + right, rs)
+    # The effective cutoff already subtracts the slots to the right of this subtree.
+    hit = Or(And(left > 0, ls > cutoff - right), And(right > 0, rs > cutoff))
+    goal = And(merged >= total, Implies(total == 0, merged == 0), And(total > 0, merged > cutoff) == hit)
+    return _prove("MRC9-merge", s, goal, start)
+
+
 MAKESPAN_ROW_CLASS_CHECKS = [
     ("MRC1-head-edge", "Head step over one edge of any kind: every time variable >= head", check_head_edge),
     ("MRC2-tail-edge", "Tail step over one edge of any kind: every time variable <= M - 1 - tail", check_tail_edge),
@@ -384,6 +426,8 @@ MAKESPAN_ROW_CLASS_CHECKS = [
     ("MRC6-suffix-start", "suffix_start is in its domain and below every suffix slot", check_suffix_start),
     ("MRC7-min-over-forms", "Selected work covers the sum of each group's minimum", check_projected_minimum),
     ("MRC7-max-over-forms", "Guard: charging the maximum over forms is unsound (SAT)", check_projected_maximum),
+    ("MRC8-rank", "Minimum tail by rank yields the minimum window demand", check_projected_rank),
+    ("MRC9-merge", "A merge preserves whether any occupied tail beats a cutoff", check_tail_merge),
 ]
 
 EXPECT_SAT = {"MRC5-fma-without-early", "MRC7-max-over-forms"}

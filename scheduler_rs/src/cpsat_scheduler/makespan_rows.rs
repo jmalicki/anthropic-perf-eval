@@ -10,9 +10,9 @@
 //! tail 0. These are not the model's ASAP/ALAP, which are tightened by slot reasoning and the
 //! greedy warm start.
 //!
-//! In every schedule of the model (`op_times.rs`), every slot op `o` occupies (its issue
-//! cycle, a lane of a shifted op, the multiply_add cycle of a select) lies in
-//! `[head(o), makespan - 1 - tail(o)]`. A set of ops with `head >= t` and `tail >= q` that
+//! Every issue slot charged by the floor, including each shifted lane, lies in
+//! `[head(o), makespan - 1 - tail(o)]`. A select's multiply_add may be one cycle
+//! later, so the floor charges no work for it. A set of ops with `head >= t` and `tail >= q` that
 //! needs `W` slots of an engine with `cap` slots per cycle therefore needs
 //! `cap * (makespan - t - q) >= W`. (Counting the op's own cycle in the tail, as a first draft
 //! of this definition did, gives a row that is one cycle too strong; the proof in
@@ -138,6 +138,7 @@ pub(crate) struct StaticPaths {
 ///
 /// # Returns
 /// Heads and tails indexed like `ops`.
+#[cfg(test)]
 pub(crate) fn static_paths(ops: &[SsaOp], zero_latency_out: &HashSet<usize>) -> StaticPaths {
     dependency_paths(ops, zero_latency_out, None, |_, _| true).expect("dependency graph has a cycle")
 }
@@ -293,7 +294,8 @@ pub(crate) struct StaticBound {
 }
 
 /// `max over engines, t, q of t + q + ceil(W(head >= t, tail >= q) / cap)` with the cheapest
-/// encoding of every op (0 when there are no ops).
+/// encoding of every op (None when there is no work).
+#[cfg(test)]
 pub(crate) fn static_bound(
     ops: &[SsaOp],
     paths: &StaticPaths,
@@ -313,110 +315,162 @@ pub(crate) fn projected_bound(
     expansion: Option<&Expansion>,
     omitted: &HashSet<usize>,
 ) -> Option<StaticBound> {
-    let mut group_nodes = expansion.map_or_else(Vec::new, |e| {
-        e.groups.iter().map(|g| vec![Vec::new(); g.implementations.len()]).collect::<Vec<_>>()
-    });
-    let mut mandatory = Vec::new();
-    for idx in (0..ops.len()).filter(|idx| !omitted.contains(idx)) {
-        match expansion.and_then(|e| e.optional[idx].as_ref()) {
-            None => mandatory.push(idx),
-            Some(Optional::Impl { g, k }) => group_nodes[*g][*k].push(idx),
-            Some(Optional::Producer { .. }) => {}
-        }
-    }
-    let max_head = paths.head.iter().copied().max()? as usize;
-    let max_tail = paths.tail.iter().copied().max()? as usize;
+    // Sweep the head threshold t downwards. At threshold t we have inserted exactly
+    // the operations with head >= t. Between distinct heads no demand changes, so
+    // the largest t in each such interval dominates every smaller one.
+    let mut order: Vec<_> = (0..ops.len()).filter(|i| !omitted.contains(i)).collect();
+    order.sort_unstable_by_key(|&i| std::cmp::Reverse(paths.head[i]));
+    let max_tail = *paths.tail.iter().max()? as usize;
     let mut best: Option<StaticBound> = None;
     for engine in RowEngine::ALL {
         let cap = caps.of(engine);
         if cap <= 0 {
             continue;
         }
-        // grid[t][q] = work with head == t and tail == q, then 2-D suffix sums.
-        let (h, w) = (max_head + 2, max_tail + 2);
-        let mut grid = vec![0i64; h * w];
-        let work = |idx| min_work(ops, idx, engine, classes);
-        for &idx in &mandatory {
-            grid[paths.head[idx] as usize * w + paths.tail[idx] as usize] += work(idx);
-        }
-        // A group adds nonincreasing demand in each threshold. Convert its local
-        // step function into the same difference representation as mandatory work,
-        // so every group shares the one full-size suffix sum.
-        for implementations in &group_nodes {
-            add_group_work(implementations, paths, &work, &mut grid, w);
-        }
-        suffix_sum(&mut grid, h, w);
-        for t in 0..h - 1 {
-            for q in 0..w - 1 {
-                let work = grid[t * w + q];
-                if work <= 0 {
+        let mut tree = TailTree::new(max_tail, cap);
+        let mut groups = expansion.map_or_else(Vec::new, |e| {
+            e.groups.iter().map(|g| GroupTails::new(g.implementations.len())).collect()
+        });
+        for batch in order.chunk_by(|&i, &j| paths.head[i] == paths.head[j]) {
+            // Equal heads enter together. A partial batch would give the wrong work
+            // for the reported window, especially when the cheapest form changes.
+            for &i in batch {
+                let slots = min_work(ops, i, engine, classes);
+                if slots == 0 {
                     continue;
                 }
-                let bound = t as i64 + q as i64 + (work + cap - 1) / cap;
-                let candidate = StaticBound { bound, engine, t: t as i64, q: q as i64, work, capacity: cap };
-                if best.map_or(true, |b| (bound, std::cmp::Reverse(candidate.engine)) > (b.bound, std::cmp::Reverse(b.engine))) {
-                    best = Some(candidate);
+                let tail = paths.tail[i] as usize;
+                match expansion.and_then(|e| e.optional[i].as_ref()) {
+                    None => tree.add(tail, slots),
+                    Some(Optional::Impl { g, k }) => groups[*g].insert(*k, tail, slots, &mut tree),
+                    Some(Optional::Producer { .. }) => {}
                 }
             }
+            let t = paths.head[batch[0]];
+            let score = tree.nodes[1].score;
+            if score == 0 {
+                continue;
+            }
+            let bound = t + (score + cap - 1) / cap;
+            // Preserve the original witness order on ties: first engine, smallest
+            // head (visited last), then smallest tail attaining the rounded bound.
+            if best.is_some_and(|b| bound < b.bound || (bound == b.bound && engine != b.engine)) {
+                continue;
+            }
+            let (q, work) = tree.first_above((bound - t - 1) * cap);
+            best = Some(StaticBound { bound, engine, t, q, work, capacity: cap });
         }
     }
     best
 }
 
-fn suffix_sum(grid: &mut [i64], h: usize, w: usize) {
-    for t in (0..h - 1).rev() {
-        for q in (0..w - 1).rev() {
-            grid[t * w + q] += grid[(t + 1) * w + q] + grid[t * w + q + 1] - grid[(t + 1) * w + q + 1];
+/// For a fixed head threshold, W(q) counts slots with tail >= q. We want
+/// max(q + ceil(W(q) / C)) over nonempty windows. Since q is integral, we can
+/// maximize C*q + W(q) first and round up just once at the root.
+///
+/// Store a histogram of *exact* tails. Inserting r changes W(0)..W(r), but
+/// changes only one histogram bin. Each segment tree node stores the total
+/// slots in its interval and the best score using only slots in that interval.
+/// A threshold in the left child also sees every slot in the right child.
+/// A threshold in the right child sees none of the left. This gives the merge
+/// in add() without a lazy range update or a head-by-tail table.
+///
+/// Only occupied bins are candidates. An empty bin below the next occupied
+/// one has the same suffix work and a smaller q. Above the last occupied bin
+/// there is no work, so charging even the head and tail would be unsound.
+///
+/// Edges cost 0 or 1, hence max_tail < n on a DAG. For ordinary operations
+/// the sort and point updates cost O(n log n) time and O(n) space per engine.
+#[derive(Clone, Copy, Default)]
+struct TailNode {
+    slots: i64,
+    score: i64,
+}
+
+struct TailTree {
+    nodes: Vec<TailNode>,
+    capacity: i64,
+}
+
+impl TailTree {
+    fn new(max_tail: usize, capacity: i64) -> Self {
+        let leaves = (max_tail + 1).next_power_of_two();
+        Self { nodes: vec![TailNode::default(); 2 * leaves], capacity }
+    }
+
+    fn add(&mut self, tail: usize, delta: i64) {
+        let mut i = self.nodes.len() / 2 + tail;
+        let leaf = &mut self.nodes[i];
+        leaf.slots += delta;
+        debug_assert!(leaf.slots >= 0);
+        leaf.score = if leaf.slots == 0 { 0 } else { self.capacity * tail as i64 + leaf.slots };
+        while i > 1 {
+            i /= 2;
+            let (left, right) = (self.nodes[2 * i], self.nodes[2 * i + 1]);
+            // An empty left child contributes at most right.slots <= right.score.
+            self.nodes[i] = TailNode {
+                slots: left.slots + right.slots,
+                score: (left.score + right.slots).max(right.score),
+            };
         }
+    }
+
+    /// Find the first occupied q with C*q + W(q) > cutoff. All scores above
+    /// C*(k-1) round up to at least k. Carry the slots strictly to the right
+    /// of the current subtree so each comparison uses the full suffix.
+    fn first_above(&self, cutoff: i64) -> (i64, i64) {
+        let mut i = 1;
+        let mut extra = 0;
+        while i < self.nodes.len() / 2 {
+            let (left, right) = (self.nodes[2 * i], self.nodes[2 * i + 1]);
+            if left.slots > 0 && left.score + right.slots + extra > cutoff {
+                extra += right.slots;
+                i *= 2;
+            } else {
+                i = 2 * i + 1;
+            }
+        }
+        ((i - self.nodes.len() / 2) as i64, self.nodes[i].slots + extra)
     }
 }
 
-fn add_group_work(
-    implementations: &[Vec<usize>],
-    paths: &StaticPaths,
-    work: &impl Fn(usize) -> i64,
-    grid: &mut [i64],
-    width: usize,
-) {
-    let charged: Vec<Vec<_>> = implementations
-        .iter()
-        .map(|nodes| nodes.iter().filter_map(|&idx| {
-            let slots = work(idx);
-            (slots > 0).then_some((paths.head[idx] as usize, paths.tail[idx] as usize, slots))
-        }).collect())
-        .collect();
-    // This implementation can meet the window without using this engine.
-    if charged.iter().any(Vec::is_empty) {
-        return;
+/// For each implementation, list one tail per unit of demand, greatest first.
+/// Its k-th unit belongs to window q iff its k-th tail is >= q. Thus *every*
+/// implementation needs at least k units there iff their minimum k-th tail is
+/// >= q. Counting these minima in the same tree gives exactly the pointwise
+/// minimum work, even when different forms are cheapest at different q.
+///
+/// An insertion can move earlier minima to higher tails. Replace those bins
+/// instead of double counting them. Only ranks present in every form count.
+/// For a group of g ops each insertion scans at most O(g) entries and can
+/// change O(g) bins, each costing O(log n). Storage stays linear since each
+/// op costs at most VLEN. Ordinary ops bypass this bookkeeping entirely.
+struct GroupTails {
+    forms: Vec<Vec<usize>>,
+    minima: Vec<usize>,
+}
+
+impl GroupTails {
+    fn new(forms: usize) -> Self {
+        Self { forms: vec![Vec::new(); forms], minima: Vec::new() }
     }
-    let levels = |coordinate: fn(&(usize, usize, i64)) -> usize| {
-        let mut levels: Vec<_> = charged.iter().flatten().map(coordinate).collect();
-        levels.sort_unstable();
-        levels.dedup();
-        levels
-    };
-    let heads = levels(|&(head, _, _)| head);
-    let tails = levels(|&(_, tail, _)| tail);
-    let (h, w) = (heads.len() + 1, tails.len() + 1);
-    let mut minimum = vec![i64::MAX; h * w];
-    for implementation in charged {
-        let mut local = vec![0; h * w];
-        for (head, tail, slots) in implementation {
-            let t = heads.binary_search(&head).expect("recorded head level");
-            let q = tails.binary_search(&tail).expect("recorded tail level");
-            local[t * w + q] += slots;
-        }
-        suffix_sum(&mut local, h, w);
-        for (current, demand) in minimum.iter_mut().zip(local) {
-            *current = (*current).min(demand);
-        }
-    }
-    // Each local entry applies up to and including its head and tail levels.
-    // Taking two finite differences recovers the weighted corners of those rectangles.
-    for (t, &head) in heads.iter().enumerate() {
-        for (q, &tail) in tails.iter().enumerate() {
-            grid[head * width + tail] +=
-                minimum[t * w + q] - minimum[(t + 1) * w + q] - minimum[t * w + q + 1] + minimum[(t + 1) * w + q + 1];
+
+    fn insert(&mut self, form: usize, tail: usize, slots: i64, tree: &mut TailTree) {
+        let tails = &mut self.forms[form];
+        let start = tails.partition_point(|&r| r >= tail);
+        tails.splice(start..start, std::iter::repeat_n(tail, slots as usize));
+        let common = self.forms.iter().map(Vec::len).min().unwrap();
+        for k in start..common {
+            let q = self.forms.iter().map(|form| form[k]).min().unwrap();
+            if k == self.minima.len() {
+                self.minima.push(q);
+            } else if self.minima[k] != q {
+                tree.add(self.minima[k], -1);
+                self.minima[k] = q;
+            } else {
+                continue;
+            }
+            tree.add(q, 1);
         }
     }
 }
@@ -838,9 +892,11 @@ fn top_thresholds(values: &[i64], work: &[i64], cap: i64, k: usize) -> Vec<i64> 
 /// # Arguments
 /// * `model` - Model under construction, after its hints were added
 /// * `ctx` - Ops, times and literals
-/// * `paths` - Static heads and tails
+/// * `bounds_ops` - Relaxed graph without conditional edges of optional alternatives
+/// * `expansion` - Structural choices whose guarded edges and work need projection
 /// * `caps` - Slots per cycle
 /// * `makespan` - The makespan variable
+/// * `floor_lb` - Bound to improve, or None if the constant row is disabled
 /// * `horizon` - Upper bound of cycle domains
 /// * `mode` - Which family of head/tail rows to add
 /// * `hint` - Hinted value of a model variable (to hint the new auxiliaries)
@@ -852,9 +908,11 @@ fn top_thresholds(values: &[i64], work: &[i64], cap: i64, k: usize) -> Vec<i64> 
 pub(crate) fn add_makespan_rows(
     model: &mut CpModelBuilder,
     ctx: &WorkContext<'_>,
-    paths: &StaticPaths,
+    bounds_ops: &[SsaOp],
+    expansion: Option<&Expansion>,
     caps: &RowCaps,
     makespan: IntVar,
+    floor_lb: Option<i64>,
     horizon: i64,
     mode: MakespanRows,
     hint: &dyn Fn(IntVar) -> Option<i64>,
@@ -863,10 +921,20 @@ pub(crate) fn add_makespan_rows(
     let n = ctx.ops.len();
     let m = makespan;
 
-    // 1. Constant row.
-    added.static_bound = static_bound(ctx.ops, paths, &ctx.classes, caps);
+    // 1. Constant row. Projection needs the original edges to distinguish
+    // implementations. Without groups, use only the relaxed graph's hard edges.
+    let omitted = HashSet::new();
+    let graph = if expansion.is_some() { ctx.ops } else { bounds_ops };
+    let Some(paths) = projected_paths(graph, expansion, &omitted, ctx.classes.eliminable_vbs) else {
+        return added;
+    };
+    added.static_bound = floor_lb.and_then(|lb| {
+        projected_bound(ctx.ops, &paths, &ctx.classes, caps, expansion, &omitted)
+            .filter(|sb| mode != MakespanRows::Floor || sb.bound > lb)
+    });
     if let Some(sb) = added.static_bound {
-        added.ge(model, "makespan_ge_static_headtail".to_string(), vec![(1, m)], sb.bound, None);
+        let name = if expansion.is_some() { "makespan_ge_projected_headtail" } else { "makespan_ge_static_headtail" };
+        added.ge(model, name.to_string(), vec![(1, m)], sb.bound, None);
     }
 
     if mode == MakespanRows::Floor {
@@ -1461,25 +1529,73 @@ mod tests {
         }
     }
 
+    /// Direct enumeration is small enough here to check the full witness, including
+    /// ties after rounding. Mix duplicated thresholds, absent forms and weighted
+    /// vector work with mandatory nodes, omitted nodes and optional producers.
     #[test]
-    fn projected_group_grid_matches_a_direct_sum_over_forms() {
-        // Different active forms can be the cheapest at different head/tail thresholds.
-        let paths = StaticPaths { head: vec![0, 2, 1, 3, 3], tail: vec![4, 0, 2, 1, 3] };
-        let work = |i: usize| [3, 2, 2, 4, 0][i];
-        let implementations = vec![vec![0, 1, 4], vec![2, 3]];
-        let (h, w) = (5, 6);
-        let mut grid = vec![0; h * w];
-        add_group_work(&implementations, &paths, &work, &mut grid, w);
-        // No engine work is compulsory for a group with an empty form.
-        add_group_work(&[vec![0, 1], vec![4]], &paths, &work, &mut grid, w);
-        suffix_sum(&mut grid, h, w);
-        for t in 0..h {
-            for q in 0..w {
-                let expected = implementations.iter().map(|nodes| {
-                    nodes.iter().copied().filter(|&i| paths.head[i] >= t as i64 && paths.tail[i] >= q as i64)
-                        .map(work).sum::<i64>()
-                }).min().unwrap();
-                assert_eq!(grid[t * w + q], expected, "thresholds {t}, {q}");
+    fn sweep_matches_every_window_on_small_instances() {
+        use crate::cpsat_scheduler::alt_groups::{AltGroup, AltImpl};
+        let group = |count| AltGroup {
+            inline_ops: vec![], outputs: vec![], address_bindings: vec![],
+            conditional_scratch_input: None,
+            implementations: (0..count).map(|_| AltImpl { name: String::new(), ops: vec![], outputs: vec![] }).collect(),
+        };
+        let mut seed = 11u32;
+        let mut draw = |limit| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 8) as usize % limit
+        };
+        let empty = HashSet::new();
+        let classes = OpClasses { shiftable: &empty, eliminable_vbs: &empty };
+        for _ in 0..256 {
+            let n = draw(24) + 1;
+            let ops: Vec<_> = (0..n).map(|i| {
+                op(i, [Engine::Load, Engine::Valu, Engine::Alu][draw(3)], Opcode::Add, &[])
+            }).collect();
+            let paths = StaticPaths {
+                head: (0..n).map(|_| draw(6) as i64).collect(),
+                tail: (0..n).map(|_| draw(7) as i64).collect(),
+            };
+            let expansion = Expansion {
+                groups: vec![group(2), group(3)],
+                optional: (0..n).map(|_| match draw(8) {
+                    0 => Some(Optional::Producer { readers: vec![] }),
+                    1..=3 => Some(Optional::Impl { g: 0, k: draw(2) }),
+                    4..=6 => Some(Optional::Impl { g: 1, k: draw(3) }),
+                    _ => None,
+                }).collect(),
+                ..Default::default()
+            };
+            let omitted: HashSet<_> = (0..n).filter(|_| draw(9) == 0).collect();
+            let caps = RowCaps { valu: 6, alu: 12, load: 2, store: 2, flow: 1 };
+            for exp in [None, Some(&expansion)] {
+                let mut expected: Option<StaticBound> = None;
+                for engine in RowEngine::ALL {
+                    let capacity = caps.of(engine);
+                    for t in 0..6 {
+                        for q in 0..7 {
+                            let mut mandatory = 0;
+                            let mut forms = [[0i64; 3]; 2];
+                            for i in 0..n {
+                                if paths.head[i] < t || paths.tail[i] < q || omitted.contains(&i) {
+                                    continue;
+                                }
+                                let slots = min_work(&ops, i, engine, &classes);
+                                match exp.and_then(|e| e.optional[i].as_ref()) {
+                                    None => mandatory += slots,
+                                    Some(Optional::Impl { g, k }) => forms[*g][*k] += slots,
+                                    Some(Optional::Producer { .. }) => {}
+                                }
+                            }
+                            let work = mandatory + forms[0][0].min(forms[0][1]) + forms[1].iter().min().unwrap();
+                            let bound = t + q + (work + capacity - 1) / capacity;
+                            if work > 0 && expected.is_none_or(|b| bound > b.bound) {
+                                expected = Some(StaticBound { bound, t, q, work, capacity, engine });
+                            }
+                        }
+                    }
+                }
+                assert_eq!(projected_bound(&ops, &paths, &classes, &caps, exp, &omitted), expected);
             }
         }
     }
@@ -1493,6 +1609,21 @@ mod tests {
         let caps = RowCaps { valu: 6, alu: 12, load: 2, store: 2, flow: 1 };
         let p = static_paths(&ops, &empty);
         assert_eq!(static_bound(&ops, &p, &classes, &caps).map(|b| b.bound), Some(1));
+    }
+
+    #[test]
+    fn long_chain_uses_the_floor_and_cycles_skip_it() {
+        let empty = HashSet::new();
+        let mut ops = vec![op(0, Engine::Load, Opcode::Load, &[])];
+        for i in 1..10_000 {
+            ops.push(op(i, Engine::Load, Opcode::Load, &[i - 1]));
+        }
+        let classes = OpClasses { shiftable: &empty, eliminable_vbs: &empty };
+        let caps = RowCaps { valu: 6, alu: 12, load: 2, store: 2, flow: 1 };
+        let paths = static_paths(&ops, &empty);
+        assert_eq!(static_bound(&ops, &paths, &classes, &caps).unwrap().bound, 10_000);
+        ops[0].dep_ids.insert(1);
+        assert!(dependency_paths(&ops[..2], &empty, None, |_, _| true).is_none());
     }
 
     /// Two chained loads, then four loads that need both: the four start at cycle 2 and need

@@ -8,9 +8,9 @@ A later formulation study closes this export at **79 cycles**. The native backen
 
 ## The existing compiler floor
 
-The ordinary generator command below with `--cpsat-makespan-rows none` reproduces the archived protobuf byte for byte. Changing that option to `--cpsat-makespan-rows floor` adds the single unconditional row `makespan_ge_static_headtail` with `makespan >= 79`. The LOAD cohort contains 32 mandatory issues released at cycle 51 or later. Each issue has at least 12 subsequent cycles before the end, so capacity two gives the bound `51 + ceil(32 / 2) + 12 = 79`.
+The ordinary generator command below with `--debug-ablation disable-makespan-floor` reproduces the archived protobuf byte for byte. Omitting the debug ablation adds the single unconditional row `makespan_ge_static_headtail` with `makespan >= 79`. The LOAD cohort contains 32 mandatory issues released at cycle 51 or later. Each issue has at least 12 subsequent cycles before the end, so capacity two gives the bound `51 + ceil(32 / 2) + 12 = 79`.
 
-The native export regression pairs this case with a height-4, batch-16, one-round control. The control adds only its existing 17-cycle temporal floor. Both comparisons check that deleting the one floor row recovers the `none` model, including the objective and hint. [Export regression](../../../tests/test_cpsat_tuning.py)
+The native export regression pairs this case with a height-4, batch-16, one-round control. The control adds only its existing 17-cycle temporal floor. Both comparisons check that deleting the one floor row recovers the corresponding model with the floor disabled, including the objective and hint. [Export regression](../../../tests/test_cpsat_tuning.py)
 
 ## Implication and root observation
 
@@ -56,7 +56,9 @@ printf 'Outputs: %s\n' "$lab_run"
 
 For model provenance, the generator command used `--forest-height 4 --n-nodes 31 --batch-size 32 --rounds 5 --execution-contract graded --values-only --merge-hash-stages --index-form mirrored --cached-select bits-flow --select-bit-source path --cpsat-deterministic-time 1 --cpsat-time-limit 300 --cpsat-workers 1 --cpsat-greedy-alap-slack none --cpsat-symmetry-rows none --cpsat-objective makespan`, with `CPSAT_EXPORT_MODEL` set to the model output path. The native backend reported OR-Tools `9.15.9999`. The Python analyses used `9.15.6755`. A regenerated binary can differ. The archived protobuf identifies the exact instance tested. A wall-clock backstop leaves the corresponding run incomplete at its consumed deterministic time.
 
-To replay the archived assignment through the native backend, build the extension from the pinned compiler revision, expand the original model and assignment into a fresh directory as `model.pb` and `solution.json`, and rerun the generator with the exact flags above, replacing `CPSAT_EXPORT_MODEL` with `CPSAT_REPLAY_DIR` pointing at that directory. The backend requires a byte-identical regenerated model before it checks the assignment and runs lowering. For example:
+The current default export (SHA-256 `72d0021bf3a528dd083b70916c25d3eaae3a7fd2c9a52d4e4af5f29dcaf82a32`) accepts the archived assignment and produces the byte-identical 97-cycle kernel. To replay it, use that regenerated export as `model.pb` in place of the decompressed archive below.
+
+To replay the archived assignment through the original native backend, build the extension from the pinned compiler revision, expand the original model and assignment into a fresh directory as `model.pb` and `solution.json`, and rerun the generator with the exact flags above, replacing `CPSAT_EXPORT_MODEL` with `CPSAT_REPLAY_DIR` pointing at that directory. The backend requires a byte-identical regenerated model before it checks the assignment and runs lowering. For example:
 
 ```sh
 set -e

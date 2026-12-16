@@ -417,7 +417,7 @@
   "physical": {
     "0c6d0eb3bc75d769adfd9c4e47ddbd9174c5d42ad602ff4dfb8c19b905944c5c": {
       "case": "native",
-      "model_sha256": "31bcaec9d6c5e9a5aa1aa1503ed7e790d4160528a0addb99c9af8d5781bb1608",
+      "model_sha256": "72d0021bf3a528dd083b70916c25d3eaae3a7fd2c9a52d4e4af5f29dcaf82a32",
       "assignment_sha256": "0c6d0eb3bc75d769adfd9c4e47ddbd9174c5d42ad602ff4dfb8c19b905944c5c",
       "kernel_sha256": "dac3bbb01e71e6916dc7e8d1239ce5f38fe54a83f4eccdc7fbe2f0cecc391141",
       "scheduled_ticks": 79,
@@ -465,7 +465,7 @@
     },
     "bbc48b247a290552f04096a4671fe5943edcb4d989a8fb37eb6df5d6462159d6": {
       "case": "native",
-      "model_sha256": "31bcaec9d6c5e9a5aa1aa1503ed7e790d4160528a0addb99c9af8d5781bb1608",
+      "model_sha256": "72d0021bf3a528dd083b70916c25d3eaae3a7fd2c9a52d4e4af5f29dcaf82a32",
       "assignment_sha256": "bbc48b247a290552f04096a4671fe5943edcb4d989a8fb37eb6df5d6462159d6",
       "kernel_sha256": "ca9003777511daaed2c984d58f5b3b966a58834d35f3db9472626e50bbfae22b",
       "scheduled_ticks": 79,
@@ -513,15 +513,15 @@
     },
     "79e80b683da22f61719fb1aa99c210c338d6f83bc7f6808042af39dbb89f7622": {
       "case": "sorted",
-      "model_sha256": "9abff32046208256baa6e3c4394142bc2e0e5746b2ee6a7ed84c0495b31457a5",
+      "model_sha256": "1637f18fe36c3b2e02b348976018b1bd9a81679c1b2e6ddcd6b65459b4d995b4",
       "assignment_sha256": "79e80b683da22f61719fb1aa99c210c338d6f83bc7f6808042af39dbb89f7622",
-      "kernel_sha256": "8d85f7ab50cf6052fc2cf1ed042470ee80d1344015c07ca393d1b905ae0b35f6",
+      "kernel_sha256": "44a0a2753673cdfcdf70477330e332726ee54fa4e7062947bd45606956e34ccd",
       "scheduled_ticks": 53,
-      "bundles": 55,
-      "pause_instructions": 2,
+      "bundles": 53,
+      "pause_instructions": 0,
       "issue_counts": {
         "alu": 31,
-        "flow": 14,
+        "flow": 12,
         "load": 19,
         "store": 2,
         "valu": 137
@@ -530,27 +530,27 @@
       "symbolic_dataflow": "proved",
       "frame_samples": "passed",
       "simulator": {
-        "cycles": 55,
+        "cycles": 53,
         "samples": [
           {
             "layout": "problem",
             "seed": 123,
-            "cycles": 55
+            "cycles": 53
           },
           {
             "layout": "problem",
             "seed": 9241,
-            "cycles": 55
+            "cycles": 53
           },
           {
             "layout": "upstream.tests.frozen_problem",
             "seed": 123,
-            "cycles": 55
+            "cycles": 53
           },
           {
             "layout": "upstream.tests.frozen_problem",
             "seed": 9241,
-            "cycles": 55
+            "cycles": 53
           }
         ],
         "score_kind": "sampled_frozen_max_not_proven_worst"

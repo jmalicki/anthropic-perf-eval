@@ -106,7 +106,7 @@ for iterations in (0, 1, 3):
         cpsat_split_shift_hint=True, cpsat_greedy_alap_slack="none",
         cpsat_symmetry_rows="none", cpsat_lane_model="free",
         asap_alap_tightening="energetic", cpsat_objective="makespan",
-        cpsat_compact_precedence=False, cpsat_makespan_rows="none",
+        cpsat_compact_precedence=False,
         cpsat_deterministic_time=0.01, cpsat_time_limit=180, cpsat_workers=1,
     )
     try:
