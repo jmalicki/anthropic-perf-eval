@@ -25,7 +25,7 @@ pub(crate) fn offer(
     cse_groups: &[CseGroup],
     shift_hints: Option<&HashSet<usize>>,
 ) -> Result<usize, String> {
-    offer_impl(ctx, header, layout, cse_groups, shift_hints, None, false)
+    offer_impl(ctx, header, layout, cse_groups, shift_hints, None, Recipes::Basic)
 }
 
 pub(crate) fn offer_shared(
@@ -36,7 +36,28 @@ pub(crate) fn offer_shared(
     shift_hints: Option<&HashSet<usize>>,
     const_add_imm_hints: Option<&HashSet<usize>>,
 ) -> Result<usize, String> {
-    offer_impl(ctx, header, layout, cse_groups, shift_hints, const_add_imm_hints, true)
+    offer_impl(ctx, header, layout, cse_groups, shift_hints, const_add_imm_hints, Recipes::Shared)
+}
+
+/// In the generic tag pass, an existing broadcast of a proved word can also
+/// use a promised header lane. Its scalar literal may then disappear entirely.
+/// Keep the two explicit constant policies' historical menus unchanged.
+pub(crate) fn offer_tagged(
+    ctx: &mut PipelineContext,
+    header: &[Option<u32>; VLEN],
+    layout: MemoryLayout,
+    cse_groups: &[CseGroup],
+    shift_hints: Option<&HashSet<usize>>,
+    const_add_imm_hints: Option<&HashSet<usize>>,
+) -> Result<usize, String> {
+    offer_impl(ctx, header, layout, cse_groups, shift_hints, const_add_imm_hints, Recipes::Tagged)
+}
+
+#[derive(PartialEq)]
+enum Recipes {
+    Basic,
+    Shared,
+    Tagged,
 }
 
 fn offer_impl(
@@ -46,8 +67,9 @@ fn offer_impl(
     cse_groups: &[CseGroup],
     shift_hints: Option<&HashSet<usize>>,
     const_add_imm_hints: Option<&HashSet<usize>>,
-    shared: bool,
+    recipes: Recipes,
 ) -> Result<usize, String> {
+    let shared = recipes != Recipes::Basic;
     let trace = shared && std::env::var_os("CPSAT_CONSTANT_DAG_TRACE").is_some();
     if ctx.subprogram.is_some()
         || !ctx.alt_groups.is_empty()
@@ -355,11 +377,12 @@ fn offer_impl(
                 });
             }
         } else if op.engine == Engine::Valu
-            && op.opcode != Opcode::Vbroadcast
+            && (op.opcode != Opcode::Vbroadcast || recipes == Recipes::Tagged)
             && !(ctx.config.compiler.enable_valu_shift && op.opcode.can_shift_to_alu())
         {
             if let Some(&provider) = providers.get(&word) {
-                let template = make(op, Engine::Valu, Opcode::Vbroadcast, vec![Operand::VReg(provider)]);
+                let mut template = make(op, Engine::Valu, Opcode::Vbroadcast, vec![Operand::VReg(provider)]);
+                template.produces_constant = op.produces_constant;
                 alternatives.push(AltImpl {
                     name: "header-broadcast".into(),
                     outputs: vec![template.dest.unwrap()],
@@ -756,6 +779,96 @@ mod tests {
         let mut lanes = [None; VLEN];
         lanes[0] = Some(K as u32);
         lanes
+    }
+
+    #[test]
+    fn tagged_header_replaces_a_private_literal_alongside_select_and_unit_fmas() {
+        use crate::cpsat_scheduler::alt_groups::{resolve, unplaced_resolution};
+        use crate::kernel_builder::transform::{boolean_select_fma, interp, unit_fma};
+
+        let mut e = SsaEmitContext::new();
+        let zero = e.reserve_zero_vreg();
+        e.set_next_mem_loc(MemLocation::block(MemRegion::Header, 0, VLEN as u32));
+        let input = e.emit_vload(zero);
+        e.decompose_vector(input);
+        let literal = e.emit_const_choice(K);
+        let target = e.emit_vbroadcast(literal);
+        let pred = e.emit_valu(Opcode::Lt, input, target);
+        // The select's delta is -K. The FMA may not derive it from the scalar
+        // K hidden inside the literal/broadcast group, since it may disappear.
+        let a = e.emit_const_force(41);
+        let b = e.emit_const_force(41 + K);
+        let yes = e.emit_vbroadcast(a);
+        let no = e.emit_vbroadcast(b);
+        let selected = e.emit_vselect(pred, yes, no);
+        let one = e.emit_valu(Opcode::Eq, input, input);
+        let sum = e.emit_fma(input, one, selected);
+        let out = e.emit_const_force(24);
+        e.set_next_mem_loc(MemLocation::block(MemRegion::Tree, 16, VLEN as u32));
+        e.emit_vstore(out, sum);
+        let program = SsaProgram {
+            ops: e.ops,
+            vreg_def: e.vreg_def,
+            vreg_count: e.next_vreg_id,
+            const_alternatives: e.const_alternatives,
+            zero_vreg: e.zero_vreg,
+            vector_group_lanes: e.vector_group_lanes,
+        };
+        let mut config = PipelineConfig::default();
+        config.compiler.enable_valu_shift = false;
+        config.cpsat = Some(CpSatPipelineConfig::default());
+        let literal_id = program.vreg_def[&literal];
+        let flow_hint = HashSet::from([literal_id]);
+        for (header, flow) in [([None; VLEN], false), (promise(), true), (promise(), false)] {
+            let mut trial = PipelineContext::new(program.clone(), config.clone());
+            trial.run_unplaced_pipeline(false).unwrap();
+            offer_tagged(&mut trial, &header, MemoryLayout::problem(0), &[], None, flow.then_some(&flow_hint)).unwrap();
+            let header_arm = trial
+                .alt_groups
+                .iter()
+                .find(|g| g.outputs == [target])
+                .and_then(|g| g.implementations.iter().position(|arm| arm.name == "header-broadcast"));
+            if header[0].is_none() {
+                assert!(header_arm.is_none());
+                continue;
+            }
+            let group = trial.alt_groups.iter().position(|g| g.outputs == [target]).unwrap();
+            assert_eq!(trial.alt_groups[group].inline_ops, [literal_id, program.vreg_def[&target]]);
+            let inline = trial.ops.iter().find(|op| op.id == literal_id).unwrap();
+            assert_eq!(inline.opcode, if flow { Opcode::AddImm } else { Opcode::Const });
+            assert_eq!(boolean_select_fma::offer_boolean_select_fma(&mut trial, 0, true, false, &[]).unwrap(), 1);
+            assert_eq!(unit_fma::offer_unit_fma(&mut trial, 0).unwrap(), 1);
+            let expanded = Expansion::build(
+                &trial.ops,
+                &trial.alt_groups,
+                &|op| op.engine == Engine::Store,
+                Some(&trial.vector_group_lanes),
+            )
+            .unwrap();
+            let mut choices = vec![0; trial.alt_groups.len()];
+            choices[group] = header_arm.unwrap();
+            let n = choices.len();
+            choices[n - 2..].fill(1);
+            let res = unplaced_resolution(&expanded, &choices).unwrap();
+            let ops = resolve(&expanded, &vec![-1; expanded.ops.len()], &res).unwrap();
+            assert!(ops.iter().all(|op| op.id != literal_id));
+            let result = SsaProgram {
+                ops,
+                vreg_def: trial.vreg_def,
+                vreg_count: trial.vreg_count,
+                const_alternatives: trial.const_alternatives,
+                zero_vreg: trial.zero_vreg,
+                vector_group_lanes: trial.vector_group_lanes,
+            };
+            let mut data: Vec<_> = (0..48u32).collect();
+            data[..VLEN].copy_from_slice(&[K as u32, 0, 18, 20, u32::MAX, 7, 10, 100]);
+            let mut expected = data.clone();
+            for i in 0..VLEN {
+                expected[24 + i] = data[i].wrapping_add(if data[i] < K as u32 { 41 } else { 41 + K as u32 });
+            }
+            interp::run(&result, &mut data).unwrap();
+            assert_eq!(data, expected);
+        }
     }
 
     #[test]
