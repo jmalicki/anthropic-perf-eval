@@ -1,6 +1,8 @@
 # Certified choice budgets from issue windows
 
-**Use K1 to try to disprove a tight deadline before launching detailed search.** On the two-round, batch-64 export it proves a floor of **34 scheduled ticks** with two incompatible resource budgets. At the same deadline of 33 the original model stayed undecided for three seeds. At four rounds the baseline already proved 68 impossible, and nobody resolved 69. The evidence supports keeping this pass experimental.
+**[Follow-up with the existing Rust floor enabled](counts.md)** found narrower shift ranges but no demonstrated scheduling speedup. The floor alone matches or beats both deadline proofs below.
+
+**Original experiment with the floor disabled.** On the two-round, batch-64 export it proves a floor of **34 scheduled ticks** with two incompatible resource budgets. At the same deadline of 33 the original model stayed undecided for three seeds. At four rounds the baseline already proved 68 impossible, and nobody resolved 69. The evidence supports keeping this pass experimental.
 
 At 16 rounds, batch 256, a LOAD window proves **1,087** for the shaped graph with a 1,150-tick source hint and a declared floor of 1,047. This compares against the input domain only. No full-size solve ran. On the archived 883 graph K1 alone did **not** recover the [known 882 bound](../native-proof-strength/README.md). No result here transfers to the packed 880 graph or a different emission.
 
@@ -103,7 +105,7 @@ d=build/k1-demo
 args=(--rounds 2 --batch-size 64 --greedy-barriers none --greedy-priority wavefront
       --greedy-split-shift --pressure-inflation-threshold 0.95 --merge-hash-stages
       --index-form mirrored --cached-select bits --cpsat-split-shift-hint
-      --cpsat-greedy-bounds policy-only --cpsat-objective makespan --cpsat-workers 1)
+      --cpsat-greedy-bounds policy-only --cpsat-objective makespan --cpsat-workers 1 --cpsat-makespan-rows none)
 test ! -e "$d/model.pb"
 uv run python scripts/build_slot.py run --slot any-build --who k1 --purpose export --minutes 2 -- \
   env CPSAT_EXPORT_ONLY=1 CPSAT_EXPORT_MODEL="$d/model.pb" .venv/bin/python generate_ssa_kernel.py \
