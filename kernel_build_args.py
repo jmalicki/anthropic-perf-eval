@@ -556,6 +556,18 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                             "forest_height, up to and including the first wrap round (the chain to the first gather). Proof: R18-select-xor-pushdown")
     group.add_argument("--shallow-packet-groups", type=int, nargs="*", default=None, metavar="N",
                        help="depth-3/4 packet group prefixes, one count per complete visit")
+    group.add_argument("--auto-phase1", action=argparse.BooleanOptionalAction, default=False,
+                       help="With --use-greedy, compare ordinary index, hash, cached select and bit-source "
+                            "choices under the requested and wavefront policies. Keep the fastest build "
+                            "(off by default). See run_options.auto_phase1 in the scheduler JSON.")
+    group.add_argument("--auto-phase2", action=argparse.BooleanOptionalAction, default=False,
+                       help="Use early CP-SAT to shortlist native packet bands for greedy placement")
+    group.add_argument("--auto-phase3", action=argparse.BooleanOptionalAction, default=False,
+                       help="Use early CP-SAT to shortlist connected packet records, addresses and consumers")
+    group.add_argument("--auto-shortlist", type=_positive_int, default=6,
+                       help="Maximum CP-SAT proposals per enabled packet phase (default 6)")
+    group.add_argument("--auto-dtime", type=_positive_finite_float, default=2.0,
+                       help="Total deterministic CP-SAT budget per enabled packet phase (default 2)")
     group.add_argument("--auto-xor-masks", action="store_true",
                        help="Compare the original and common-XOR-mask cancellation before scheduling the selected emission")
     group.add_argument("--auto-packet-band", action="store_true",
@@ -1782,6 +1794,28 @@ def args_to_build_kwargs(
     joint_portfolio = get("auto_joint_packet_portfolio")
     auto_pair_high = get("auto_cached_pair_high") or joint_portfolio
     auto_emission = get("auto_packet_band") or get("auto_xor_masks") or auto_pair_high
+    phases = [i for i in (1, 2, 3) if get(f"auto_phase{i}", False)]
+    if phases:
+        flag = f"--auto-phase{phases[0]}"
+        limit = get("auto_shortlist", 6)
+        budget = get("auto_dtime", 2.0)
+        if type(limit) is not int or limit < 1:
+            raise ValueError("--auto-shortlist must be a positive integer")
+        if not isinstance(budget, (int, float)) or not math.isfinite(budget) or budget <= 0:
+            raise ValueError("--auto-dtime must be finite and positive")
+        if use_cpsat:
+            raise ValueError(f"{flag} requires --use-greedy")
+        if max(phases) > 1 and (get("enable_trace_ids") or run_options["execution_contract"] != "graded"):
+            raise ValueError("early packet selection needs untraced graded execution")
+        if auto_emission or per_section_optimize or origin_path is not None or get("subprogram_json") or get("emit_only"):
+            raise ValueError(f"{flag} needs a whole ordinary build without other automatic emission policies "
+                             "or an origin certificate")
+        # An explicit plan can supersede the trial's flags or depend on a particular representation.
+        for key, default in EMISSION_DEFAULTS.items():
+            if key in {"index_form", "merge_hash_stages", "cached_select", "select_bit_source", "values_only"}:
+                continue
+            if emission[key] != default:
+                raise ValueError(f"{flag} conflicts with --{key.replace('_', '-')}")
     # The deferred bank portfolio returns the best of several scheduled kernels.
     # There is no single final solve to own the report or warm-start dump.
     if (window_contract and emission["packet_grandchild_cpsat_choice"]
@@ -1799,9 +1833,9 @@ def args_to_build_kwargs(
         raise ValueError("automatic cached-pair choice requires an untraced whole-program build")
     if auto_pair_high and any(isinstance(key, int) for key in (emission["address_forms"] or ())):
         raise ValueError("automatic cached-pair choice requires round/group address-form keys")
-    if cpsat_tuning.get("choice_restrictions") and auto_emission:
+    if cpsat_tuning.get("choice_restrictions") and (auto_emission or phases):
         raise ValueError("automatic emission cannot use choice restrictions from another emission")
-    if cpsat_tuning.get("makespan_lower_bound") and auto_emission:
+    if cpsat_tuning.get("makespan_lower_bound") and (auto_emission or phases):
         raise ValueError("automatic emission cannot use a makespan certificate from another emission")
     if cert_model_options:
         diff = {k: (v, run_options.get(k)) for k, v in cert_model_options.items() if run_options.get(k) != v}
@@ -1897,21 +1931,31 @@ def build_kernel_with_args(
     """
     Call scheduler_rs.build_tick_tock_kernel_ssa with options from args and/or overrides.
 
-    Convenience wrapper: uses args_to_build_kwargs then calls Rust.
+    Automatic searches run here, after args_to_build_kwargs constructs and validates
+    the baseline. Direct binding calls with the baseline alone skip those searches.
     """
     import scheduler_rs
 
     kwargs = args_to_build_kwargs(args, output_json=output_json, use_git_sha=use_git_sha, **overrides)
     kwargs["verbose"] = verbose
-    joint_portfolio = overrides.get("auto_joint_packet_portfolio", getattr(args, "auto_joint_packet_portfolio", False))
+
+    def option(key, default):
+        return overrides.get(key, getattr(args, key, default))
+
+    phases = [i for i in (1, 2, 3) if option(f"auto_phase{i}", False)]
+    if phases:
+        from solver.auto_phases import choose as choose_phases
+
+        kwargs = choose_phases(kwargs, phases, option("auto_shortlist", 6), option("auto_dtime", 2.0), verbose)
+    joint_portfolio = option("auto_joint_packet_portfolio", False)
     semantic_layout = kwargs
-    if joint_portfolio or overrides.get("auto_packet_band", getattr(args, "auto_packet_band", False)):
+    if joint_portfolio or option("auto_packet_band", False):
         from solver.ordinary_packet_layout import choose
 
         kwargs, receipt = choose(kwargs)
         if verbose:
             print(f"Packet layout choice: {receipt['selected']} ({receipt['legal_layouts']} legal layouts)", flush=True)
-    if overrides.get("auto_xor_masks", getattr(args, "auto_xor_masks", False)):
+    if option("auto_xor_masks", False):
         from solver.ordinary_packet_layout import choose_xor_masks
 
         kwargs, receipt = choose_xor_masks(kwargs)
@@ -1919,7 +1963,7 @@ def build_kernel_with_args(
             print(f"XOR mask choice: {receipt['selected']}", flush=True)
     deferred_bank_portfolio = kwargs["packet_grandchild_cpsat_choice"] and not kwargs["packet_grandchild_cpsat_seed_bounded"]
     ordinary_layout = kwargs
-    if joint_portfolio or overrides.get("auto_cached_pair_high", getattr(args, "auto_cached_pair_high", False)):
+    if joint_portfolio or option("auto_cached_pair_high", False):
         from solver.ordinary_packet_layout import choose_cached_pair_high
 
         score = None if deferred_bank_portfolio else cached_pair_high_score
