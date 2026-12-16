@@ -12,6 +12,38 @@ The scope version is `1` for labels that account for these restrictions. Local-w
 
 ---
 
+## Automatic makespan floor
+
+2026-12-15, code `58d4f0db2`, OR-Tools 9.15.6755. Each pair uses the same program,
+objective, hint and seed. Both arms proved the same optimum with zero gap.
+Times are deterministic units to **OPTIMAL**. Maxima are over the listed seeds.
+
+| Rounds × batch | Start | Seeds | Optimum | Median, none → auto | Maximum, none → auto |
+|---|---|---|---:|---:|---:|
+| 3 × 24 | Greedy | 0–7 | 54 | 1.70596 → 1.73374 | 1.99526 → 2.00946 |
+| 4 × 16 | Greedy | 0–3 | 73 | 3.09958 → 2.13154 | 3.17951 → 2.16623 |
+| 5 × 32 | Known optimum | 0–11 | 79 | 0.76368 → 0.01435 | 0.77810 → 0.01436 |
+
+From a greedy start, the slowest four-round solve took 32% less deterministic work.
+The slowest three-round solve took 0.7% more. Every kernel passed symbolic and simulator
+validation. Peak live scratch ranged from 260 to 292 words at three rounds and 303 to 315
+at four. Run under a build slot for each listed seed and instance (`3x24` or `4x16`), using separate output directories.
+
+```sh
+uv run python -m scripts.run_cpsat_ablation --instances "$instance" --budget 24 \
+  --shared-args="--forest-height 4 --n-nodes 31 --cpsat-workers 1 --cpsat-objective makespan --force-zero-gap --cpsat-random-seed $seed" \
+  --config "none:--cpsat-makespan-rows none" --config "auto:" --out-dir "build/floor/$instance/$seed"
+```
+
+The five-round case isolates proof work. Repeat the [uncapped 79-cycle hint check](research/native-proof-strength/optional_pair_optimum.md)
+with a 32-unit allowance per seed under slot S. Use the [native export](research/cpsat-lab-reduced/README.md)
+and its new default, which adds only `makespan >= 79` from the [mandatory LOAD window](research/native-proof-strength/mandatory-issue-window.md).
+Both models retain all 3,338 variables and all encoding choices. The floor reduced branches from 1,215
+to zero on every seed. This measures the cost of certifying the supplied schedule. Finding it can
+still dominate a solve from a weaker start.
+
+---
+
 ## Unknown rounds (from JSON files)
 
 | Date | SHA | Batch | Cycles | Peak live | Status | Notes | Source |
