@@ -299,7 +299,8 @@ def test_auto_hint_defaults_are_scoped():
 
 
 @pytest.mark.deep
-def test_selected_program_reaches_whole_kernel_solver(tmp_path, capfd):
+@pytest.mark.parametrize("shared", [False, True])
+def test_selected_program_reaches_whole_kernel_solver(tmp_path, capfd, shared):
     from verification.kernel_dataflow import check, format_report
 
     path = tmp_path / "winner.json"
@@ -311,6 +312,7 @@ def test_selected_program_reaches_whole_kernel_solver(tmp_path, capfd):
         auto_phase1=True,
         auto_phase2=True,
         auto_phase3=True,
+        auto_shared_shortlist=shared,
         cpsat_deterministic_time=1,
         cpsat_workers=1,
         output_json=str(path),
@@ -323,12 +325,80 @@ def test_selected_program_reaches_whole_kernel_solver(tmp_path, capfd):
     assert saved["cpsat_split_shift_hint"]
     assert log.count("FULL KERNEL CP-SAT") == 1
     assert "The solution hint is complete and is feasible" in log
-    report = saved["auto_phase3"]
+    report = saved["auto_shared_shortlist" if shared else "auto_phase3"]
     winner = report["trials"][report["selected"]]
     assert f"Before optimization: {winner['scheduled_cycles']} cycles" in log
     assert schedule["lb_scope"] == "emission"
     assert schedule["lb_cycles"] <= stats["cycles"] <= winner["scheduled_cycles"]
-    for phase in ("auto_phase2", "auto_phase3"):
-        assert saved[phase]["proposals"] and saved[phase]["deterministic_time"] > 0
+    if shared:
+        assert "auto_phase2" not in saved and "auto_phase3" not in saved
+        assert {r["family"] for r in report["catalogue"]} == {"original", "bands", "records"}
+        assert 0 < report["deterministic_time"] <= report["budget"] + 0.01
+        assert 0 < len(report["proposals"]) <= report["shortlist_limit"]
+        covered = {0}
+        for proposal in report["proposals"]:
+            covered.update(proposal["trial_indices"])
+        assert covered == set(range(len(report["trials"])))
+    else:
+        for phase in ("auto_phase2", "auto_phase3"):
+            assert saved[phase]["proposals"] and saved[phase]["deterministic_time"] > 0
     proof = check(tape, schedule)
     assert proof.ok, format_report(proof)
+
+
+@pytest.mark.parametrize("flags", [[], ["--auto-phase2"], ["--auto-phase3"]])
+def test_shared_shortlist_requires_both_families(flags):
+    with pytest.raises(ValueError, match="requires --auto-phase2 and --auto-phase3"):
+        args_to_build_kwargs(args(*flags, "--auto-shared-shortlist"), use_git_sha=False)
+    assert vars(args(*flags)) == vars(args(*flags, "--auto-shared-shortlist", "--no-auto-shared-shortlist"))
+
+
+def test_shared_shortlist_one_budget_no_phase1(monkeypatch):
+    from types import SimpleNamespace
+
+    import scheduler_rs
+    from solver import early_packets
+
+    calls = []
+    trials = []
+
+    def offer(options, phase, folder, report):
+        assert phase == "shared"
+        yield "original", {}, 11, []
+        yield "band", {"packet_groups": 1}, 8, []
+        yield "chain", {"packet_records": [{"depth": 3}]}, 6, [(2, 0)]
+
+    def solve(command, **kwargs):
+        calls.append(json.loads(kwargs["input"]))
+        result = dict(
+            proposals=[dict(index=2, full_bias=1), dict(index=1, full_bias=0)],
+            deterministic_time=0.125,
+            status="OPTIMAL",
+        )
+        return SimpleNamespace(returncode=0, stdout=json.dumps(result))
+
+    def build(**kwargs):
+        if not kwargs.get("speculative_build"):
+            return [], json.loads(kwargs["run_options_json"])
+        assert not kwargs["use_cpsat"]
+        trials.append(kwargs)
+        # The best estimate need not give the best placement.
+        cost = 4 if kwargs["packet_groups"] else 8
+        return [{"alu": [["+", 4, 0, 0]]}] * cost, dict(cycles=cost, budget_exceeded=False, peak_live=4)
+
+    monkeypatch.setattr(early_packets, "offer", offer)
+    monkeypatch.setattr(early_packets, "profile", lambda graph, *_: {"endpoint": graph})
+    monkeypatch.setattr(early_packets, "subprocess", SimpleNamespace(run=solve))
+    monkeypatch.setattr(scheduler_rs, "build_tick_tock_kernel_ssa", build)
+    _, saved = build_kernel_with_args(
+        args(
+            "--auto-phase2", "--auto-phase3", "--auto-shared-shortlist", "--auto-shortlist", "2", "--auto-dtime", "0.25"
+        ),
+        use_git_sha=False,
+    )
+    assert calls == [dict(rows=[{"endpoint": i} for i in (11, 8, 6)], limit=2, budget=0.25)]
+    assert len(trials) == 4 and trials[2]["packet_address_full_bias_sites"] == [(2, 0)]
+    report = saved["auto_shared_shortlist"]
+    assert [p["trial_indices"] for p in report["proposals"]] == [[1, 2], [3]]
+    assert report["selected"] == 3 and saved["packet_groups"] == 1
+    assert not saved["use_cpsat"] and not saved["packet_records"]

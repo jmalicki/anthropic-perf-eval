@@ -76,6 +76,15 @@ def chains(options, source):
                 yield name, dict(base, raw_root_groups=raw, transform=rules)
 
 
+def layouts(seed, phase, folder):
+    """Enumerate whole alternatives, with the same ordinary source for both families."""
+    if phase in (2, "shared"):
+        yield from bands(seed)
+    if phase in (3, "shared"):
+        _, semantic, _ = place(seed, folder, emit_only=True)
+        yield from chains(seed, semantic)
+
+
 def offer(options, phase, folder, report):
     """Emit legal covers from scratch. Only compact costs cross the OR-Tools process boundary."""
     _, original, _ = place(options, folder, emit_only=True)
@@ -87,12 +96,7 @@ def offer(options, phase, folder, report):
     # as a separate candidate even if the matcher finds nothing.
     packet = dict(index_form="mirrored", select_bit_source="path", cached_select="bits-flow", merge_hash_stages=True)
     seed = variant(options, packet)
-    if phase == 2:
-        choices = bands(seed)
-    else:
-        _, semantic, _ = place(seed, folder, emit_only=True)
-        choices = chains(seed, semantic)
-    for name, layout in choices:
+    for name, layout in layouts(seed, phase, folder):
         changes = packet | layout
         records = changes.get("packet_records")
         try:
@@ -127,7 +131,10 @@ def proposals(options, phase, limit, budget):
     with TemporaryDirectory(prefix="early-packets-") as scratch:
         for name, changes, graph, eligible in offer(options, phase, Path(scratch), report):
             cost = profile(graph, variant(options, changes), eligible)
-            report["catalogue"].append(dict(name=name, changes=changes, cost=cost))
+            row = dict(name=name, changes=changes, cost=cost)
+            if phase == "shared":
+                row["family"] = "original" if not changes else "records" if changes.get("packet_records") else "bands"
+            report["catalogue"].append(row)
             sites.append(eligible)
     if len(sites) == 1:
         report.update(status="NO_PACKETS", deterministic_time=0.0, proposals=[])
@@ -146,11 +153,13 @@ def proposals(options, phase, limit, budget):
     trials = []
     for proposal in report["proposals"]:
         i = proposal["index"]
-        if not i:
-            continue
-        changes = report["catalogue"][i]["changes"]
-        trials.append(changes)
-        if proposal["full_bias"]:
-            biased = dict(changes, packet_address_full_bias_sites=sites[i][: proposal["full_bias"]])
-            trials.append(biased)
+        first_trial = len(trials) + 1  # Trial 0 is the incumbent.
+        if i:
+            changes = report["catalogue"][i]["changes"]
+            trials.append(changes)
+            if proposal["full_bias"]:
+                biased = dict(changes, packet_address_full_bias_sites=sites[i][: proposal["full_bias"]])
+                trials.append(biased)
+        if phase == "shared":
+            proposal["trial_indices"] = list(range(first_trial, len(trials) + 1)) if i else [0]
     return trials, report

@@ -77,7 +77,7 @@ def screen(options, choices, report):
     return best
 
 
-def choose(options, phases, limit, budget, verbose):
+def choose(options, phases, limit, budget, verbose, *, shared=False):
     """Every phase competes against the incumbent. Phase 3 can run without phase 2."""
     metadata = json.loads(options["run_options_json"])
     reports = {}
@@ -104,7 +104,12 @@ def choose(options, phases, limit, budget, verbose):
     )
     ordinary, ordinary_changes = trials, {}
     winner = {}
-    for phase in phases:
+    # Both families must start from the same ordinary program. In shared
+    # mode neither packet implementation becomes the input to the other.
+    steps = phases
+    if shared:
+        steps = [1, "shared"] if 1 in phases else ["shared"]
+    for phase in steps:
         if phase == 1:
             choices, report = list(candidates(trials)), {}
         else:
@@ -116,11 +121,13 @@ def choose(options, phases, limit, budget, verbose):
         if best is not None:
             winner = choices[best]
             if verbose:
+                label = "Shared packet shortlist" if phase == "shared" else f"Phase {phase}"
                 print(
-                    f"Phase {phase}: {len(choices)} trials, winner #{best} ({report['trials'][best]['cycles']} cycles)",
+                    f"{label}: {len(choices)} trials, winner #{best} ({report['trials'][best]['cycles']} cycles)",
                     flush=True,
                 )
-        reports[f"auto_phase{phase}"] = report
+        key = "auto_shared_shortlist" if phase == "shared" else f"auto_phase{phase}"
+        reports[key] = report
         if phase == 1:
             ordinary_changes = winner
             ordinary = variant(trials, winner)

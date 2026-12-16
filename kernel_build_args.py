@@ -565,10 +565,13 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
                        help="Use early CP-SAT to shortlist native packet bands for greedy screening")
     group.add_argument("--auto-phase3", action=argparse.BooleanOptionalAction, default=False,
                        help="Use early CP-SAT to shortlist connected packet records, addresses and consumers")
+    group.add_argument("--auto-shared-shortlist", action=argparse.BooleanOptionalAction, default=False,
+                       help="With --auto-phase2 and --auto-phase3, rank packet bands and connected records "
+                            "in one early CP-SAT model with a single shortlist and budget")
     group.add_argument("--auto-shortlist", type=_positive_int, default=6,
-                       help="Maximum CP-SAT proposals per enabled packet phase (default 6)")
+                       help="Maximum proposals per early CP-SAT shortlist (default 6)")
     group.add_argument("--auto-dtime", type=_positive_finite_float, default=2.0,
-                       help="Total deterministic CP-SAT budget per enabled packet phase (default 2)")
+                       help="Total deterministic CP-SAT budget per early shortlist (default 2)")
     group.add_argument("--auto-xor-masks", action="store_true",
                        help="Compare the original and common-XOR-mask cancellation before scheduling the selected emission")
     group.add_argument("--auto-packet-band", action="store_true",
@@ -1803,6 +1806,8 @@ def args_to_build_kwargs(
     joint_portfolio = get("auto_joint_packet_portfolio")
     auto_pair_high = get("auto_cached_pair_high") or joint_portfolio
     auto_emission = get("auto_packet_band") or get("auto_xor_masks") or auto_pair_high
+    if get("auto_shared_shortlist", False) and not {2, 3}.issubset(phases):
+        raise ValueError("--auto-shared-shortlist requires --auto-phase2 and --auto-phase3")
     if phases:
         flag = f"--auto-phase{phases[0]}"
         limit = get("auto_shortlist", 6)
@@ -1952,7 +1957,10 @@ def build_kernel_with_args(
     if phases:
         from solver.auto_phases import choose as choose_phases
 
-        kwargs = choose_phases(kwargs, phases, option("auto_shortlist", 6), option("auto_dtime", 2.0), verbose)
+        kwargs = choose_phases(
+            kwargs, phases, option("auto_shortlist", 6), option("auto_dtime", 2.0), verbose,
+            shared=option("auto_shared_shortlist", False),
+        )
     joint_portfolio = option("auto_joint_packet_portfolio", False)
     semantic_layout = kwargs
     if joint_portfolio or option("auto_packet_band", False):
