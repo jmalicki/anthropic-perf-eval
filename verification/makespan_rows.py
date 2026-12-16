@@ -237,6 +237,14 @@ def _row_violations(ops, M, terms, tail_counts_own_cycle=False, bucket=2, vb_lat
                 w = sum(min_work(ops[i][0], e) for i in range(n) if head[i] >= t and tail[i] >= q)
                 if w > 0:
                     viol.append(M < t + q + (w + _cap(e) - 1) // _cap(e))
+                if e != "joint" and w > _cap(e) and not tail_counts_own_cycle:
+                    # Independent rank-by-rank sum for every single-engine window.
+                    issues = [
+                        terms["c"][i] for i in range(n) if head[i] >= t and tail[i] >= q and min_work(ops[i][0], e)
+                    ]
+                    distance = sum(j // _cap(e) for j in range(w))
+                    viol.append(Sum(issues) < w * t + distance)
+                    viol.append(Sum(issues) > w * (M - q - 1) - distance)
     if tail_counts_own_cycle:
         return Or(viol) if viol else False
     # Literal rows over head windows and tail windows (all thresholds).

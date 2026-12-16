@@ -87,6 +87,16 @@ Between distinct heads W is unchanged, so only the largest t in each interval ma
   smaller q. Higher empty bins have no work and cannot justify a bound. Thus
   the root gives exactly max(q + ceil(W(q) / cap)) for W(q) > 0.
 
+Saturated windows (MRC10). For an unprojected single-engine window each
+mandatory unit occupies its issue cycle. Sort the W clocks by distance from
+the first tick, then repeat from the last tick. In either order the j-th
+slot (zero based) at distance d implies j + 1 <= C*(d + 1) by MRC3. MRC10
+proves the distance is at least floor(j/C), and the induction step for
+summing these minima. Starting from D(0) = 0, the total distance is at
+least D(W) = C*k*(k-1)/2 + r*k for W = C*k + r, 0 <= r < C. Subtracting
+from the last tick or adding to the first gives the two Rust inequalities.
+With r = 0 and the window exactly k ticks wide they coincide.
+
 Assumed, not derived (file:line at the commit of this file):
 
 * A1. Edge rows as encoded in ``_edge``: ``c(o) >= end(p) + 1`` for every data edge,
@@ -412,6 +422,24 @@ def check_tail_merge(ctx=None):
     return _prove("MRC9-merge", s, goal, start)
 
 
+def check_saturated_window(ctx=None):
+    """MRC10: minimum distance by rank and the sum through a partial batch."""
+    start = time.time()
+    s = Solver(ctx=ctx)
+    c, k, r, d = (Int(name, ctx) for name in ("C", "k", "r", "distance"))
+    j = c * k + r
+    s.add(c > 0, k >= 0, 0 <= r, r < c, d >= 0, j + 1 <= c * (d + 1))
+
+    # Double D to keep this polynomial. Consecutive integers k and k-1
+    # have an even product, so the integer division in Rust is exact.
+    def twice(batches, remainder):
+        return c * batches * (batches - 1) + 2 * remainder * batches
+
+    after = If(r + 1 == c, twice(k + 1, 0), twice(k, r + 1))
+    goal = And(d >= k, after == twice(k, r) + 2 * k, Implies(r == 0, twice(k, r) == j * (k - 1)))
+    return _prove("MRC10-saturated-window", s, goal, start)
+
+
 MAKESPAN_ROW_CLASS_CHECKS = [
     ("MRC1-head-edge", "Head step over one edge of any kind: every time variable >= head", check_head_edge),
     ("MRC2-tail-edge", "Tail step over one edge of any kind: every time variable <= M - 1 - tail", check_tail_edge),
@@ -428,6 +456,7 @@ MAKESPAN_ROW_CLASS_CHECKS = [
     ("MRC7-max-over-forms", "Guard: charging the maximum over forms is unsound (SAT)", check_projected_maximum),
     ("MRC8-rank", "Minimum tail by rank yields the minimum window demand", check_projected_rank),
     ("MRC9-merge", "A merge preserves whether any occupied tail beats a cutoff", check_tail_merge),
+    ("MRC10-saturated-window", "Minimum sum of distances from either end of a window", check_saturated_window),
 ]
 
 EXPECT_SAT = {"MRC5-fma-without-early", "MRC7-max-over-forms"}

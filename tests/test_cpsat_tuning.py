@@ -671,7 +671,52 @@ def test_automatic_floor_skips_optional_broadcasts(tmp_path, flags):
     _, default, _, _ = _run(tmp_path, "default", args)
     _, off, _, _ = _run(tmp_path, "off", [*args, "--debug-ablation", "disable-makespan-floor"])
     assert any(v.name.startswith("vc_alt_") for v in diff_cpsat_models.load(str(default)).variables)
-    assert default.read_bytes() == off.read_bytes()
+    _, saturated, _, _ = _run(tmp_path, "windows", [*args, "--cpsat-makespan-rows", "saturated_windows"])
+    assert default.read_bytes() == off.read_bytes() == saturated.read_bytes()
+
+
+@pytest.mark.deep
+def test_saturated_windows_keep_the_hint_and_partial_batch(tmp_path):
+    shape = [
+        "--forest-height",
+        "4",
+        "--n-nodes",
+        "31",
+        "--rounds",
+        "3",
+        "--batch-size",
+        "24",
+        "--cpsat-objective",
+        "makespan",
+    ]
+    windows = [*shape, "--cpsat-makespan-rows", "saturated_windows"]
+    _, path, _, _ = _run(tmp_path, "floor", shape)
+    output, updated, schedule, _ = _run(tmp_path, "windows", windows, quiet=False)
+    _, ablated, _, _ = _run(tmp_path, "ablated", [*windows, "--debug-ablation", "disable-makespan-floor"])
+    floor = diff_cpsat_models.load(str(path))
+    model = diff_cpsat_models.load(str(updated))
+    assert json.loads(schedule.read_text())["run_options"]["cpsat_tuning"]["makespan_rows"] == "saturated_windows"
+    assert not unhinted_variables(model)
+    assert "solution hint is complete and is feasible" in output
+    assert "makespan rows cut off the hint" not in output
+    (idx,) = [i for i, c in enumerate(model.constraints) if c.name == "makespan_ge_static_headtail"]
+    constant = model.constraints.pop(idx)
+    assert model == diff_cpsat_models.load(str(ablated))
+    model.constraints.insert(idx, constant)
+
+    # Three mandatory stores at capacity two fit into [51, M). Earliest
+    # packing 51,51,52 sums to 154. Latest M-2,M-1,M-1 sums to 3*M-4.
+    early, late = model.constraints[len(floor.constraints) :]
+    del model.constraints[len(floor.constraints) :]
+    assert model == floor
+    assert early.name == "makespan_saturated_store_51_0_early"
+    assert late.name == "makespan_saturated_store_51_0_late"
+    assert not early.enforcement_literal and not late.enforcement_literal
+    assert (early.linear.domain[0], late.linear.domain[0]) == (154, 4)
+    assert list(early.linear.coeffs) == [1, 1, 1]
+    coeffs = dict(zip(late.linear.vars, late.linear.coeffs, strict=True))
+    assert coeffs.pop(model.objective.vars[0]) == 3
+    assert coeffs == {i: -1 for i in early.linear.vars}
 
 
 @pytest.mark.deep

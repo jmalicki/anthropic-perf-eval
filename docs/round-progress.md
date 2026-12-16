@@ -12,6 +12,78 @@ The scope version is `1` for labels that account for these restrictions. Local-w
 
 ---
 
+## Saturated resource windows
+
+2026-12-15, code `d7721dcf9`, native OR-Tools `v9.15.9999`. Each pair used
+one worker, zero gap, the same seed and the same greedy hint. Removing the two
+issue sums recovered the floor model exactly. Every run proved **OPTIMAL** and
+passed symbolic dataflow replay, reference value validation and sampled
+frame-preservation checks. The reported simulator cycles equal the scheduled
+makespan for these emissions. Times are deterministic units to proof.
+
+| Rounds × batch | Seeds | Cycles | Peak live words | Median, floor → saturated | Maximum, floor → saturated |
+|---|---|---:|---:|---:|---:|
+| 3 × 24 | 0–3 | 54 | 268–292 | 1.746485 → 1.69521 | 2.00946 → 1.98226 |
+| 4 × 16 | 0–3 | 73 | 307–315 | 2.131535 → 2.131735 | 2.16623 → 2.18177 |
+| 16 × 256 | 1 | 1,332 | 1,025 | 0.614789 → 0.763325 | 0.614789 → 0.763325 |
+| 16 × 256, early stagger | 1 | 1,087 | 993 | 0.706029 → 0.804026 | 0.706029 → 0.804026 |
+
+The smaller instances have partial final batches. The three-round row covers
+three STORE issues on two slots and the four-round row covers eight VALU issues
+on six slots. The slowest solve used 1.4% less deterministic work at three
+rounds and 0.7% more at four. Four seeds give limited evidence about long tails.
+
+Both 16 × 256 emissions started with optimal hints. The pairs measure the cost
+of confirming optimality with zero branches. In the 1,332-cycle emission the
+2,560 LOAD issues fill ticks 40 through 1,319. In the 1,087-cycle emission
+the 2,048 LOAD issues fill ticks 51 through 1,074, so their issue times sum
+to 1,152,000. The new inequalities raised confirmation cost by 24% and 14%,
+respectively. Keep `saturated_windows` opt-in.
+
+The original 1,088-tick schedule left both LOAD slots empty at tick 63.
+Adding `--greedy-early-stagger 4:3` moved the fourth gather group up one tick,
+closing the gap. Only the hint changed. Both schedules satisfied both models
+under assignment replay. The 1,087 result establishes optimality for that
+emission. It does not measure time to discover 1,087 from the old hint.
+
+In a separate test, Python OR-Tools 9.15.6755 solved the exported models
+with an added `M <= 1087` cutoff, one interleaved worker, seed 1, randomized
+search, linearization and probing at level 2, and zero gap. Starting with the
+original 1,088 hint, the floor and experimental arms both returned `UNKNOWN`.
+They consumed 236.77 and 154.16 deterministic units respectively, exceeding the
+128-unit setting while completing solver tasks. Neither run measures time to
+proof. Replacing only the hint with the 1,087 assignment gave `OPTIMAL` in
+both cutoff models with zero branches. Each solution passed replay in both.
+
+Run inside a build slot with a release extension.
+
+```sh
+for seed in 0 1 2 3; do
+  uv run python -m scripts.run_cpsat_ablation --instances 3x24,4x16 --budget 24 \
+    --shared-args="--forest-height 4 --n-nodes 31 --cpsat-workers 1 --cpsat-objective makespan --force-zero-gap --cpsat-random-seed $seed" \
+    --config "floor:" --config "saturated:--cpsat-makespan-rows saturated_windows" \
+    --out-dir "build/saturated-windows/$seed"
+done
+uv run python -m scripts.run_cpsat_ablation --instances 16x256 --budget 32 \
+  --shared-args="--greedy-barriers none --greedy-priority wavefront --greedy-split-shift \
+--pressure-inflation-threshold 0.95 --merge-hash-stages --index-form mirrored \
+--cached-select bits --cpsat-split-shift-hint --cpsat-greedy-bounds policy-only --cpsat-objective makespan \
+--cpsat-workers 1 --force-zero-gap --greedy-justify 10 --values-only --select-bit-source path \
+--tree-reduce-max-depth 2 --cpsat-random-seed 1 --greedy-groups-in-flight 32 \
+--greedy-stagger-cycles 9 --no-cpsat-interleave" \
+  --config "floor:" --config "saturated:--cpsat-makespan-rows saturated_windows" \
+  --out-dir build/saturated-windows/full
+uv run python -m scripts.run_cpsat_ablation --instances 16x256 --budget 128 \
+  --shared-args="--greedy-barriers none --greedy-priority wavefront --greedy-split-shift \
+--pressure-inflation-threshold 0.95 --merge-hash-stages --index-form mirrored \
+--cached-select bits --cpsat-split-shift-hint --cpsat-greedy-bounds policy-only \
+--cpsat-objective makespan --cpsat-workers 1 --greedy-groups-in-flight 32 \
+--greedy-stagger-cycles 12 --greedy-load-priority final-last --greedy-justify 20 \
+--greedy-early-stagger 4:3 --force-zero-gap --cpsat-random-seed 1 --no-cpsat-interleave" \
+  --config "floor:" --config "saturated:--cpsat-makespan-rows saturated_windows" \
+  --out-dir build/saturated-windows/early
+```
+
 ## Automatic makespan floor
 
 2026-12-15, code `58d4f0db2`. The three- and four-round runs used native OR-Tools

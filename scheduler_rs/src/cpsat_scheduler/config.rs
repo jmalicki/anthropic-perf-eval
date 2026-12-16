@@ -265,6 +265,8 @@ pub enum MakespanRows {
     /// Projects dependency paths and demand when implementations are optional.
     #[default]
     Floor,
+    /// Bound the sum of issue cycles in the winning single-engine window.
+    SaturatedWindows,
     /// Head/tail energy rows from the static longest-path heads and tails: per engine, the
     /// work of the ops that cannot start before cycle t (or must be followed by q cycles)
     /// fits in [t, makespan - q).

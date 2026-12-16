@@ -1884,6 +1884,7 @@ mod cpsat_tests {
         for (makespan_rows, debug_ablation) in [
             (MakespanRows::Floor, Some(DebugAblation::DisableMakespanFloor)),
             (MakespanRows::Floor, None),
+            (MakespanRows::SaturatedWindows, None),
             (MakespanRows::EngineLoad, None),
         ] {
             let solved = schedule_ssa_cpsat(

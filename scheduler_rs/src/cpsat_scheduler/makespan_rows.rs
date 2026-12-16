@@ -23,12 +23,15 @@
 //! * **Engine load** (`EngineLoad`): total work of the active unit issue intervals fits in
 //!   the elapsed cycles at the configured engine capacity. The interval guards supply the
 //!   coefficients directly, including choice literals and their complements.
-//! * **Static constant row** (`Floor`, `Static`, `FactoredStatic`, `Bucketed`): `makespan >= max over engines and (t, q)
+//! * **Static constant row** (`Floor`, `SaturatedWindows`, `Static`, `FactoredStatic`, `Bucketed`): `makespan >= max over engines and (t, q)
 //!   of t + q + ceil(W_min / cap)`, where `W_min` takes the cheapest encoding of every op
 //!   (shiftable ops count 8 in the joint VALU+ALU row of capacity `8 * VALU + ALU`; selects
 //!   and constants count 0). This equals `scripts/static_bounds.py` with `encodings="any"`.
 //!   With optional implementations, `Floor` projects the paths and sums the mandatory work
 //!   and minimum workload over each group's implementations for every window.
+//! * **Saturated windows** (`SaturatedWindows`): bound the sum of the mandatory
+//!   issue cycles in the winning single-engine window. The bounds meet when
+//!   the work fills the window at the floor. See [`add_saturated_window`].
 //! * **Static literal rows** (`Static`, `FactoredStatic`, `Bucketed`): for VALU, ALU, Load and Flow, the work of
 //!   a head window (`head >= t`) or a tail window (`tail >= q`) as a linear expression of the
 //!   shift, SelectChoice and ConstChoice literals, at up to [`LITERAL_ROWS_PER_SIDE`]
@@ -862,6 +865,49 @@ impl EngineLoad {
     }
 }
 
+/// Pack the winning window from both ends. Its W mandatory issue slots all
+/// lie in [t, M - q). Sorted by cycle, slot j (zero-based) is at least
+/// t + floor(j / C) because at most C slots fit per cycle. Reading backwards
+/// gives the same minimum distance from M - q - 1. Sum these distances once:
+/// W = C*k + r gives D = C*(0 + ... + k-1) + r*k. Hence
+///
+///     W*t + D <= sum(issue) <= W*(M - q - 1) - D.
+///
+/// For W = C*k and M = t + k + q, the sums agree: every cycle is full.
+/// A partial last batch or a longer schedule keeps exactly the slack between
+/// the two extreme packings. Neither a guard nor a new variable is needed.
+#[cfg(feature = "cpsat")]
+fn add_saturated_window(
+    added: &mut AddedRows,
+    model: &mut CpModelBuilder,
+    ctx: &WorkContext<'_>,
+    paths: &StaticPaths,
+    m: IntVar,
+    sb: StaticBound,
+) {
+    // A joint VALU+ALU slot may split over several scalar lane clocks.
+    // For a single engine, min_work counts only unconditional unit issues.
+    // One batch gives nothing beyond the individual issue bounds.
+    if sb.engine == RowEngine::Joint || sb.work <= sb.capacity {
+        return;
+    }
+    let (w, c) = (sb.work, sb.capacity);
+    let k = w / c;
+    let distance = c * k * (k - 1) / 2 + (w % c) * k;
+    let issues: Vec<_> = (0..ctx.ops.len())
+        .filter(|&i| paths.head[i] >= sb.t && paths.tail[i] >= sb.q
+            && min_work(ctx.ops, i, sb.engine, &ctx.classes) == 1)
+        .map(|i| ctx.times[i].issue())
+        .collect();
+    debug_assert_eq!(issues.len() as i64, w);
+    let name = format!("makespan_saturated_{}_{}_{}", sb.engine.name(), sb.t, sb.q);
+    let early = issues.iter().map(|&v| (1, v)).collect();
+    added.ge(model, format!("{name}_early"), early, w * sb.t + distance, None);
+    let mut late = vec![(w, m)];
+    late.extend(issues.into_iter().map(|v| (-1, v)));
+    added.ge(model, format!("{name}_late"), late, w * (sb.q + 1) + distance, None);
+}
+
 /// `coeff * work` as terms, and its constant times `coeff`.
 #[cfg(feature = "cpsat")]
 fn work_terms(w: &LinearWork, coeff: i64) -> (Vec<(i64, IntVar)>, i64) {
@@ -928,16 +974,25 @@ pub(crate) fn add_makespan_rows(
     let Some(paths) = projected_paths(graph, expansion, &omitted, ctx.classes.eliminable_vbs) else {
         return added;
     };
-    added.static_bound = floor_lb.and_then(|lb| {
+    let saturated = mode == MakespanRows::SaturatedWindows;
+    let floor_family = mode == MakespanRows::Floor || saturated;
+    // The debug ablation disables only the constant row. The two issue
+    // sums still use the same winning window.
+    let window = if floor_lb.is_some() || saturated {
         projected_bound(ctx.ops, &paths, &ctx.classes, caps, expansion, &omitted)
-            .filter(|sb| mode != MakespanRows::Floor || sb.bound > lb)
-    });
+    } else {
+        None
+    };
+    added.static_bound = window.filter(|sb| floor_lb.is_some_and(|lb| !floor_family || sb.bound > lb));
     if let Some(sb) = added.static_bound {
         let name = if expansion.is_some() { "makespan_ge_projected_headtail" } else { "makespan_ge_static_headtail" };
         added.ge(model, name.to_string(), vec![(1, m)], sb.bound, None);
     }
 
-    if mode == MakespanRows::Floor {
+    if let Some(sb) = window.filter(|_| saturated && expansion.is_none()) {
+        add_saturated_window(&mut added, model, ctx, &paths, m, sb);
+    }
+    if floor_family {
         return added;
     }
 
@@ -1162,6 +1217,56 @@ mod tests {
         let mut o = SsaOp::new(id, engine, opcode, Some(VReg::scalar(id as u32)), vec![Operand::VReg(VReg::scalar(1000))]);
         o.dep_ids = deps.iter().copied().collect();
         o
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn saturated_load_sum_meets_at_the_floor_and_relaxes_above_it() {
+        use crate::cpsat_scheduler::op_times::{create_op_variables, OpKinds, TimeDomains};
+        // Four loads must fit between the add and the final store. At M=4
+        // both ticks must be full, so the issue cycles sum to 1+1+2+2.
+        let mut ops = vec![op(0, Engine::Alu, Opcode::Add, &[])];
+        ops.extend((1..=4).map(|i| op(i, Engine::Load, Opcode::Load, &[0])));
+        ops.push(op(5, Engine::Store, Opcode::Store, &[1, 2, 3, 4]));
+        let mut model = CpModelBuilder::default();
+        let m = model.new_int_var([(3, 5)]);
+        let times = Default::default();
+        let vars = create_op_variables(
+            &mut model, &ops,
+            &TimeDomains { final_asap: &times, final_alap: &times, asap: &times, alap: &times, horizon: 5 },
+            &OpKinds {
+                shiftable_valu: &[], eliminable_vbs: &[], const_choice_ops: &[],
+                const_choice_n_way: &BTreeMap::new(), const_choice_mode: ConstChoiceMode::Optimize,
+                select_choice_ops: &[], select_choice_mode: Default::default(), cse_groups: None,
+            },
+            false,
+        );
+        let ctx = WorkContext {
+            ops: &ops,
+            times: &vars.times,
+            classes: OpClasses { shiftable: &HashSet::new(), eliminable_vbs: &HashSet::new() },
+            const_choice: &vars.const_choice,
+            const_choice_mode: ConstChoiceMode::Optimize,
+        };
+        let caps = RowCaps { valu: 6, alu: 12, load: 2, store: 2, flow: 1 };
+        let result = add_makespan_rows(
+            &mut model, &ctx, &ops, None, &caps, m, Some(2), 5, MakespanRows::SaturatedWindows, &|_| None,
+        );
+        assert_eq!(result.static_bound.unwrap().bound, 4);
+        assert_eq!((result.rows.len(), result.new_vars), (3, 0));
+        let violations = |span, clocks: [i64; 4]| {
+            result.hint_violations(&|v| {
+                if v == m {
+                    return Some(span);
+                }
+                let index = (1..=4).position(|i| ctx.times[i].issue() == v).unwrap();
+                Some(clocks[index])
+            })
+        };
+        assert!(violations(4, [1, 2, 1, 2]).is_empty());
+        assert_eq!(violations(4, [1, 1, 1, 2]), ["makespan_saturated_load_1_1_early"]);
+        assert_eq!(violations(4, [1, 2, 2, 2]), ["makespan_saturated_load_1_1_late"]);
+        assert!(violations(5, [2, 3, 2, 3]).is_empty());
     }
 
     #[cfg(feature = "cpsat")]
