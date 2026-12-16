@@ -557,17 +557,21 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
     group.add_argument("--shallow-packet-groups", type=int, nargs="*", default=None, metavar="N",
                        help="depth-3/4 packet group prefixes, one count per complete visit")
     group.add_argument("--auto-phase1", action=argparse.BooleanOptionalAction, default=False,
-                       help="With --use-greedy, compare ordinary index, hash, cached select and bit-source "
-                            "choices under the requested and wavefront policies. Keep the fastest build "
+                       help="Compare ordinary index, hash, cached select and bit-source "
+                            "choices under the requested and wavefront policies. Screen with greedy, then "
+                            "run the requested scheduler on the winner "
                             "(off by default). See run_options.auto_phase1 in the scheduler JSON.")
     group.add_argument("--auto-phase2", action=argparse.BooleanOptionalAction, default=False,
-                       help="Use early CP-SAT to shortlist native packet bands for greedy placement")
+                       help="Use early CP-SAT to shortlist native packet bands for greedy screening")
     group.add_argument("--auto-phase3", action=argparse.BooleanOptionalAction, default=False,
                        help="Use early CP-SAT to shortlist connected packet records, addresses and consumers")
+    group.add_argument("--auto-shared-shortlist", action=argparse.BooleanOptionalAction, default=False,
+                       help="With --auto-phase2 and --auto-phase3, rank packet bands and connected records "
+                            "in one early CP-SAT model with a single shortlist and budget")
     group.add_argument("--auto-shortlist", type=_positive_int, default=6,
-                       help="Maximum CP-SAT proposals per enabled packet phase (default 6)")
+                       help="Maximum proposals per early CP-SAT shortlist (default 6)")
     group.add_argument("--auto-dtime", type=_positive_finite_float, default=2.0,
-                       help="Total deterministic CP-SAT budget per enabled packet phase (default 2)")
+                       help="Total deterministic CP-SAT budget per early shortlist (default 2)")
     group.add_argument("--auto-xor-masks", action="store_true",
                        help="Compare the original and common-XOR-mask cancellation before scheduling the selected emission")
     group.add_argument("--auto-packet-band", action="store_true",
@@ -1462,12 +1466,12 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
     group.add_argument("--cpsat-split-shift-hint", action="store_true", default=False,
                        help="With --greedy-split-shift and CP-SAT: keep the greedy's split shifts and hint "
                             "CP-SAT each lane at its own cycle, so the solver starts from the split-shift "
-                            "schedule (default: the greedy that feeds CP-SAT makes no split shifts)")
-    group.add_argument("--cpsat-greedy-bounds", choices=["full", "policy-only"], default="full",
+                            "schedule (on automatically with --auto-phase1/2/3, otherwise off)")
+    group.add_argument("--cpsat-greedy-bounds", choices=["full", "policy-only"], default=None,
                        help="How the greedy that feeds CP-SAT uses the ASAP/ALAP bounds: 'full' (default) "
                             "= ASAP deferral, clamping and capacity deferral; 'policy-only' = for the "
                             "pressure policy only, as with --use-greedy, so CP-SAT starts from the "
-                            "greedy-only schedule")
+                            "greedy-only schedule (policy-only by default with --auto-phase1/2/3)")
 
     # Relaxed-scratch reference (analysis only; docs/RELAXED_SCRATCH_REFERENCE.md)
     group.add_argument("--scratch-budget-override", type=_positive_int, default=None, metavar="WORDS",
@@ -1708,6 +1712,14 @@ def args_to_build_kwargs(
 
     emission = emission_options(get)
     window_contract = window_contract_spec(get)
+    phases = [i for i in (1, 2, 3) if get(f"auto_phase{i}", False)]
+    # Rebuild the selected greedy placement as the CP-SAT hint. Full bounds can
+    # change the schedule and a single cycle per shift loses split-lane placements.
+    auto_hint = bool(phases) and use_cpsat
+    split_hint = auto_hint or get("cpsat_split_shift_hint", False)
+    greedy_bounds = get("cpsat_greedy_bounds") or (
+        "policy-only" if auto_hint and not get("greedy_use_full_bounds", False) else "full"
+    )
     run_options = {
         "window_contract": window_contract,
         **emission,
@@ -1748,8 +1760,8 @@ def args_to_build_kwargs(
         "greedy_groups_in_flight": get("greedy_groups_in_flight", DEFAULT_GREEDY_GROUPS_IN_FLIGHT),
         "greedy_split_shift": get("greedy_split_shift", False),
         "greedy_justify": get("greedy_justify", 0),
-        "cpsat_split_shift_hint": get("cpsat_split_shift_hint", False),
-        "cpsat_greedy_bounds": get("cpsat_greedy_bounds", "full"),
+        "cpsat_split_shift_hint": split_hint,
+        "cpsat_greedy_bounds": greedy_bounds,
         "greedy_shift_policy": get("greedy_shift_policy", "when-full"),
         "greedy_shift_target": get("greedy_shift_target"),
         "greedy_load_priority": get("greedy_load_priority", "key"),
@@ -1794,7 +1806,8 @@ def args_to_build_kwargs(
     joint_portfolio = get("auto_joint_packet_portfolio")
     auto_pair_high = get("auto_cached_pair_high") or joint_portfolio
     auto_emission = get("auto_packet_band") or get("auto_xor_masks") or auto_pair_high
-    phases = [i for i in (1, 2, 3) if get(f"auto_phase{i}", False)]
+    if get("auto_shared_shortlist", False) and not {2, 3}.issubset(phases):
+        raise ValueError("--auto-shared-shortlist requires --auto-phase2 and --auto-phase3")
     if phases:
         flag = f"--auto-phase{phases[0]}"
         limit = get("auto_shortlist", 6)
@@ -1803,8 +1816,6 @@ def args_to_build_kwargs(
             raise ValueError("--auto-shortlist must be a positive integer")
         if not isinstance(budget, (int, float)) or not math.isfinite(budget) or budget <= 0:
             raise ValueError("--auto-dtime must be finite and positive")
-        if use_cpsat:
-            raise ValueError(f"{flag} requires --use-greedy")
         if max(phases) > 1 and (get("enable_trace_ids") or run_options["execution_contract"] != "graded"):
             raise ValueError("early packet selection needs untraced graded execution")
         if auto_emission or per_section_optimize or origin_path is not None or get("subprogram_json") or get("emit_only"):
@@ -1890,8 +1901,8 @@ def args_to_build_kwargs(
         "greedy_groups_in_flight": get("greedy_groups_in_flight", DEFAULT_GREEDY_GROUPS_IN_FLIGHT),
         "greedy_split_shift": get("greedy_split_shift", False),
         "greedy_justify": get("greedy_justify", 0),
-        "cpsat_split_shift_hint": get("cpsat_split_shift_hint", False),
-        "cpsat_greedy_policy_bounds": get("cpsat_greedy_bounds", "full") == "policy-only",
+        "cpsat_split_shift_hint": split_hint,
+        "cpsat_greedy_policy_bounds": greedy_bounds == "policy-only",
         "greedy_shift_policy": get("greedy_shift_policy", "when-full"),
         "greedy_shift_target": get("greedy_shift_target"),
         "greedy_load_priority": get("greedy_load_priority", "key"),
@@ -1946,7 +1957,10 @@ def build_kernel_with_args(
     if phases:
         from solver.auto_phases import choose as choose_phases
 
-        kwargs = choose_phases(kwargs, phases, option("auto_shortlist", 6), option("auto_dtime", 2.0), verbose)
+        kwargs = choose_phases(
+            kwargs, phases, option("auto_shortlist", 6), option("auto_dtime", 2.0), verbose,
+            shared=option("auto_shared_shortlist", False),
+        )
     joint_portfolio = option("auto_joint_packet_portfolio", False)
     semantic_layout = kwargs
     if joint_portfolio or option("auto_packet_band", False):
