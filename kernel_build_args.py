@@ -1123,9 +1123,10 @@ def _add_debug_ablations(group: argparse._ArgumentGroup) -> None:
     # The binding accepts the archived single name or a list. Rust resolves compound aliases.
     bounds = {
         "disable-makespan-floor": "Omit the static head/tail floor.",
-        "disable-pooled-issue": "Omit pooled issue and terminal store bounds.",
+        "disable-launch-bound": "Omit the startup and FLOW drain proof.",
+        "disable-pooled-issue": "Omit pooled issue, terminal store and launch bounds.",
         "disable-makespan-bounds": "Omit both families for archived model replay.",
-        "disable-issue-windows": "Omit issue windows while keeping whole-calendar pooling.",
+        "disable-issue-windows": "Omit issue windows and the launch proof.",
         "disable-issue-flow": "Omit mixed FLOW rows while keeping arithmetic pooling.",
         "disable-issue-windows-and-flow": "Omit the issue windows and the mixed FLOW row.",
     }

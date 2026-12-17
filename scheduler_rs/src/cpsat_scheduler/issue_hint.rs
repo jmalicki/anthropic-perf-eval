@@ -92,6 +92,7 @@ pub(super) fn solve(
             target,
             projection: "NoMandatoryIssues".into(),
             completion: None,
+            launch_time: 0.0,
             projection_time: 0.0,
             completion_time: 0.0,
             final_time: r.deterministic_time,
@@ -165,6 +166,7 @@ pub(super) fn solve(
         target,
         projection: format!("{:?}", proposal.status()),
         completion: completed.map(|s| format!("{s:?}")),
+        launch_time: 0.0,
         projection_time: proposal.deterministic_time,
         completion_time: consumed - proposal.deterministic_time,
         final_time: final_result.deterministic_time,
@@ -213,7 +215,12 @@ mod tests {
             let mut original = source.proto().clone();
             let settings =
                 SatParameters { num_workers: Some(1), max_deterministic_time: Some(0.1), ..Default::default() };
-            let (r, stats) = solve(&mut source, goal, Some(target), &settings, false).unwrap();
+            let (mut r, mut stats) = solve(&mut source, goal, Some(target), &settings, false).unwrap();
+            let cost = super::super::launch_bound::Cost { deterministic: 0.012, wall: 0.1 };
+            cost.charge(&mut r, Some(&mut stats));
+            let total = stats.launch_time + stats.projection_time + stats.completion_time + stats.final_time;
+            assert_eq!(stats.launch_time, cost.deterministic);
+            assert!((total - r.deterministic_time).abs() < 1e-10);
             assert_eq!(stats.completion.as_deref(), Some(if target == 2 { "Optimal" } else { "Infeasible" }));
             assert!(stats.final_started);
             assert_eq!(r.status(), CpSolverStatus::Optimal);

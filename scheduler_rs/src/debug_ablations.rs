@@ -47,6 +47,7 @@ pub struct BoundAblations {
     pub disable_pooled_issue: bool,
     pub disable_issue_windows: bool,
     pub disable_issue_flow: bool,
+    pub disable_launch_bound: bool,
 }
 
 // Archived inputs use null or a single string. Accept a list for combinations.
@@ -74,6 +75,7 @@ impl TryFrom<Option<Selection>> for BoundAblations {
                 "disable-pooled-issue" => flags.disable_pooled_issue = true,
                 "disable-issue-windows" => flags.disable_issue_windows = true,
                 "disable-issue-flow" => flags.disable_issue_flow = true,
+                "disable-launch-bound" => flags.disable_launch_bound = true,
                 "disable-makespan-bounds" => {
                     flags.disable_makespan_floor = true;
                     flags.disable_pooled_issue = true;
@@ -104,6 +106,9 @@ impl From<BoundAblations> for Option<Selection> {
             (false, true) => names.push("disable-issue-flow".into()),
             _ => {}
         }
+        if flags.disable_launch_bound {
+            names.push("disable-launch-bound".into());
+        }
         match names.len() {
             0 => None,
             1 => names.pop().map(Selection::One),
@@ -119,7 +124,7 @@ mod tests {
 
     #[test]
     fn every_bound_subset_round_trips_with_both_precedence_modes() {
-        for mask in 0..32 {
+        for mask in 0..64 {
             let debug_ablations = CpsatDebugAblations {
                 compact_precedence: mask & 16 == 0,
                 bounds: BoundAblations {
@@ -127,6 +132,7 @@ mod tests {
                     disable_pooled_issue: mask & 2 != 0,
                     disable_issue_windows: mask & 4 != 0,
                     disable_issue_flow: mask & 8 != 0,
+                    disable_launch_bound: mask & 32 != 0,
                 },
             };
             let tuning = CpsatTuning { debug_ablations, ..Default::default() };

@@ -566,6 +566,7 @@ pub struct IssueHintStats {
     pub target: Option<i64>,
     pub projection: String,
     pub completion: Option<String>,
+    pub launch_time: f64,
     pub projection_time: f64,
     pub completion_time: f64,
     pub final_time: f64,

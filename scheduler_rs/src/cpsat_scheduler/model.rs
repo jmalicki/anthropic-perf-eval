@@ -740,6 +740,7 @@ pub fn schedule_ssa_cpsat(
     let pooling_enabled = whole_kernel && live_through_vregs.is_none() && !debug_bounds.disable_pooled_issue;
     let flow_weight = if debug_bounds.disable_issue_flow { 0 } else { tuning.pooled_issue_flow_weight };
     let pooled_windows = pooling_enabled && !debug_bounds.disable_issue_windows;
+    let launch_enabled = pooled_windows && !stop_after_first_solution && !debug_bounds.disable_launch_bound;
     if alt_exp.is_some() && !exact_engine_load && !floor_only {
         return Err("alternative groups: use --cpsat-makespan-rows floor or engine_load".to_string());
     }
@@ -2439,7 +2440,9 @@ pub fn schedule_ssa_cpsat(
     let track_load = |engine| {
         let pooled = match engine {
             Engine::Alu | Engine::Valu => pooling_enabled,
-            Engine::Flow => pooling_enabled && flow_weight > 0,
+            // The launch projection needs early FLOW slots even when its FLOW price is zero.
+            Engine::Flow => launch_enabled || (pooling_enabled && flow_weight > 0),
+            Engine::Load => launch_enabled,
             _ => false,
         };
         pooled || (exact_engine_load && standalone(engine))
@@ -2642,7 +2645,7 @@ pub fn schedule_ssa_cpsat(
         }
 
         if track_load(Engine::Load) {
-            engine_loads.push(EngineLoad::collect(&model, Engine::Load, load_cap, load_intervals.iter().copied(), false));
+            engine_loads.push(EngineLoad::collect(&model, Engine::Load, load_cap, load_intervals.iter().copied(), launch_enabled));
         }
         add_reservations(&mut model, Engine::Load, &mut load_intervals, &mut load_demands);
         if !load_intervals.is_empty() {
@@ -5543,7 +5546,7 @@ pub fn schedule_ssa_cpsat(
     } else {
         objective_scale.map(|scale| (scale / 3) as f64)
     };
-    let params = build_sat_parameters(
+    let mut params = build_sat_parameters(
         time_limit_secs,
         deterministic_budget,
         stop_after_first_solution,
@@ -5632,6 +5635,7 @@ pub fn schedule_ssa_cpsat(
     } else {
         Vec::new()
     };
+    let mut launch_cost = super::launch_bound::Cost::default();
     if pooled_windows {
         let eliminable = eliminable_vbs.iter().map(|(idx, _, _)| *idx).collect();
         if let Some(paths) = projected_paths(ops, alt_exp.as_ref(), &HashSet::new(), &eliminable) {
@@ -5655,6 +5659,12 @@ pub fn schedule_ssa_cpsat(
                 &engine_loads, &mut model, makespan, &paths, times, tuning.pooled_issue_window,
                 flow_weight, terminal.as_ref(),
             )?;
+            if let Some(proof) = terminal.as_ref().filter(|_| launch_enabled) {
+                launch_cost = super::launch_bound::add(
+                    &mut model, makespan, &engine_loads, ops, times, &paths, alt_exp.as_ref(),
+                    proof, flow_weight, &mut params, verbose,
+                );
+            }
         }
     }
     if tuning.debug_ablations.compact_precedence && window.is_none() {
@@ -5741,8 +5751,11 @@ pub fn schedule_ssa_cpsat(
         }
     }
 
-    // Export-only is an explicit diagnostic path: build the normal model but do not start a solve.
+    // Export the normal model including its launch proof, without starting the main search.
     if std::env::var_os("CPSAT_EXPORT_ONLY").is_some() {
+        if launch_cost.deterministic > 0.0 {
+            eprintln!("  CP-SAT launch proof: {:.9} deterministic units", launch_cost.deterministic);
+        }
         if crate::speculative_build::SpeculativeBuild::active() {
             return Err("CP-SAT export-only: speculative model export suppressed".to_string());
         }
@@ -5790,7 +5803,7 @@ pub fn schedule_ssa_cpsat(
     let replay_dir = std::env::var_os("CPSAT_REPLAY_DIR");
     let whole_program_search = initial_live.is_none() && window.is_none() && !stop_after_first_solution;
     let mut issue_hint = None;
-    let response = if let Some(path) = replay_dir.as_ref() {
+    let mut response = if let Some(path) = replay_dir.as_ref() {
         let path = std::path::Path::new(&path);
         let exported = std::fs::read(path.join("model.pb")).map_err(|e| format!("CP-SAT replay model: {e}"))?;
         if exported != prost::Message::encode_to_vec(model.proto()) {
@@ -5837,6 +5850,10 @@ pub fn schedule_ssa_cpsat(
     } else {
         model.solve_with_parameters(&params)
     };
+    launch_cost.charge(&mut response, issue_hint.as_mut());
+    if launch_cost.deterministic > 0.0 {
+        eprintln!("  CP-SAT launch proof: {:.9} deterministic units", launch_cost.deterministic);
+    }
     let solver_status: CpsatStatus = response.status().into();
     let lb_cycles = makespan_lower_bound(response.best_objective_bound, objective_scale);
     let status = if solver_status == CpsatStatus::Optimal {

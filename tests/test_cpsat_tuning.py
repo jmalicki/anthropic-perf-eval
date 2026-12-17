@@ -567,6 +567,7 @@ def _constraint_names(model):
     "ablation",
     [
         "disable-makespan-floor",
+        "disable-launch-bound",
         "disable-pooled-issue",
         "disable-makespan-bounds",
         "disable-issue-windows",
@@ -682,7 +683,9 @@ def test_automatic_floor_skips_optional_broadcasts(tmp_path, flags):
     args = ["--merge-hash-stages", *flags]
     _, default, _, _ = _run(tmp_path, "default", args)
     _, off, _, _ = _run(tmp_path, "off", [*args, "--debug-ablation", "disable-makespan-floor"])
-    assert any(v.name.startswith("vc_alt_") for v in diff_cpsat_models.load(str(default)).variables)
+    model = diff_cpsat_models.load(str(default))
+    assert any(v.name.startswith("vc_alt_") for v in model.variables)
+    assert "makespan_ge_launch_service" not in _constraint_names(model)
     assert default.read_bytes() == off.read_bytes()
 
 
@@ -1124,7 +1127,11 @@ def test_mandatory_issue_window_export(tmp_path, rounds, batch, floor):
     assert export("disable-makespan-floor", "disable-pooled-issue") == export("disable-makespan-bounds")
     assert export("disable-issue-windows", "disable-issue-flow") == export("disable-issue-windows-and-flow")
     flow_rows = {name for name in pooled if name.endswith("_flow")}
+    launch = {"makespan_ge_launch_service"} & set(_constraint_names(candidate))
+    pooled.update(launch)
+    assert export("disable-issue-windows", "disable-launch-bound") == export("disable-issue-windows")
     for source, ablation, removed in (
+        (candidate, "disable-launch-bound", launch),
         (original, "disable-makespan-bounds", pooled),
         (candidate, "disable-pooled-issue", pooled),
         (candidate, "disable-issue-flow", flow_rows),

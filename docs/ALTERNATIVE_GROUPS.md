@@ -218,32 +218,35 @@ The default remains `off`. The whole-kernel mode excludes greedy-only builds, em
 
 ### Matched 883-plan check
 
-The [native driver](research/native-883-cpsat.md) used the recorded R3 address forms, graded execution, frame-preserving memory, split-shift hints, policy-only greedy bounds and the static floor. The control uses `--debug-ablation disable-pooled-issue`. All runs used one worker, seed zero, interleaving and four deterministic units. The regression in `tests/test_greedy_alt_policy.py` supplies the tagged options.
+The [native driver](research/native-883-cpsat.md) used the recorded R3 address forms, graded execution, frame-preserving memory, split-shift hints, policy-only greedy bounds and the static floor. The control uses `--debug-ablation disable-pooled-issue`. The pooled runs use `--debug-ablation disable-launch-bound` to reproduce the earlier defaults. All runs used one worker, seed zero, interleaving and four deterministic units. The regression in `tests/test_greedy_alt_policy.py` supplies the tagged options.
 
 | Policy | Bounds | Variables | Constraints | Deterministic units consumed | Cycles | Solver lower bound |
 |---|---|---:|---:|---:|---:|---:|
 | off | Control | 71,133 | 345,127 | 4.001090 | 883 | 880 |
-| off | Default | 71,133 | 345,141 | 4.000686 | 883 | 881 |
+| off | Pooled | 71,133 | 345,141 | 4.000686 | 883 | 881 |
+| off | Default | 71,133 | 345,142 | 4.001673 | 883 | 882 |
 | tag | Control | 77,064 | 361,524 | 4.000928 | 883 | 872 |
-| tag | Default | 77,064 | 361,538 | 4.000828 | 883 | 879 |
+| tag | Pooled | 77,064 | 361,538 | 4.000828 | 883 | 879 |
+| tag | Default | 77,064 | 361,539 | 4.001607 | 883 | 880 |
 
-The 214 open groups were 124 Boolean selects, 2 constant recipes, 32 unit FMAs and 56 affine addresses. No loaded-address field matched. Three original broadcasts could retire. All four runs accepted the complete 883 hint and returned the same instruction digest. CP-SAT retained the inline form in every group. The default adds 14 constraints and no variables to each model. Neither model reached a proof of optimality at this budget.
+The 214 open groups were 124 Boolean selects, 2 constant recipes, 32 unit FMAs and 56 affine addresses. No loaded-address field matched. Three original broadcasts could retire. All six runs accepted the complete 883 hint and returned the same instruction digest. CP-SAT retained the inline form in every group. The default adds 15 constraints and no variables to each model. Neither model reached a proof of optimality at this budget.
 
 On the reduced ten-select test in `boolean_select_fma.rs`, both arms start with identical greedy dates. The tagged solve selected all ten FMAs, shared one delta setup, retired the unused broadcast and reached a proved 9 cycles against 15 with fixed implementations. The test replays the lowered memory writes.
 
 ### Pricing startup and drain capacity
 
-Eligible whole-kernel solves automatically use FLOW weight 4, one-cycle startup and drain windows, and the terminal store proof. This applies with or without structural groups. Use `--greedy-alt-policy tag` to offer the groups on the 883 plan. The tagging policy remains opt-in.
+Eligible whole-kernel solves automatically use FLOW weight 4, one-cycle startup and drain windows, the terminal store proof and a three-cycle startup proof. This applies with or without structural groups. Use `--greedy-alt-policy tag` to offer the groups on the 883 plan. The tagging policy remains opt-in.
 
 Use `--debug-ablation` for controlled comparisons. Repeat it to combine controls on an eligible solve. For example, `--debug-ablation disable-issue-flow --debug-ablation disable-makespan-floor` keeps arithmetic windows while removing mixed FLOW rows and the static floor.
 
 | Value | Effect |
 |---|---|
-| `disable-pooled-issue` | Remove the new pooled and terminal store rows, retaining the original static floor. |
+| `disable-launch-bound` | Skip the startup proof and its FLOW deadline. Keep pooled rows and the terminal store proof. |
+| `disable-pooled-issue` | Remove pooled, terminal store and startup rows, retaining the original static floor. |
 | `disable-makespan-floor` | Omit the original static floor only. |
 | `disable-makespan-bounds` | Shorthand for `disable-makespan-floor` and `disable-pooled-issue`. |
-| `disable-issue-windows` | Remove issue windows and keep whole-calendar pooling. |
-| `disable-issue-flow` | Remove mixed FLOW rows from both whole-calendar and windowed pooling. |
+| `disable-issue-windows` | Remove issue windows and the launch proof. Keep whole-calendar pooling. |
+| `disable-issue-flow` | Remove mixed FLOW rows from both whole-calendar and windowed pooling. Use arithmetic pricing for the launch proof. |
 | `disable-issue-windows-and-flow` | Shorthand for `disable-issue-windows` and `disable-issue-flow`. |
 
 The schedule records these bounds choices in `run_options.cpsat_tuning.debug_ablation`. This is `null` by default, a string for a single name, or an array for combinations. Equivalent pairs use their historical shorthand. Repeating the same choice has no further effect.
@@ -260,9 +263,25 @@ A successful terminal store proof also limits arithmetic in the last three cycle
 | FLOW weight 4 | 2 | 4.001661 | 883 | 876 |
 | Weight 4 and width 3 | 11 | 4.001141 | 883 | 876 |
 | Weight 4 and width 1 | 11 | 4.001488 | 883 | 878 |
-| Default (weight 4, width 1 and terminal store proof) | 14 | 4.000828 | 883 | 879 |
+| Weight 4, width 1 and terminal store proof | 14 | 4.000828 | 883 | 879 |
+| Default with startup proof | 15 | 4.001607 | 883 | 880 |
 
-These runs used the tagged plan above with zero gap tolerance, one interleaved worker, seed zero and a four-unit deterministic limit. All were feasible with 77,064 variables and all 214 groups open. Removing the added rows from each export reproduced the control protobuf byte for byte. All returned the same 883-cycle kernel, which passed dataflow verification for both header layouts and strict upstream checks. The width-three rows leave more work outside their compulsory intervals. The stronger width-one bound leaves four cycles unresolved. In the reduced ten-select test, width one and weight four preserve the proved nine-cycle optimum and all ten FMA selections.
+These runs used the tagged plan above with zero gap tolerance, one interleaved worker, seed zero and a four-unit deterministic limit. All were feasible with 77,064 variables and all 214 groups open. Removing the added rows from each export reproduced the control protobuf byte for byte. All returned the same 883-cycle kernel, which passed dataflow verification for both header layouts and strict upstream checks. The width-three rows leave more work outside their compulsory intervals. The startup proof reduces the remaining gap from four cycles to three. In the reduced ten-select test, width one and weight four preserve the proved nine-cycle optimum and all ten FMA selections.
+
+### Proving startup and FLOW capacity together
+
+After a successful terminal store proof, the scheduler can solve a small relaxation of the first three ticks. Each feasible source schedule supplies a consistent assignment to the copied choice literals, clock thresholds and per-tick issue indicators. This preserves competition for early LOAD slots and the dependencies they impose on arithmetic. The relaxation drops other constraints, so its minimum can underestimate the compulsory work.
+
+For the 883 plan, let `W` count selected arithmetic with at least three ticks of tail or covered by the terminal store proof. Let `E` count the same issues in ticks 0 through 2. Let `F` count FLOW issues with at least ten ticks of proved tail. An optional FLOW producer can qualify through its readers only if its presence requires a reader and every possible reader proves the necessary dependency and tail. With makespan `M`, the two capacity inequalities are
+
+```text
+W - E <= 60 (M - 6) + 64
+F     <= M - 10
+```
+
+The middle ticks supply 60 arithmetic units each. The terminal proof allows at most 64 across the last three ticks. The implementation derives these quantities from the machine and graph. Without groups, minimizing `W - E` gave 52,581 and the bound `ceil((52581 + 296) / 60) = 882`. With groups, minimizing `W - E + 4 F` gave 55,952 and `ceil((55952 + 336) / 64) = 880`. The choices are shared between work and startup credit. Only the resulting inequality on makespan enters the main model.
+
+The proof uses one worker and at most 0.2 deterministic units of budget, capped at 10% of a specified deterministic limit. These runs spent 0.039756 and 0.045276 respectively, included in the totals above. The main search receives the remaining budget. An unsupported graph, insufficient budget, incomplete proof or non-improving bound leaves the pooled model intact. Export-only builds include the proof and skip the main search. Use matching budgets and debug flags for byte-checked replay.
 
 ## Greedy-only resolution (`--greedy-alt-policy`)
 

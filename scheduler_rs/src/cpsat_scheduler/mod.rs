@@ -172,6 +172,8 @@ mod guarded_flow_service;
 #[cfg(feature = "cpsat")]
 mod terminal_store_bound;
 #[cfg(feature = "cpsat")]
+mod launch_bound;
+#[cfg(feature = "cpsat")]
 mod fork_join;
 #[cfg(feature = "cpsat")]
 mod issue_hint;
