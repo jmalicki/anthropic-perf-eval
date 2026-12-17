@@ -1442,6 +1442,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             phases.set_item("target", hint.target)?;
             phases.set_item("projection", &hint.projection)?;
             phases.set_item("completion", hint.completion.as_deref())?;
+            phases.set_item("launch_dtime", hint.launch_time)?;
             phases.set_item("projection_dtime", hint.projection_time)?;
             phases.set_item("completion_dtime", hint.completion_time)?;
             phases.set_item("final_dtime", hint.final_time)?;

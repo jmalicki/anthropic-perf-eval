@@ -58,7 +58,7 @@ def compare(output):
             if (
                 not phases["final_started"]
                 or abs(
-                    sum(phases[k] for k in ("projection_dtime", "completion_dtime", "final_dtime"))
+                    sum(phases[k] for k in ("launch_dtime", "projection_dtime", "completion_dtime", "final_dtime"))
                     - measured["cpsat_deterministic_time"]
                 )
                 > 1e-10

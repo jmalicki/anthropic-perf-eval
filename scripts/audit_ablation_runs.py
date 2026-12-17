@@ -13,6 +13,13 @@ from collections import Counter
 from pathlib import Path
 
 
+def launch_proof_dtime(log: str) -> float:
+    """Extra work outside the last OR-Tools response. Native stats already include it."""
+    solve = log.rpartition("Starting CP-SAT solver")[2]
+    match = re.search(r"^[ \t]*CP-SAT launch proof: (\d+\.\d+) deterministic units", solve, re.MULTILINE)
+    return float(match[1]) if match else 0.0
+
+
 def stop_reason(log):
     match = re.search(r"WARNING: CP-SAT [^\n]*?incomplete at (\S+) deterministic time \(([^)]+)\)", log)
     if match:
@@ -120,6 +127,10 @@ def parse_run(log, saved):
         schedule = last(r"^\s*Cycles: (\d+)", int)
     raw_status = last(r"^status:\s*([A-Z_]+)")
     used = last(r"^deterministic_time:\s*(\S+)", float)
+    budget = last(r"max_deterministic_time: ([\d.eE+-]+)", float)
+    # The main search gets the original budget minus the proof work. Cached
+    # values and the generator command use the original budget.
+    launch = launch_proof_dtime(log)
     row: dict = {
         "kind": "solver" if saved or raw_status or "Building SSA kernel with CP-SAT" in log else "greedy",
         "height": last(r"forest_height=(\d+)", int),
@@ -134,8 +145,8 @@ def parse_run(log, saved):
         "hint": last(r"\(greedy was (\d+)\)", int),
         "bound": last(r"SSA CP-SAT result: \d+ cycles \(best_bound: ([\d.]+)\)", float),
         "status": saved.get("status", raw_status),
-        "consumed": used,
-        "budget": last(r"max_deterministic_time: ([\d.eE+-]+)", float),
+        "consumed": used + launch if used is not None else None,
+        "budget": budget + launch if budget is not None else None,
         "config": saved.get("config"),
         "seed": last(r"random_seed: (\d+)", int),
         "workers": last(r"num_workers: (\d+)", int),

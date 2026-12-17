@@ -101,6 +101,22 @@ def test_log_analysis_uses_the_last_solve(tmp_path):
     assert result["cycles"] is None and "scheduled_cycles" not in result
 
 
+def test_launch_proof_is_charged_once_in_measurement_and_audit(tmp_path):
+    from scripts.reduced_ladder import cpsat_log_summary
+
+    log = SOLVE_LOG.replace("max_deterministic_time: 20", "max_deterministic_time: 19.875")
+    log = log.replace("The solution hint", "Initial optimization model\nThe solution hint")
+    log += "  CP-SAT launch proof: 0.125000000 deterministic units\n"
+    result = ablation.analyse_run(log, tmp_path / "missing.json", 0, 81.0)
+    assert result["deterministic_time"] == 60.125
+    assert cpsat_log_summary(log)["dtime"] == 60.125
+    audit = ablation.parse_run(log, {"budget": 20.0, "deterministic_time": 60.125})
+    assert audit["budget"] == 20.0 and audit["consumed"] == 60.125
+    assert not any("log/cache disagree" in flag for flag in audit["flags"])
+    # A later uncharged solve must not inherit an earlier proof.
+    assert ablation.launch_proof_dtime(log + SOLVE_LOG) == 0
+
+
 def test_gap_status_and_bound_scope_use_schedule_result(tmp_path):
     path = tmp_path / "schedule.json"
     path.write_text(

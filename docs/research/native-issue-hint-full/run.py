@@ -67,7 +67,9 @@ def run_arm(path, options, emission_plan, target):
     optimizer = {key: stats[key] for key in METRICS if key in stats}
     phases = optimizer.get("cpsat_issue_hint")
     if target is not None and phases is not None:
-        phase_total = sum(phases[key] for key in ("projection_dtime", "completion_dtime", "final_dtime"))
+        phase_total = sum(
+            phases[key] for key in ("launch_dtime", "projection_dtime", "completion_dtime", "final_dtime")
+        )
         assert abs(phase_total - optimizer["cpsat_deterministic_time"]) < 1e-10
     tape = {"instrs": instructions, "forest_height": 10, "batch_size": 256, "rounds": 16, "values_only": True}
     saved_schedule = json.loads(schedule.read_bytes())

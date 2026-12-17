@@ -255,6 +255,8 @@ pub enum DebugAblation {
     DisableMakespanFloor,
     /// Remove the entire pooled family, including terminal store service.
     DisablePooledIssue,
+    /// Keep the pooled rows, omitting only the launch projection.
+    DisableLaunchBound,
     /// Reproduce models predating both automatic bounds.
     DisableMakespanBounds,
     /// Keep just the whole-calendar pooled rows and original floor.
