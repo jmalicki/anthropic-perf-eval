@@ -19,7 +19,7 @@ use super::symmetry_ordering::SymmetryOrdering;
 #[cfg(feature = "cpsat")]
 use super::op_times::{create_op_variables, ConstChoiceVars, FmaPath, OpKinds, TimeDomains};
 use super::config::{
-    ConstChoiceMode, CpsatObjective, CpsatStatus, CpsatTuning, CumulativePropagator, DebugAblation, MakespanRows,
+    ConstChoiceMode, CpsatObjective, CpsatStatus, CpsatTuning, CumulativePropagator, MakespanRows,
     OptionalConstraintGroup, ScratchTime, SelectChoiceMode, SymmetryRows, ValuShiftMode,
 };
 #[cfg(feature = "cpsat")]
@@ -577,18 +577,15 @@ pub fn schedule_ssa_cpsat(
         enable_valu_shift,
         scratch_budget,
         scratch_pools,
-        scratch_time,
+        debug_ablations,
         ref model_name,
         ref machine,
         const_choice_mode,
         select_choice_mode,
         valu_shift_mode,
-        enable_vbroadcast_elimination,
         force_zero_gap,
         asap_alap_tightening,
-        enable_scratch_tightening,
         symmetry_precedence_integrated,
-        precedence_neutral_horizon,
         debug_fix_precedence_bounds,
         ref disable_optional_constraint_groups,
         hint_select_choice_vselect_by_default,
@@ -737,26 +734,12 @@ pub fn schedule_ssa_cpsat(
     let whole_kernel = initial_live.is_none() && live_out_vregs.is_none()
         && window.is_none() && issue_calendar.is_none()
         && vc_plan.sites.is_empty() && vc_plan.splat_values.is_empty();
-    let floor_enabled = whole_kernel && !matches!(
-        tuning.debug_ablation,
-        Some(DebugAblation::DisableMakespanFloor | DebugAblation::DisableMakespanBounds)
-    );
-    // A section can have an empty input set. Test the presence of the
-    // boundary, not the number of live values. The original floor and
-    // pooled bounds are independently ablatable.
-    let pooled_flow_weight = if whole_kernel && live_through_vregs.is_none() {
-        match tuning.debug_ablation {
-            Some(DebugAblation::DisablePooledIssue | DebugAblation::DisableMakespanBounds) => None,
-            Some(DebugAblation::DisableIssueWindowsAndFlow) => Some(0),
-            _ => Some(tuning.pooled_issue_flow_weight),
-        }
-    } else {
-        None
-    };
-    let pooled_windows = pooled_flow_weight.is_some() && !matches!(
-        tuning.debug_ablation,
-        Some(DebugAblation::DisableIssueWindows | DebugAblation::DisableIssueWindowsAndFlow)
-    );
+    let debug_bounds = tuning.debug_ablations.bounds;
+    let floor_enabled = whole_kernel && !debug_bounds.disable_makespan_floor;
+    // A section can have an empty input set. Test the presence of the boundary.
+    let pooling_enabled = whole_kernel && live_through_vregs.is_none() && !debug_bounds.disable_pooled_issue;
+    let flow_weight = if debug_bounds.disable_issue_flow { 0 } else { tuning.pooled_issue_flow_weight };
+    let pooled_windows = pooling_enabled && !debug_bounds.disable_issue_windows;
     if alt_exp.is_some() && !exact_engine_load && !floor_only {
         return Err("alternative groups: use --cpsat-makespan-rows floor or engine_load".to_string());
     }
@@ -845,7 +828,7 @@ pub fn schedule_ssa_cpsat(
     let greedy_max = bound_hints
         .map(|h| h.iter().max().copied().unwrap_or(0) + 1)
         .unwrap_or(0);
-    let mut horizon = if precedence_neutral_horizon {
+    let mut horizon = if debug_ablations.precedence_neutral_horizon {
         (critical_path_len * 2)
             .max(max_latency_critical_path * 2)
             .max(n as i32) as i64
@@ -1017,7 +1000,7 @@ pub fn schedule_ssa_cpsat(
     }
 
     // scratch_budget == 0 means the model has no scratch constraint: nothing to tighten by.
-    if enable_scratch_tightening && scratch_budget > 0 {
+    if debug_ablations.enable_scratch_tightening && scratch_budget > 0 {
         let (scratch_asap, scratch_alap) = tighten_asap_alap_by_scratch(
             bounds_ops,
             &current_asap,
@@ -1296,7 +1279,7 @@ pub fn schedule_ssa_cpsat(
         .map(|(idx, _)| idx)
         .collect();
     let eliminable_vbs: Vec<(usize, usize, Vec<usize>)> =
-        if enable_valu_shift && enable_vbroadcast_elimination && !shiftable_valu.is_empty() {
+        if enable_valu_shift && debug_ablations.enable_vbroadcast_elimination && !shiftable_valu.is_empty() {
             find_eliminable_vbroadcasts(ops, &op_id_to_idx, &shiftable_set)
                 .into_iter()
                 .filter(|(vb, producer, _)| !alt_optional(*vb) && !alt_optional(*producer))
@@ -2455,8 +2438,8 @@ pub fn schedule_ssa_cpsat(
     };
     let track_load = |engine| {
         let pooled = match engine {
-            Engine::Alu | Engine::Valu => pooled_flow_weight.is_some(),
-            Engine::Flow => pooled_flow_weight.is_some_and(|weight| weight > 0),
+            Engine::Alu | Engine::Valu => pooling_enabled,
+            Engine::Flow => pooling_enabled && flow_weight > 0,
             _ => false,
         };
         pooled || (exact_engine_load && standalone(engine))
@@ -3120,7 +3103,7 @@ pub fn schedule_ssa_cpsat(
                 .filter(|(_, (&cycle, _))| cycle >= 0)
                 .map(|(idx, (&cycle, time))| {
                     cycle + i32::from(
-                        scratch_time == ScratchTime::Phase
+                        debug_ablations.scratch_time == ScratchTime::Phase
                             && time.fma_cycle().is_some()
                             && hinted_fma(idx),
                     )
@@ -3137,7 +3120,7 @@ pub fn schedule_ssa_cpsat(
         {
             let m = model.new_int_var_with_name([(0, horizon)], "segment_end");
             for (idx, time) in times.iter().enumerate() {
-                if scratch_time == ScratchTime::Phase {
+                if debug_ablations.scratch_time == ScratchTime::Phase {
                     // A live-through value still occupies scratch at the last write slot.
                     for finish in time.finish_alternatives() {
                         let c = model.add_ge(m, finish.value);
@@ -3251,7 +3234,7 @@ pub fn schedule_ssa_cpsat(
             // Group ends are expressed as last-read ends for scratch_interval. In phase
             // mode it subtracts one from such ends; a lane held through the section keeps
             // the final write slot, so compensate before taking the maximum over lanes.
-            let group_live_out_offset = i32::from(scratch_time == ScratchTime::Phase);
+            let group_live_out_offset = i32::from(debug_ablations.scratch_time == ScratchTime::Phase);
             let hinted_segment_end = hinted_segment_finish.map(|finish| finish + 1);
 
             // =========================================================================
@@ -3260,7 +3243,7 @@ pub fn schedule_ssa_cpsat(
             //
             // Each value is built on the cycle timeline as [start, end) with
             // `end = last_use_cycle + 1`, then turned into the cumulative's interval by
-            // `scratch_interval` on the timeline `scratch_time` selects.
+            // `scratch_interval` on the timeline `debug_ablations.scratch_time` selects.
             //
             // Within a cycle every read happens before every write, so a word whose value is
             // last read at cycle C can be rewritten at cycle C. Address assignment and the
@@ -3590,7 +3573,7 @@ pub fn schedule_ssa_cpsat(
                 }
                 let interval = scratch_interval(
                     &mut model,
-                    scratch_time,
+                    debug_ablations.scratch_time,
                     LinearExpr::from(start),
                     LinearExpr::from(size),
                     end_for_interval,
@@ -3648,7 +3631,7 @@ pub fn schedule_ssa_cpsat(
                                 model.set_constraint_name(c, &format!("scratch_live_out_size_{}", vreg.id));
                                 let interval = scratch_interval(
                                     &mut model,
-                                    scratch_time,
+                                    debug_ablations.scratch_time,
                                     LinearExpr::from(start),
                                     LinearExpr::from(size),
                                     end_expr,
@@ -3701,7 +3684,7 @@ pub fn schedule_ssa_cpsat(
                 model.set_constraint_name(c, &format!("pool_group_size_{}", group.id));
                 let interval = scratch_interval(
                     &mut model,
-                    scratch_time,
+                    debug_ablations.scratch_time,
                     LinearExpr::from(g_start),
                     LinearExpr::from(g_size),
                     LinearExpr::from(g_end),
@@ -3798,7 +3781,7 @@ pub fn schedule_ssa_cpsat(
                     model.set_constraint_name(c, &format!("scratch_init_live_size_{}", vreg.id));
                     let interval = scratch_interval(
                         &mut model,
-                        scratch_time,
+                        debug_ablations.scratch_time,
                         LinearExpr::from(zero_var),
                         LinearExpr::from(size),
                         end_expr,
@@ -3833,7 +3816,7 @@ pub fn schedule_ssa_cpsat(
                     model.set_constraint_name(c, &format!("scratch_live_through_size_{}", vreg.id));
                     let interval = scratch_interval(
                         &mut model,
-                        scratch_time,
+                        debug_ablations.scratch_time,
                         LinearExpr::from(zero_var),
                         LinearExpr::from(size),
                         end_expr,
@@ -3866,7 +3849,7 @@ pub fn schedule_ssa_cpsat(
                     SelectChoiceMode::ForceFma => {
                         let interval = scratch_interval(
                             &mut model,
-                            scratch_time,
+                            debug_ablations.scratch_time,
                             LinearExpr::from(start),
                             LinearExpr::from(2),
                             LinearExpr::from(start) + 2,
@@ -3881,7 +3864,7 @@ pub fn schedule_ssa_cpsat(
                         if let Some(&choice_var) = select_choice_vars.get(&idx) {
                             let interval = scratch_interval(
                                 &mut model,
-                                scratch_time,
+                                debug_ablations.scratch_time,
                                 LinearExpr::from(start),
                                 LinearExpr::from(2),
                                 LinearExpr::from(start) + 2,
@@ -3965,7 +3948,7 @@ pub fn schedule_ssa_cpsat(
                     
                     let interval = scratch_interval(
                         &mut model,
-                        scratch_time,
+                        debug_ablations.scratch_time,
                         LinearExpr::from(sub_cycle_var),
                         LinearExpr::from(size_var),
                         LinearExpr::from(end_cycle_var),
@@ -4090,7 +4073,7 @@ pub fn schedule_ssa_cpsat(
                 let mut events: Vec<(i32, i64)> = Vec::new();
                 // Same timeline as the cumulative (`scratch_interval`): times of a start at a
                 // write / the segment start and of an end after a last read / the segment end.
-                let (at_write, at_seg_start, after_read, after_seg) = match scratch_time {
+                let (at_write, at_seg_start, after_read, after_seg) = match debug_ablations.scratch_time {
                     ScratchTime::Cycle => (
                         (|c: i32| c) as fn(i32) -> i32,
                         (|c: i32| c) as fn(i32) -> i32,
@@ -4751,7 +4734,7 @@ pub fn schedule_ssa_cpsat(
         && !disable_optional_constraint_groups.contains(&OptionalConstraintGroup::CapacityAlu)
         && (alu_count > 0 || shiftable_count > 0);
 
-    if let Some(flow_weight) = pooled_flow_weight {
+    if pooling_enabled {
         let arithmetic = [(Engine::Alu, 1), (Engine::Valu, VLEN as i64)];
         EngineLoad::add_pooled_row(&engine_loads, &arithmetic, &mut model, makespan, "pooled_issue_alu_valu")?;
         if flow_weight > 0 {
@@ -5670,11 +5653,11 @@ pub fn schedule_ssa_cpsat(
             }
             EngineLoad::add_pooled_windows(
                 &engine_loads, &mut model, makespan, &paths, times, tuning.pooled_issue_window,
-                tuning.pooled_issue_flow_weight, terminal.as_ref(),
+                flow_weight, terminal.as_ref(),
             )?;
         }
     }
-    if tuning.compact_precedence && window.is_none() {
+    if tuning.debug_ablations.compact_precedence && window.is_none() {
         let started = std::time::Instant::now();
         let removed = super::precedence_compaction::compact_precedence(model.proto_mut());
         if verbose {
@@ -6636,7 +6619,7 @@ pub fn schedule_ssa_cpsat(
                     &shifted_alu_cycles,
                     &select_choice_encoding,
                     scratch_budget,
-                    scratch_time,
+                    debug_ablations.scratch_time,
                 );
             }
             // Shared CSE subs read true_val/false_val at sub_cycle; those must be visible by then.

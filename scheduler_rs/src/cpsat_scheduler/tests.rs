@@ -1993,7 +1993,7 @@ mod ssa_tests {
             &emit.ops,
             SsaCpsatConfig {
                 enable_valu_shift: true,
-                enable_vbroadcast_elimination: true,
+                debug_ablations: crate::debug_ablations::DebugAblations { enable_vbroadcast_elimination: true, ..Default::default() },
                 valu_shift_mode: ValuShiftMode::Optimize,
                 time_limit_secs: 10.0,
                 scratch_budget: 1536,
@@ -2730,7 +2730,7 @@ mod ssa_tests {
                     verbose: false,
                     enable_valu_shift: false,
                     scratch_budget: 10,
-                    scratch_time: time,
+                    debug_ablations: crate::debug_ablations::DebugAblations { scratch_time: time, ..Default::default() },
                     asap_alap_tightening: crate::cpsat_scheduler::AsapAlapTightening::None,
                     ..Default::default()
                 },
@@ -3222,7 +3222,7 @@ mod ssa_tests {
                     verbose: false,
                     enable_valu_shift: false,
                     scratch_budget: budget,
-                    scratch_time,
+                    debug_ablations: crate::debug_ablations::DebugAblations { scratch_time, ..Default::default() },
                     asap_alap_tightening: crate::cpsat_scheduler::AsapAlapTightening::None,
                     ..Default::default()
                 },
@@ -6568,7 +6568,6 @@ mod tests {
                 time_limit_secs: 10.0,
                 verbose: false,
                 asap_alap_tightening: AsapAlapTightening::None,
-                enable_scratch_tightening: false,
                 scratch_budget: 10, // Tight budget to force scratch pressure
                 ..Default::default()
             },
@@ -6588,7 +6587,7 @@ mod tests {
                 time_limit_secs: 10.0,
                 verbose: false,
                 asap_alap_tightening: AsapAlapTightening::None,
-                enable_scratch_tightening: true,
+                debug_ablations: crate::debug_ablations::DebugAblations { enable_scratch_tightening: true, ..Default::default() },
                 scratch_budget: 10, // Tight budget
                 ..Default::default()
             },
@@ -6695,7 +6694,7 @@ mod tests {
                 time_limit_secs: 10.0,
                 verbose: false,
                 asap_alap_tightening: AsapAlapTightening::SymmetryAware,
-                enable_scratch_tightening: true,
+                debug_ablations: crate::debug_ablations::DebugAblations { enable_scratch_tightening: true, ..Default::default() },
                 scratch_budget: 20, // Moderate budget
                 ..Default::default()
             },
@@ -8748,7 +8747,7 @@ mod delta_select_true_arm_tests {
             &ops,
             SsaCpsatConfig {
                 enable_valu_shift: true,
-                enable_vbroadcast_elimination: true,
+                debug_ablations: crate::debug_ablations::DebugAblations { enable_vbroadcast_elimination: true, ..Default::default() },
                 valu_shift_mode: ValuShiftMode::ForceAlu,
                 select_choice_mode: SelectChoiceMode::ForceFma,
                 time_limit_secs: 10.0,

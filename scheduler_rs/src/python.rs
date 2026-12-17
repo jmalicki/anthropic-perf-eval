@@ -479,7 +479,19 @@ pub fn build_tick_tock_kernel_ssa<'py>(
 ) -> PyResult<(Bound<'py, PyList>, Bound<'py, PyDict>)> {
     use crate::kernel_builder::pipeline::passes::resolve_alt_groups::GreedyAltPolicy;
     use crate::kernel_builder::transform::address_forms::AddressFormKey;
-    if force_broadcast_reload && broadcast_reload_limit == 0 {
+    // Preserve the Python keyword API, but never pass loose experimental switches into the pipeline.
+    let debug_ablations = crate::debug_ablations::DebugAblations {
+        enable_bulk_move,
+        enable_vbroadcast_elimination: enable_vbroadcast_elimination.unwrap_or(false),
+        enable_scratch_tightening: use_cpsat && enable_scratch_tightening.unwrap_or(false),
+        precedence_neutral_horizon,
+        greedy_use_full_bounds: !use_cpsat && greedy_use_full_bounds,
+        force_broadcast_reload,
+        skip_scratch_conflict_check: !verify_same_cycle_scratch,
+        disable_scratch_constraint: !scratch_constraint,
+        scratch_time: cpsat_scratch_time.parse().map_err(pyo3::exceptions::PyValueError::new_err)?,
+    };
+    if debug_ablations.force_broadcast_reload && broadcast_reload_limit == 0 {
         return Err(pyo3::exceptions::PyValueError::new_err("forced broadcast reload requires a positive offer limit"));
     }
     if broadcast_reload_limit != 0 && (!use_cpsat || emit_only || subprogram_json.is_some()) {
@@ -612,7 +624,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     // unbounded scratch unless scratch_size says otherwise).
     let scratch_size = match scratch_size {
         Some(words) => words,
-        None if !scratch_constraint => crate::kernel_builder::config::UNBOUNDED_SCRATCH_WORDS,
+        None if debug_ablations.disable_scratch_constraint => crate::kernel_builder::config::UNBOUNDED_SCRATCH_WORDS,
         None => crate::kernel_builder::config::SCRATCH_SIZE,
     };
     if scratch_size < 2 * VLEN {
@@ -804,12 +816,11 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             select_xor_pushdown,
         },
         compiler: CompilerConfig {
+            debug_ablations,
             enable_valu_shift,
             enable_ssa_dce: true, // Remove dead code before scheduling (saves cycles, optimizer time, scratch)
             scheduling_pressure_policy: pressure_policy_kind,
-            verify_same_cycle_scratch,
             export_error_json,
-            greedy_use_full_bounds,
             enable_const_choice_hint_pass,
             enable_select_choice_hint_pass,
             enable_valu_shift_hint_pass,
@@ -827,7 +838,6 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             pressure_thresholds,
             greedy_budget_headroom,
             scratch_size,
-            cpsat_scratch_constraint: scratch_constraint,
             scratch_model,
             cpsat_split_shift_hint,
             cpsat_greedy_policy_bounds,
@@ -860,7 +870,6 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             packet_child_exchanged_bank_sites: packet_child_exchanged_bank_sites.unwrap_or_default(),
             relax_dead_sink_waw,
             broadcast_reload_limit,
-            force_broadcast_reload,
             allow_ordered_store_ties,
             packet_child_shared_bank_sites: packet_child_shared_bank_sites.unwrap_or_default(),
             shared_route,
@@ -999,7 +1008,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             "RELAXED SCRATCH (analysis only): scratch_size={} words{}; the kernel is NOT valid on \
              the {}-word machine.",
             scratch_size,
-            if scratch_constraint { "" } else { ", no CP-SAT scratch constraint" },
+            if !debug_ablations.disable_scratch_constraint { "" } else { ", no CP-SAT scratch constraint" },
             crate::kernel_builder::config::SCRATCH_SIZE
         );
     }
@@ -1021,10 +1030,6 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     ).transpose().map_err(pyo3::exceptions::PyValueError::new_err)?;
     builder.cpsat_deterministic_time = cpsat_deterministic_time;
     builder.cpsat_tuning = cpsat_tuning;
-    builder.cpsat_scratch_time = cpsat_scratch_time
-        .parse::<crate::cpsat_scheduler::ScratchTime>()
-        .map_err(pyo3::exceptions::PyValueError::new_err)?;
-
     if emit_only {
         use crate::kernel_builder::pipeline::{PipelineConfig, PipelineContext};
 
@@ -1117,11 +1122,8 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     let forced_shifts_set: Option<std::collections::HashSet<usize>> =
         forced_shifts.map(|v| v.into_iter().collect());
     let force_zero_gap = force_zero_gap.unwrap_or(false);
-    // Off by default: elimination is buggy (scalar liveness not extended when shifted ALU reads it).
-    let enable_vbroadcast_elimination = enable_vbroadcast_elimination.unwrap_or(false);
     let asap_alap_tightening = crate::cpsat_scheduler::AsapAlapTightening::from_str(asap_alap_tightening)
         .map_err(|e| pyo3::exceptions::PyValueError::new_err(e))?;
-    let enable_scratch_tightening = enable_scratch_tightening.unwrap_or(false);
     let enable_cse_groups = enable_cse_groups.unwrap_or(true);
     let disable_optional_set: Option<HashSet<OptionalConstraintGroup>> =
         optional_constraint_groups_to_disable.map(|v| v.into_iter().map(|p| p.inner).collect());
@@ -1131,7 +1133,6 @@ pub fn build_tick_tock_kernel_ssa<'py>(
                 cpsat_time_limit,
                 verbose,
                 enable_valu_shift,
-                enable_vbroadcast_elimination,
                 per_section_optimize_secs,
                 forced_shifts_set,
                 const_choice_mode,
@@ -1139,12 +1140,9 @@ pub fn build_tick_tock_kernel_ssa<'py>(
                 valu_shift_mode,
                 force_zero_gap,
                 asap_alap_tightening,
-                enable_scratch_tightening,
                 symmetry_precedence_integrated,
-                precedence_neutral_horizon,
                 disable_optional_set,
                 enable_cse_groups,
-                enable_bulk_move,
             )
             .map_err(|e| kernel_build_error_to_py("SSA CP-SAT build failed", e))?
     } else {

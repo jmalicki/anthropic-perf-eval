@@ -1,6 +1,6 @@
 # CP-SAT precedence compaction
 
-Full-kernel CP-SAT models use precedence compaction by default. Use `--no-cpsat-compact-precedence` to inspect the original rows or compare solver behavior. The positive CLI flag is `--cpsat-compact-precedence`. Python and Rust tuning APIs use `compact_precedence`, and the effective value appears in `run_options.cpsat_tuning`. [CLI options](../kernel_build_args.py#L905), [Rust tuning field](../scheduler_rs/src/cpsat_scheduler/config.rs#L367).
+Full-kernel CP-SAT models use precedence compaction by default. Use `--debug-ablation no-cpsat-compact-precedence` to inspect the original rows or compare solver behavior. Both legacy spellings `--no-cpsat-compact-precedence` and `--cpsat-compact-precedence` still work. Python and Rust tuning APIs use `compact_precedence`, and the effective value appears in `run_options.cpsat_tuning`. [CLI options](../kernel_build_args.py), [Rust tuning field](../scheduler_rs/src/debug_ablations.rs).
 
 The native builder runs the rewrite after its last use of constraint handles, immediately before protobuf export and solve. Per-section feasibility models and window probes keep their original constraints. In a two-round, 16-item window probe, both exported models were byte-identical with the switch enabled and disabled. [Native call site](../scheduler_rs/src/cpsat_scheduler/model.rs#L4627).
 

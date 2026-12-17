@@ -235,15 +235,18 @@ On the reduced ten-select test in `boolean_select_fma.rs`, both arms start with 
 
 Eligible whole-kernel solves automatically use FLOW weight 4, one-cycle startup and drain windows, and the terminal store proof. This applies with or without structural groups. Use `--greedy-alt-policy tag` to offer the groups on the 883 plan. The tagging policy remains opt-in.
 
-Use `--debug-ablation` for controlled comparisons. Each value changes only the indicated bounds on an otherwise eligible solve.
+Use `--debug-ablation` for controlled comparisons. Repeat it to combine controls on an eligible solve. For example, `--debug-ablation disable-issue-flow --debug-ablation disable-makespan-floor` keeps arithmetic windows while removing mixed FLOW rows and the static floor.
 
 | Value | Effect |
 |---|---|
 | `disable-pooled-issue` | Remove the new pooled and terminal store rows, retaining the original static floor. |
 | `disable-makespan-floor` | Omit the original static floor only. |
-| `disable-makespan-bounds` | Omit both families to reproduce earlier archived models. |
-| `disable-issue-windows` | Keep the original floor and whole-calendar pooling. |
-| `disable-issue-windows-and-flow` | Keep the original floor and whole-calendar arithmetic pooling alone. |
+| `disable-makespan-bounds` | Shorthand for `disable-makespan-floor` and `disable-pooled-issue`. |
+| `disable-issue-windows` | Remove issue windows and keep whole-calendar pooling. |
+| `disable-issue-flow` | Remove mixed FLOW rows from both whole-calendar and windowed pooling. |
+| `disable-issue-windows-and-flow` | Shorthand for `disable-issue-windows` and `disable-issue-flow`. |
+
+The schedule records these bounds choices in `run_options.cpsat_tuning.debug_ablation`. This is `null` by default, a string for a single name, or an array for combinations. Equivalent pairs use their historical shorthand. Repeating the same choice has no further effect.
 
 The [pooled issue rows](research/joint-bias-model/native-pooling.md) count one unit per ALU issue, eight per VALU and the configured weight per FLOW. Each of the 56 address groups can exchange one VALU for two extra FLOW issues. Weight four gives both forms the same price once their shared setup is counted. The individual engine constraints still enforce the actual slot limits.
 

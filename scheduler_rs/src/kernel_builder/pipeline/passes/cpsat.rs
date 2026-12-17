@@ -51,7 +51,7 @@ impl Pass for CpSatSchedulePass {
             .map(|boundary| boundary.live_ins.iter().map(|(&value, info)| (value, info.ready)).collect());
 
         // Build CP-SAT config
-        let mut cpsat_config = cpsat_pipeline_config.to_full_kernel_config(scratch_budget);
+        let mut cpsat_config = ctx.config.to_full_kernel_config(scratch_budget);
         cpsat_config.enable_valu_shift = enable_valu_shift;
         cpsat_config.scratch_pools = ctx.config.compiler.scratch_model.is_pools();
 

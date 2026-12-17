@@ -2280,7 +2280,6 @@ fn test_split_shift_ignored_when_cpsat_follows() {
             120.0, // time limit
             false, // verbose
             true,  // enable_valu_shift
-            false, // enable_vbroadcast_elimination
             None,  // per_section_optimize_secs
             None,  // forced_shifts
             ConstChoiceMode::Optimize,
@@ -2288,12 +2287,9 @@ fn test_split_shift_ignored_when_cpsat_follows() {
             ValuShiftMode::Optimize,
             false, // force_zero_gap
             crate::cpsat_scheduler::AsapAlapTightening::Energetic,
-            false, // enable_scratch_tightening
             false, // symmetry_precedence_integrated
-            false, // precedence_neutral_horizon
             None,  // disable_optional_constraint_groups
             true,  // enable_cse_groups
-            false, // enable_bulk_move
         )
         .expect("CP-SAT accepts the greedy hint");
     assert!(!result.budget_exceeded);
@@ -2327,7 +2323,6 @@ fn test_split_shift_hint_reaches_cpsat() {
             600.0, // time limit (backstop)
             false, // verbose
             true,  // enable_valu_shift
-            false, // enable_vbroadcast_elimination
             None,  // per_section_optimize_secs
             None,  // forced_shifts
             ConstChoiceMode::Optimize,
@@ -2335,12 +2330,9 @@ fn test_split_shift_hint_reaches_cpsat() {
             ValuShiftMode::Optimize,
             false, // force_zero_gap
             crate::cpsat_scheduler::AsapAlapTightening::Energetic,
-            false, // enable_scratch_tightening
             false, // symmetry_precedence_integrated
-            false, // precedence_neutral_horizon
             None,  // disable_optional_constraint_groups
             true,  // enable_cse_groups
-            false, // enable_bulk_move
         )
         .expect("CP-SAT accepts the split-shift hint");
     assert!(!result.budget_exceeded);
@@ -2483,9 +2475,9 @@ fn test_greedy_budget_policy_only_matches_standalone() {
     assert_eq!(ctx.greedy_budget(), standalone);
     assert_eq!(ctx.cpsat_scratch_budget(), 256);
 
-    ctx.config.bounds.greedy_use_full_bounds = true;
+    ctx.config.compiler.debug_ablations.greedy_use_full_bounds = true;
     assert_eq!(ctx.greedy_budget(), 252);
-    ctx.config.bounds.greedy_use_full_bounds = false;
+    ctx.config.compiler.debug_ablations.greedy_use_full_bounds = false;
     ctx.config.compiler.cpsat_greedy_policy_bounds = false;
     assert_eq!(ctx.greedy_budget(), 252);
     ctx.config.compiler.cpsat_greedy_policy_bounds = true;
@@ -2549,7 +2541,7 @@ fn test_scratch_settings_budgets() {
     use crate::kernel_builder::config::{CompilerConfig, UNBOUNDED_SCRATCH_WORDS};
     let mut compiler = CompilerConfig::default();
     assert_eq!(compiler.scratch_size, SCRATCH_BUDGET_HW);
-    assert!(compiler.cpsat_scratch_constraint);
+    assert!(!compiler.debug_ablations.disable_scratch_constraint);
     assert!(!compiler.is_relaxed_scratch());
     assert_eq!(compiler.effective_scratch_budget(true), SCRATCH_BUDGET_HW - 1);
     assert_eq!(compiler.cpsat_scratch_budget(true), SCRATCH_BUDGET_HW - 1);
@@ -2562,7 +2554,7 @@ fn test_scratch_settings_budgets() {
     assert_eq!(compiler.cpsat_scratch_budget(false), 3072);
 
     compiler.scratch_size = UNBOUNDED_SCRATCH_WORDS;
-    compiler.cpsat_scratch_constraint = false;
+    compiler.debug_ablations.disable_scratch_constraint = true;
     assert!(compiler.is_relaxed_scratch());
     assert_eq!(compiler.cpsat_scratch_budget(true), 0, "0 = no scratch section in the model");
     assert_eq!(compiler.effective_scratch_budget(true), UNBOUNDED_SCRATCH_WORDS - 1);
@@ -2619,7 +2611,7 @@ fn cpsat_with_scratch(scratch_size: usize, scratch_constraint: bool) -> SsaSched
         ..Default::default()
     };
     config.compiler.scratch_size = scratch_size;
-    config.compiler.cpsat_scratch_constraint = scratch_constraint;
+    config.compiler.debug_ablations.disable_scratch_constraint = !scratch_constraint;
     let mut builder = SsaTickTockKernelBuilder::new(config);
     builder.cpsat_deterministic_time = Some(2.0);
     builder
@@ -2627,7 +2619,6 @@ fn cpsat_with_scratch(scratch_size: usize, scratch_constraint: bool) -> SsaSched
             120.0, // time limit
             false, // verbose
             true,  // enable_valu_shift
-            false, // enable_vbroadcast_elimination
             None,  // per_section_optimize_secs
             None,  // forced_shifts
             ConstChoiceMode::Optimize,
@@ -2635,12 +2626,9 @@ fn cpsat_with_scratch(scratch_size: usize, scratch_constraint: bool) -> SsaSched
             ValuShiftMode::Optimize,
             false, // force_zero_gap
             crate::cpsat_scheduler::AsapAlapTightening::Energetic,
-            false, // enable_scratch_tightening
             false, // symmetry_precedence_integrated
-            false, // precedence_neutral_horizon
             None,  // disable_optional_constraint_groups
             true,  // enable_cse_groups
-            false, // enable_bulk_move
         )
         .unwrap_or_else(|e| panic!("CP-SAT with scratch_size={} failed: {}", scratch_size, e))
 }
@@ -2691,7 +2679,6 @@ fn test_repaired_hint_keeps_greedy_bounds() {
             120.0, // time limit
             false, // verbose
             true,  // enable_valu_shift
-            false, // enable_vbroadcast_elimination
             None,  // per_section_optimize_secs
             None,  // forced_shifts
             ConstChoiceMode::Optimize,
@@ -2699,12 +2686,9 @@ fn test_repaired_hint_keeps_greedy_bounds() {
             ValuShiftMode::Optimize,
             false, // force_zero_gap
             crate::cpsat_scheduler::AsapAlapTightening::Energetic,
-            false, // enable_scratch_tightening
             false, // symmetry_precedence_integrated
-            false, // precedence_neutral_horizon
             None,  // disable_optional_constraint_groups
             true,  // enable_cse_groups
-            false, // enable_bulk_move
         )
         .expect("per-section repair fits the greedy schedule into 166 words");
 
@@ -2742,7 +2726,6 @@ fn test_invalid_pressure_threshold_rejected_by_builder() {
                 10.0,
                 false,
                 true,
-                false,
                 None,
                 None,
                 ConstChoiceMode::Optimize,
@@ -2751,11 +2734,8 @@ fn test_invalid_pressure_threshold_rejected_by_builder() {
                 false,
                 crate::cpsat_scheduler::AsapAlapTightening::Energetic,
                 false,
-                false,
-                false,
                 None,
                 true,
-                false,
             )
             .expect_err("NaN threshold must be rejected");
         assert!(format!("{:?}", error).contains("pressure_inflation_threshold"), "{:?}", error);
@@ -4356,11 +4336,12 @@ fn test_cpsat_two_phase_hint_schedule_within_budget() {
     let config = KernelConfig::new(5, 63, 64, 4);
     let mut builder = SsaTickTockKernelBuilder::new(config);
     use crate::cpsat_scheduler::{ConstChoiceMode, SelectChoiceMode, ValuShiftMode};
+    builder.config.compiler.debug_ablations.enable_vbroadcast_elimination = true;
+    builder.config.compiler.debug_ablations.enable_bulk_move = true;
     let result = builder.build_and_schedule_cpsat(
         120.0, // Time limit when run with --ignored; model has ConstChoice ALU-derived options
         false, // verbose
         true,  // enable_valu_shift
-        true,  // enable_vbroadcast_elimination
         None,  // per_section_optimize_secs
         None,  // forced_shifts
         ConstChoiceMode::Optimize,
@@ -4368,12 +4349,9 @@ fn test_cpsat_two_phase_hint_schedule_within_budget() {
         ValuShiftMode::Optimize,
         false, // force_zero_gap
         crate::cpsat_scheduler::AsapAlapTightening::None,
-        false, // enable_scratch_tightening
         false, // symmetry_precedence_integrated
-        false, // precedence_neutral_horizon
         None,  // disable_optional_constraint_groups
         true,  // enable_cse_groups
-        true,  // enable_bulk_move
     );
     assert!(
         result.is_ok(),
@@ -4527,11 +4505,11 @@ fn test_depth4_cpsat() {
         ..Default::default()
     };
     let mut builder = SsaTickTockKernelBuilder::new(config);
+    builder.config.compiler.debug_ablations.enable_bulk_move = true;
     let result = builder.build_and_schedule_cpsat(
         120.0, // time limit
         false, // verbose
         false, // enable_valu_shift (simpler for small test)
-        false, // enable_vbroadcast_elimination
         None,  // per_section_optimize_secs
         None,  // forced_shifts
         ConstChoiceMode::Optimize,
@@ -4539,12 +4517,9 @@ fn test_depth4_cpsat() {
         ValuShiftMode::Optimize,
         false, // force_zero_gap
         crate::cpsat_scheduler::AsapAlapTightening::None,
-        false, // enable_scratch_tightening
         false, // symmetry_precedence_integrated
-        false, // precedence_neutral_horizon
         None,  // disable_optional_constraint_groups
         true,  // enable_cse_groups
-        true,  // enable_bulk_move
     );
     assert!(
         result.is_ok(),
@@ -4586,7 +4561,6 @@ fn test_makespan_rows_keep_the_greedy_hint() {
             20.0,  // time limit
             false, // verbose
             true,  // enable_valu_shift
-            false, // enable_vbroadcast_elimination
             None,
             None,
             ConstChoiceMode::Optimize,
@@ -4595,11 +4569,8 @@ fn test_makespan_rows_keep_the_greedy_hint() {
             false,
             AsapAlapTightening::Energetic,
             false,
-            false,
-            false,
             None,
             true,  // enable_cse_groups
-            false, // enable_bulk_move
         );
         assert!(result.is_ok(), "{}r/{}: {:?}", rounds, batch, result.err());
     }

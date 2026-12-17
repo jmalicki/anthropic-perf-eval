@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::address_assign::AddressAssignmentResult;
 use crate::cpsat_scheduler::OptionalConstraintGroup;
-use crate::types::{Engine, MachineConfig, Op, Opcode, Operand, SsaId, SsaOp, UsageAccounting, VReg};
+use crate::types::{Engine, Op, Opcode, Operand, SsaId, SsaOp, UsageAccounting, VReg};
 use crate::types::SlotVal;
 
 use super::config::{fma_multiplier, AccessEncoding, KernelConfig};
@@ -173,9 +173,6 @@ pub struct SsaTickTockKernelBuilder {
     /// Switchable CP-SAT configuration for the full-kernel solve (workers, search mode, ...).
     /// The default leaves the model and the solver parameters as they were. Set after `new()`.
     pub cpsat_tuning: crate::cpsat_scheduler::CpsatTuning,
-    /// Timeline of the CP-SAT scratch cumulative (default `Phase`). Set before
-    /// `build_and_schedule_cpsat`; applies to the per-section and full-kernel solves.
-    pub cpsat_scratch_time: crate::cpsat_scheduler::ScratchTime,
     /// Individually forced shifts for `build_and_schedule_greedy` (ops that must run as 8
     /// scalar ALU ops); `build_and_schedule_cpsat` takes them as an argument. Set after `new()`.
     pub greedy_forced_shifts: Option<HashSet<usize>>,
@@ -839,7 +836,6 @@ impl SsaTickTockKernelBuilder {
             cpsat_deterministic_time: None,
             origin_certificate: None,
             cpsat_tuning: crate::cpsat_scheduler::CpsatTuning::default(),
-            cpsat_scratch_time: crate::cpsat_scheduler::ScratchTime::default(),
             greedy_forced_shifts: None,
             greedy_valu_shift_mode: crate::cpsat_scheduler::ValuShiftMode::Optimize,
             subprogram: None,
@@ -1014,7 +1010,7 @@ impl SsaTickTockKernelBuilder {
             .map_err(KernelBuilderError::Other)?;
         let program = self.build_checked()?;
 
-        let mut config = PipelineConfig {
+        let config = PipelineConfig {
             compiler: super::config::CompilerConfig {
                 enable_valu_shift,
                 transform_batch_size: Some(self.config.spec.batch_size),
@@ -1032,7 +1028,6 @@ impl SsaTickTockKernelBuilder {
             valu_shift_mode: self.greedy_valu_shift_mode,
             ..Default::default()
         };
-        config.bounds.greedy_use_full_bounds = self.config.compiler.greedy_use_full_bounds;
 
         let mut ctx = PipelineContext::new(program, config);
         ctx.tree_access = self.take_tree_access_transform_input();
@@ -1079,7 +1074,7 @@ impl SsaTickTockKernelBuilder {
             return Err(error);
         }
 
-        if ctx.config.compiler.verify_same_cycle_scratch {
+        if !ctx.config.compiler.debug_ablations.skip_scratch_conflict_check {
             if let Some(ref ops) = ctx.lowered_ops {
                 let debug_ctx = ctx.address_result.as_ref().map(|ar| {
                     let shifted_alu_cycles: HashMap<SsaId, Vec<i32>> = ctx
@@ -1117,7 +1112,6 @@ impl SsaTickTockKernelBuilder {
         time_limit_secs: f64,
         verbose: bool,
         enable_valu_shift: bool,
-        enable_vbroadcast_elimination: bool,
         per_section_optimize_secs: Option<f64>,
         forced_shifts: Option<HashSet<usize>>,
         const_choice_mode: crate::cpsat_scheduler::ConstChoiceMode,
@@ -1125,12 +1119,9 @@ impl SsaTickTockKernelBuilder {
         valu_shift_mode: crate::cpsat_scheduler::ValuShiftMode,
         force_zero_gap: bool,
         asap_alap_tightening: crate::cpsat_scheduler::AsapAlapTightening,
-        enable_scratch_tightening: bool,
         symmetry_precedence_integrated: bool,
-        precedence_neutral_horizon: bool,
         disable_optional_constraint_groups: Option<std::collections::HashSet<OptionalConstraintGroup>>,
         enable_cse_groups: bool,
-        enable_bulk_move: bool,
     ) -> Result<SsaScheduleResult, KernelBuilderError> {
         #[cfg(not(feature = "cpsat"))]
         return Err(KernelBuilderError::Other("CP-SAT not available: compile with --features cpsat".to_string()));
@@ -1165,6 +1156,7 @@ impl SsaTickTockKernelBuilder {
 
         // Build SSA program and create pipeline context
         let program = self.build_checked()?;
+        let debug_ablations = self.config.compiler.debug_ablations;
         let config = PipelineConfig {
             compiler: super::config::CompilerConfig {
                 enable_valu_shift,
@@ -1177,18 +1169,14 @@ impl SsaTickTockKernelBuilder {
             greedy_verbose: verbose,
             bounds: BoundsConfig {
                 asap_alap_tightening,
-                enable_scratch_tightening,
                 symmetry_precedence_integrated,
-                precedence_neutral_horizon,
                 enable_capacity_deferral: true,
-                greedy_use_full_bounds: false, // CP-SAT path uses Full via is_cpsat_pipeline
             },
             cpsat: Some(CpSatPipelineConfig {
                 time_limit_secs,
                 deterministic_time_limit: self.cpsat_deterministic_time,
                 tuning: self.cpsat_tuning.clone(),
                 verbose,
-                enable_vbroadcast_elimination,
                 per_section_optimize_secs,
                 forced_shifts: forced_shifts.clone(),
                 const_choice_mode,
@@ -1196,13 +1184,9 @@ impl SsaTickTockKernelBuilder {
                 valu_shift_mode,
                 force_zero_gap,
                 asap_alap_tightening,
-                enable_scratch_tightening,
                 symmetry_precedence_integrated,
-                precedence_neutral_horizon,
                 disable_optional_constraint_groups,
                 enable_cse_groups,
-                enable_bulk_move,
-                scratch_time: self.cpsat_scratch_time,
             }),
             ..Default::default()
         };
@@ -1437,7 +1421,7 @@ impl SsaTickTockKernelBuilder {
             };
         }
         let budget_result =
-            budget_or_export!(ctx.greedy_section_check(effective_budget, self.cpsat_scratch_time));
+            budget_or_export!(ctx.greedy_section_check(effective_budget, debug_ablations.scratch_time));
         ctx.section_check_peak = budget_result.section_peaks.iter().copied().max();
         let n_exceeding: usize = budget_result
             .section_exceeds_budget
@@ -1535,7 +1519,7 @@ impl SsaTickTockKernelBuilder {
                         effective_budget,
                         Some(&greedy_select_fma_ops),
                         Some(&section_select_fma_overrides),
-                        self.cpsat_scratch_time,
+                        debug_ablations.scratch_time,
                         &section_liveness!(),
                     )).section_peaks[k])
                 } else {
@@ -1679,10 +1663,17 @@ impl SsaTickTockKernelBuilder {
                     select_choice_mode,
                     scratch_budget: effective_budget,
                     scratch_pools: ctx.config.compiler.scratch_model.is_pools(),
-                    scratch_time: self.cpsat_scratch_time,
+                    // Section solves share the scratch timeline only.
+                    debug_ablations: crate::debug_ablations::DebugAblations {
+                        scratch_time: debug_ablations.scratch_time,
+                        ..Default::default()
+                    },
                     model_name: Some(format!("section_{}_feasibility", k)),
                     tuning: crate::cpsat_scheduler::CpsatTuning {
-                        compact_precedence: false,
+                        debug_ablations: crate::debug_ablations::CpsatDebugAblations {
+                            compact_precedence: false,
+                            ..Default::default()
+                        },
                         ..Default::default()
                     },
                     ..Default::default()
@@ -1824,7 +1815,7 @@ impl SsaTickTockKernelBuilder {
                         effective_budget,
                         Some(&greedy_select_fma_ops),
                         Some(&section_select_fma_overrides),
-                        self.cpsat_scratch_time, &section_liveness!(),
+                        debug_ablations.scratch_time, &section_liveness!(),
                     ));
                     let after_peak = after_budget.section_peaks[k];
                     let delta_cycles = seg_result.makespan as i32 - greedy_section_makespan;
@@ -1857,7 +1848,7 @@ impl SsaTickTockKernelBuilder {
             &ctx.ops, effective_budget,
             Some(&greedy_select_fma_ops),
             Some(&section_select_fma_overrides),
-            self.cpsat_scratch_time, &section_liveness!(),
+            debug_ablations.scratch_time, &section_liveness!(),
         ));
         if let Some((sec, peak)) = post_merge_budget
             .section_peaks.iter().enumerate()
@@ -1883,7 +1874,7 @@ impl SsaTickTockKernelBuilder {
         let hint_makespan = greedy_hints.iter().copied().max().map(|c| c + 1).unwrap_or(0);
         let effective_budget_hint = effective_budget;
         let hint_peak = budget_or_export!(section_budget(
-            &ctx.ops, effective_budget_hint, Some(&current_select_fma), None, self.cpsat_scratch_time, &section_liveness!(),
+            &ctx.ops, effective_budget_hint, Some(&current_select_fma), None, debug_ablations.scratch_time, &section_liveness!(),
         )).section_peaks.iter().copied().max().unwrap_or(0);
 
         if hint_peak > effective_budget {
@@ -1909,33 +1900,9 @@ impl SsaTickTockKernelBuilder {
         }
 
         // Build full-kernel CP-SAT config
-        let cpsat_cfg = ctx.config.cpsat.as_ref().unwrap();
-        let cpsat_config = SsaCpsatConfig {
-            time_limit_secs,
-            deterministic_time_limit: cpsat_cfg.deterministic_time_limit,
-            tuning: cpsat_cfg.tuning.clone(),
-            verbose,
-            stop_after_first_solution: false,
-            enable_valu_shift,
-            enable_vbroadcast_elimination,
-            // 0 = no scratch section in the model (--no-scratch-constraint).
-            scratch_budget: ctx.config.compiler.cpsat_scratch_budget(ctx.zero_vreg.is_some()),
-            scratch_pools: ctx.config.compiler.scratch_model.is_pools(),
-            scratch_time: cpsat_cfg.scratch_time,
-            model_name: Some("full_kernel_optimization".to_string()),
-            machine: MachineConfig::default(),
-            const_choice_mode,
-            select_choice_mode,
-            valu_shift_mode,
-            force_zero_gap,
-            asap_alap_tightening,
-            enable_scratch_tightening,
-            symmetry_precedence_integrated: cpsat_cfg.symmetry_precedence_integrated,
-            precedence_neutral_horizon: cpsat_cfg.precedence_neutral_horizon,
-            disable_optional_constraint_groups: cpsat_cfg.disable_optional_constraint_groups.clone(),
-            ..Default::default()
-        };
-
+        let mut cpsat_config = ctx.config.to_full_kernel_config(ctx.cpsat_scratch_budget());
+        cpsat_config.enable_valu_shift = enable_valu_shift;
+        cpsat_config.scratch_pools = ctx.config.compiler.scratch_model.is_pools();
         let full_kernel_scratch_budget = cpsat_config.scratch_budget;
         let greedy_budget_exceeded = greedy_budget_exceeded
             || (full_kernel_scratch_budget > 0 && ctx.greedy_metrics.peak_live > full_kernel_scratch_budget);
@@ -2202,11 +2169,10 @@ impl SsaTickTockKernelBuilder {
             ctx.transform_sites.push(("broadcast-reload-offers".into(), count));
             count
         };
-        let force_broadcast_reload = ctx.config.compiler.force_broadcast_reload;
-        if force_broadcast_reload && broadcast_reload_offers == 0 {
+        if debug_ablations.force_broadcast_reload && broadcast_reload_offers == 0 {
             return Err(KernelBuilderError::Other("no certified broadcast reload window for the forced control".into()));
         }
-        let fixed_broadcast_reloads = force_broadcast_reload.then(|| vec![1; broadcast_reload_offers]);
+        let fixed_broadcast_reloads = debug_ablations.force_broadcast_reload.then(|| vec![1; broadcast_reload_offers]);
 
         if cpsat_config.tuning.affine_displacement_choice {
             if window_probe_spec.is_some() {
@@ -2271,7 +2237,7 @@ impl SsaTickTockKernelBuilder {
             &ctx.ops,
             cpsat_config,
             SsaCpsatHints {
-                greedy_hints: (!force_broadcast_reload).then_some(greedy_hints.as_slice()),
+                greedy_hints: (!debug_ablations.force_broadcast_reload).then_some(greedy_hints.as_slice()),
                 shift_hints,
                 shifted_lane_cycle_hints: split_shift_lane_hints,
                 forced_shifts: forced_shifts_ref,
@@ -2487,6 +2453,11 @@ impl SsaTickTockKernelBuilder {
                 .map(|stats| (stats, cpsat_result.status)),
         });
 
+        // Match the pipeline pass order without adding a pass to ordinary builds.
+        if debug_ablations.enable_bulk_move {
+            run_pass_with_error_export!(&mut ctx, &super::pipeline::passes::BulkMoveCompactionPass);
+        }
+
         // Final passes: Filter → Assign → Lower
         run_pass_with_error_export!(&mut ctx, &FilterDeadStoresPass);
         ctx.compute_accounting();
@@ -2529,7 +2500,7 @@ impl SsaTickTockKernelBuilder {
         run_pass_with_error_export!(&mut ctx, &LowerToOpsPass);
 
         // Verify no two ops in the same cycle write overlapping scratch (default on; CLI --no-verify-scratch-conflict to disable).
-        if ctx.config.compiler.verify_same_cycle_scratch {
+        if !ctx.config.compiler.debug_ablations.skip_scratch_conflict_check {
             if let Some(ref ops) = ctx.lowered_ops {
                 let debug_ctx = ctx.address_result.as_ref().map(|ar| {
                     let shifted_alu_cycles: HashMap<SsaId, Vec<i32>> = ctx

@@ -794,7 +794,7 @@ mod tests {
             let original_effects = effects(&original);
             let mut solve = schedule_ssa_cpsat(
                 &ctx.ops,
-                ctx.config.cpsat.as_ref().unwrap().to_full_kernel_config(ctx.cpsat_scratch_budget()),
+                ctx.config.to_full_kernel_config(ctx.cpsat_scratch_budget()),
                 SsaCpsatHints {
                     vector_group_lanes: Some(&ctx.vector_group_lanes),
                     zero_reserved: true,
@@ -1122,7 +1122,7 @@ mod tests {
             let budget = ctx.cpsat_scratch_budget();
             let mut solve = schedule_ssa_cpsat(
                 &ctx.ops,
-                ctx.config.cpsat.as_ref().unwrap().to_full_kernel_config(budget),
+                ctx.config.to_full_kernel_config(budget),
                 SsaCpsatHints {
                     vector_group_lanes: Some(&ctx.vector_group_lanes),
                     zero_reserved: ctx.zero_vreg.is_some(),

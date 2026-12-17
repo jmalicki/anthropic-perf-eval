@@ -2411,6 +2411,7 @@ impl PressureThresholds {
 /// what ops are emitted, only how they're scheduled/optimized.
 #[derive(Debug, Clone)]
 pub struct CompilerConfig {
+    pub debug_ablations: crate::debug_ablations::DebugAblations,
     /// Enable VALU→ALU shifting during scheduling
     pub enable_valu_shift: bool,
     /// Enable SSA dead code elimination before scheduling.
@@ -2420,14 +2421,8 @@ pub struct CompilerConfig {
     /// Controls how the scheduler reacts to rising scratch (register) pressure.
     /// See `ssa_greedy::pressure_policy` module for details.
     pub scheduling_pressure_policy: PressurePolicyKind,
-    /// After lowering, verify no two ops in the same cycle write overlapping scratch (return Err so
-    /// export_partial_result_on_error can run). Default true. Disable via CLI --no-verify-scratch-conflict for debugging.
-    pub verify_same_cycle_scratch: bool,
     /// Export a partially scheduled program after an error in ordinary builds.
     pub export_error_json: bool,
-    /// When true with greedy-only, use Full bounds (ASAP deferral, clamping, capacity deferral).
-    /// Used for comparing PolicyOnly vs Full greedy (feasibility investigation).
-    pub greedy_use_full_bounds: bool,
     // === Hint passes (run after GreedySchedule; overwrite greedy_decisions only) ===
     /// When true, run ConstChoice hint pass after greedy: set add_imm where Flow has slack and Load is tight.
     /// Off by default. When enabled, greedy uses fixed default for ConstChoice so the pass owns the decision.
@@ -2471,11 +2466,6 @@ pub struct CompilerConfig {
     /// ones are the relaxed-scratch reference and do not run on the real machine (see
     /// `is_relaxed_scratch` and docs/RELAXED_SCRATCH_REFERENCE.md).
     pub scratch_size: usize,
-    /// Whether the CP-SAT model contains the scratch cumulative and liveness intervals (default
-    /// true). False drops them, so the model has no scratch constraint at all; the greedy and the
-    /// allocator still use `scratch_size`, which should then be large
-    /// (`UNBOUNDED_SCRATCH_WORDS`).
-    pub cpsat_scratch_constraint: bool,
     /// What the scratch budget bounds in both schedulers (default: `Words`).
     pub scratch_model: ScratchModel,
     /// With `greedy_split_shift` and CP-SAT: keep the greedy's split shifts and hint CP-SAT
@@ -2584,8 +2574,6 @@ pub struct CompilerConfig {
     pub relax_dead_sink_waw: bool,
     /// Offer a certified shared-window scalar broadcast alternative to whole-kernel CP-SAT.
     pub broadcast_reload_limit: usize,
-    /// Select every certified staged form in an explicit experimental control.
-    pub force_broadcast_reload: bool,
     /// Permit tied, program-ordered real STORE slots in straight-line SSA.
     pub allow_ordered_store_ties: bool,
     /// Child selectors borrowing the bank and first route of a matched grandchild.
@@ -2886,12 +2874,11 @@ pub const UNBOUNDED_SCRATCH_WORDS: usize = 1 << 20;
 impl Default for CompilerConfig {
     fn default() -> Self {
         CompilerConfig {
+            debug_ablations: Default::default(),
             enable_valu_shift: true,
             enable_ssa_dce: true,
             scheduling_pressure_policy: PressurePolicyKind::default(),
-            verify_same_cycle_scratch: true,
             export_error_json: true,
-            greedy_use_full_bounds: false,
             enable_const_choice_hint_pass: false,
             enable_select_choice_hint_pass: false,
             enable_valu_shift_hint_pass: false,
@@ -2922,7 +2909,6 @@ impl Default for CompilerConfig {
             pressure_thresholds: PressureThresholds::default(),
             greedy_budget_headroom: 0,
             scratch_size: SCRATCH_SIZE,
-            cpsat_scratch_constraint: true,
             scratch_model: ScratchModel::default(),
             transforms: Vec::new(),
             early_branch_bit_groups: None,
@@ -2948,7 +2934,6 @@ impl Default for CompilerConfig {
             packet_child_exchanged_bank_sites: Vec::new(),
             relax_dead_sink_waw: false,
             broadcast_reload_limit: 0,
-            force_broadcast_reload: false,
             allow_ordered_store_ties: false,
             packet_child_shared_bank_sites: Vec::new(),
             packet_grandchild_bank_sites: None,
@@ -2970,7 +2955,7 @@ impl CompilerConfig {
     /// True when the scratch limit is relaxed beyond the machine's: a kernel built this way is
     /// an analysis reference, not a kernel for the real machine.
     pub fn is_relaxed_scratch(&self) -> bool {
-        self.scratch_size > SCRATCH_SIZE || !self.cpsat_scratch_constraint
+        self.scratch_size > SCRATCH_SIZE || self.debug_ablations.disable_scratch_constraint
     }
 
     /// Scratch words the schedulers may count as live: `scratch_size`, less the word reserved
@@ -2983,12 +2968,12 @@ impl CompilerConfig {
     }
 
     /// Scratch budget handed to a CP-SAT solve: `effective_scratch_budget`, or 0 (no scratch
-    /// section in the model) when `cpsat_scratch_constraint` is false.
+    /// section in the model) when `debug_ablations.disable_scratch_constraint` is set.
     ///
     /// # Arguments
     /// * `zero_vreg_reserved` - Address 0 is reserved for the zero register
     pub fn cpsat_scratch_budget(&self, zero_vreg_reserved: bool) -> usize {
-        if self.cpsat_scratch_constraint {
+        if !self.debug_ablations.disable_scratch_constraint {
             self.effective_scratch_budget(zero_vreg_reserved)
         } else {
             0

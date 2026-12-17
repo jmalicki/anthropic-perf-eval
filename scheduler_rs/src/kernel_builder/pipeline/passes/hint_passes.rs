@@ -167,7 +167,7 @@ impl Pass for ScheduleWithFixedChoicesPass {
         #[cfg(not(feature = "cpsat"))]
         let is_cpsat_pipeline = false;
         let use_full_bounds = (is_cpsat_pipeline && !ctx.config.compiler.cpsat_greedy_policy_bounds)
-            || ctx.config.bounds.greedy_use_full_bounds;
+            || ctx.config.compiler.debug_ablations.greedy_use_full_bounds;
 
         let bounds_usage = match ctx.bounds.as_ref() {
             Some(b) if use_full_bounds => GreedyBoundsUsage::Full { asap: &b.asap, alap: &b.alap },

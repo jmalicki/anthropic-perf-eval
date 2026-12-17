@@ -26,13 +26,15 @@ def test_help_views_exit_without_building(monkeypatch, capsys):
 
     full = show("--help", "all")
     assert "--cpsat-lane-model" in full and "--no-pause" in full
+    assert "--hint-passes" in full and "--cpsat-makespan-interval" in full and "--no-cse-groups" in full
+    assert "--hint-passes" not in common
     for output in (common, full):
         assert "--debug-ablation NAME" in output
-        assert "--hint-passes" not in output and "--cpsat-makespan-interval" not in output
+        assert "--bulk-move" not in output and "--force-broadcast-reload" not in output
         assert "disable-makespan-floor" not in output
 
     experiments = show("--debug-ablation", "help")
-    assert "disable-makespan-floor" in experiments and "hint-passes" in experiments
+    assert "disable-makespan-floor" in experiments and "disable-issue-flow" in experiments
     assert "no-scratch-constraint" in experiments and "invalid on the real machine" in experiments
 
 
@@ -46,26 +48,12 @@ def parser():
 @pytest.mark.parametrize(
     "name",
     [
-        "no-cpsat-horizon-max-latency",
-        "no-cpsat-horizon-num-ops",
+        "force-broadcast-reload",
         "no-cpsat-compact-precedence",
-        "cpsat-makespan-interval",
-        "cpsat-push-tasks-toward-start",
-        "cpsat-select-precedence-pairs",
-        "cpsat-fork-join-lags",
-        "cpsat-guarded-flow-service",
-        "cpsat-flow-pair-bound",
         "cpsat-scratch-cycle",
         "enable-scratch-tightening",
-        "symmetry-precedence-integrated",
         "precedence-neutral-horizon",
-        "no-cse-groups",
         "greedy-full-bounds",
-        "hint-passes",
-        "const-choice-hint-pass",
-        "select-choice-hint-pass",
-        "valu-shift-hint-pass",
-        "schedule-with-fixed-choices",
         "enable-eliminate-vbroadcast",
         "bulk-move",
         "no-verify-scratch-conflict",
@@ -81,37 +69,44 @@ def test_debug_ablation_matches_archived_invocation(parser, name):
     assert legacy[0] not in parser.format_help()
 
 
-def test_independent_ablations_compose_with_one_native_bound_selection(parser):
+def test_compiler_and_solver_ablations_compose(parser):
     args = parser.parse_args(
         [
+            "--hint-passes",
             "--debug-ablation",
-            "disable-pooled-issue",
+            "disable-makespan-floor",
             "--debug-ablation",
-            "hint-passes",
+            "enable-scratch-tightening",
             "--debug-ablation",
-            "disable-makespan-bounds",
+            "disable-issue-windows",
             "--debug-ablation",
             "no-cpsat-compact-precedence",
             "--debug-ablation",
             "cpsat-scratch-cycle",
+            "--debug-ablation",
+            "no-verify-scratch-conflict",
         ]
     )
     kwargs = args_to_build_kwargs(args, use_git_sha=False)
-    assert json.loads(kwargs["cpsat_tuning_json"]) == {
-        "debug_ablation": "disable-makespan-bounds",
+    tuning = json.loads(kwargs["cpsat_tuning_json"])
+    assert tuning == {
+        "debug_ablation": ["disable-makespan-floor", "disable-issue-windows"],
         "compact_precedence": False,
     }
     recorded = json.loads(kwargs["run_options_json"])
+    assert recorded["cpsat_tuning"]["debug_ablation"] == tuning["debug_ablation"]
+    assert kwargs["enable_scratch_tightening"] is recorded["enable_scratch_tightening"] is True
+    assert kwargs["verify_same_cycle_scratch"] is recorded["verify_same_cycle_scratch"] is False
     for field in ("enable_const_choice_hint_pass", "enable_select_choice_hint_pass", "enable_valu_shift_hint_pass"):
         assert kwargs[field] is recorded[field] is True
     assert kwargs["cpsat_scratch_time"] == recorded["cpsat_scratch_time"] == "cycle"
 
 
 def test_debug_ablation_uses_normal_validation_and_override_order(parser):
-    args = parser.parse_args(["--debug-ablation", "hint-passes", "--select-choice", "fma"])
-    with pytest.raises(ValueError, match="would overwrite"):
+    args = parser.parse_args(["--debug-ablation", "force-broadcast-reload"])
+    with pytest.raises(ValueError, match="requires a positive broadcast_reload_limit"):
         args_to_build_kwargs(args, use_git_sha=False)
-    enable = ["--cpsat-horizon-num-ops"]
-    disable = ["--debug-ablation", "no-cpsat-horizon-num-ops"]
-    assert parser.parse_args(disable + enable).cpsat_horizon_num_ops is True
-    assert parser.parse_args(enable + disable).cpsat_horizon_num_ops is False
+    enable = ["--cpsat-compact-precedence"]
+    disable = ["--debug-ablation", "no-cpsat-compact-precedence"]
+    assert parser.parse_args(disable + enable).cpsat_compact_precedence is True
+    assert parser.parse_args(enable + disable).cpsat_compact_precedence is False

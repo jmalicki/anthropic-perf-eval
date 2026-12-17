@@ -443,7 +443,7 @@ mod native {
     fn preserves_elimination_of_an_existing_broadcast_anchor() {
         let (mut ctx, _, _, [left, right]) = literal_fixture();
         ctx.config.compiler.enable_valu_shift = true;
-        ctx.config.cpsat.as_mut().unwrap().enable_vbroadcast_elimination = true;
+        ctx.config.compiler.debug_ablations.enable_vbroadcast_elimination = true;
         let reader =
             ctx.ops.iter().position(|op| op.opcode == Opcode::Vstore && op.srcs[1] == Operand::VReg(right)).unwrap();
         let id = ctx.ops.last().unwrap().id + 1;
@@ -489,7 +489,8 @@ mod native {
         };
         let mut config = PipelineConfig::default();
         config.compiler.enable_valu_shift = true;
-        config.cpsat = Some(CpSatPipelineConfig { enable_vbroadcast_elimination: true, ..Default::default() });
+        config.compiler.debug_ablations.enable_vbroadcast_elimination = true;
+        config.cpsat = Some(CpSatPipelineConfig::default());
         let mut ctx = PipelineContext::new(program, config);
         ctx.run_unplaced_pipeline(false).unwrap();
         assert_eq!(offer_shared(&mut ctx, &[None; VLEN], MemoryLayout::problem(0), &[], None, None).unwrap(), 0);
@@ -512,7 +513,7 @@ mod native {
                     }
                 };
                 let shared_id = forced.as_ref().map(|(helper, _)| ctx.ops[*helper].id);
-                let mut config = ctx.config.cpsat.as_ref().unwrap().to_full_kernel_config(ctx.cpsat_scratch_budget());
+                let mut config = ctx.config.to_full_kernel_config(ctx.cpsat_scratch_budget());
                 config.machine = ctx.config.machine.clone();
                 let mut result = schedule_ssa_cpsat(
                     &ctx.ops,

@@ -787,7 +787,6 @@ mod tests {
                 120.0,
                 false,
                 true,
-                false,
                 None,
                 None,
                 ConstChoiceMode::Optimize,
@@ -796,11 +795,8 @@ mod tests {
                 false,
                 AsapAlapTightening::Energetic,
                 false,
-                false,
-                false,
                 None,
                 true,
-                false,
             )
             .unwrap_or_else(|e| panic!("sub-program schedule failed: {}", e))
     }

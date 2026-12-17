@@ -263,6 +263,7 @@ impl std::fmt::Display for AsapAlapTightening {
 /// `MachineConfig { valu_slots: 1, alu_slots: 8, ..Default::default() }` to exercise shifting).
 #[derive(Debug, Clone)]
 pub struct SsaCpsatConfig {
+    pub debug_ablations: crate::debug_ablations::DebugAblations,
     /// Maximum solving time in seconds (default: 60.0)
     pub time_limit_secs: f64,
     /// Solve budget in CP-SAT deterministic time (the solver's own work counter). Unlike
@@ -283,9 +284,6 @@ pub struct SsaCpsatConfig {
     /// with capacity `N_s`, and `8 * N_v + N_s <= scratch_budget`. Address assignment always
     /// fits such a schedule (`address_assign::assign_two_pass`).
     pub scratch_pools: bool,
-    /// Timeline of the scratch cumulative: `Phase` (default, same-cycle reuse as address
-    /// assignment) or `Cycle` (the earlier overcount, for ablation).
-    pub scratch_time: super::config::ScratchTime,
     /// Optional name for the model (appears in solver log, e.g. "Presolved optimization model 'name'").
     pub model_name: Option<String>,
     /// Machine definition: slot capacities per engine per cycle. Default matches hardware (ALU 12, VALU 6, Load 2, Store 2, Flow 1).
@@ -296,23 +294,13 @@ pub struct SsaCpsatConfig {
     pub select_choice_mode: SelectChoiceMode,
     /// VALU shift: Optimize (solver chooses), ForceAlu, or ForceValu.
     pub valu_shift_mode: ValuShiftMode,
-    /// If true, allow eliminating vbroadcasts when all consumers are shifted to ALU (single scalar producer).
-    /// Only applies when enable_valu_shift is true. Default: true when enable_valu_shift is true.
-    pub enable_vbroadcast_elimination: bool,
     /// If true, force 0 integral gap for proven optimality (debugging only).
     /// Default: false (uses scale/3 gap limit for faster convergence).
     pub force_zero_gap: bool,
     /// ASAP/ALAP tightening mode: none, simple, symmetry-aware (default), or energetic.
     pub asap_alap_tightening: AsapAlapTightening,
-    /// If true, consider scratch constraints when tightening ASAP/ALAP bounds.
-    /// Can be used independently of asap_alap_tightening. Computes maximum scratch usage
-    /// over VReg lifetimes and tightens bounds to avoid cycles where scratch exceeds budget.
-    /// Default: false (test first, validate carefully).
-    pub enable_scratch_tightening: bool,
     /// Symmetry ordering: integrate precedence in tie-breaking (experimental).
     pub symmetry_precedence_integrated: bool,
-    /// Use precedence-neutral horizon (2x critical path) instead of greedy-based.
-    pub precedence_neutral_horizon: bool,
     /// If true, enable verbose logging of the precedence fixpoint repair pass.
     /// The fixpoint always runs after slot/scratch tightening to restore precedence consistency.
     /// This flag just controls whether to log the number of ASAP/ALAP changes.
@@ -332,6 +320,7 @@ pub struct SsaCpsatConfig {
 impl Default for SsaCpsatConfig {
     fn default() -> Self {
         Self {
+            debug_ablations: Default::default(),
             time_limit_secs: 60.0,
             deterministic_time_limit: None,
             verbose: true, // Default: show optimizer output
@@ -339,18 +328,14 @@ impl Default for SsaCpsatConfig {
             enable_valu_shift: false,
             scratch_budget: 1536, // Default hardware limit
             scratch_pools: false,
-            scratch_time: super::config::ScratchTime::default(),
             model_name: None,
             machine: MachineConfig::default(),
             const_choice_mode: ConstChoiceMode::default(),
             select_choice_mode: SelectChoiceMode::default(),
             valu_shift_mode: ValuShiftMode::default(),
-            enable_vbroadcast_elimination: false, // Set to true by caller when enable_valu_shift is true if desired
             force_zero_gap: false, // Default: use scale/3 gap limit for faster convergence
             asap_alap_tightening: AsapAlapTightening::Energetic, // Default: resource-aware heads and tails
-            enable_scratch_tightening: false, // Default: disabled for ablation studies
             symmetry_precedence_integrated: false,
-            precedence_neutral_horizon: false,
             debug_fix_precedence_bounds: false, // Default: disabled
             disable_optional_constraint_groups: HashSet::new(),
             hint_select_choice_vselect_by_default: true,
@@ -1429,7 +1414,7 @@ pub fn compute_ssa_asap_alap_bounds(
         current_alap = slot_alap;
     }
 
-    if config.enable_scratch_tightening && scratch_budget > 0 {
+    if config.debug_ablations.enable_scratch_tightening && scratch_budget > 0 {
         if let Some((scratch_asap, scratch_alap)) = tighten_asap_alap_by_scratch(
             ops,
             &current_asap,
@@ -1445,7 +1430,7 @@ pub fn compute_ssa_asap_alap_bounds(
 
     // After tightening, re-propagate precedence constraints to restore consistency.
     // Slot/scratch tightening is precedence-unaware, so it can violate precedence edges.
-    if config.asap_alap_tightening.enable_tightening() || config.enable_scratch_tightening {
+    if config.asap_alap_tightening.enable_tightening() || config.debug_ablations.enable_scratch_tightening {
         let (fixed_asap, fixed_alap) =
             fix_precedence_bounds_fixpoint(ops, &current_asap, &current_alap, &shiftable_set);
         current_asap = fixed_asap;

@@ -1420,7 +1420,14 @@ mod cpsat_tests {
         let forced_shifts = [reader.id].into();
         let result = solve_with_options(
             &offered,
-            SsaCpsatConfig { enable_valu_shift: true, enable_vbroadcast_elimination: true, ..Default::default() },
+            SsaCpsatConfig {
+                enable_valu_shift: true,
+                debug_ablations: crate::debug_ablations::DebugAblations {
+                    enable_vbroadcast_elimination: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
             SsaCpsatHints { forced_shifts: Some(&forced_shifts), ..Default::default() },
         );
         assert_eq!(result.makespan, 2);

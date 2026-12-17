@@ -247,22 +247,6 @@ impl CpsatLaneModel {
     }
 }
 
-/// Controlled comparisons selected by `--debug-ablation`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum DebugAblation {
-    /// Remove only the original static head/tail floor.
-    DisableMakespanFloor,
-    /// Remove the entire pooled family, including terminal store service.
-    DisablePooledIssue,
-    /// Reproduce models predating both automatic bounds.
-    DisableMakespanBounds,
-    /// Keep just the whole-calendar pooled rows and original floor.
-    DisableIssueWindows,
-    /// Keep just whole-calendar arithmetic pooling and the original floor.
-    DisableIssueWindowsAndFlow,
-}
-
 /// Extra makespan lower-bound rows (`CpsatTuning::makespan_rows`). See `makespan_rows.rs`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -395,9 +379,6 @@ pub struct CpsatTuning {
     /// the makespan of each cumulative (`DetectMakespan` in `linear_relaxation.cc`) and uses
     /// it in the energy relaxation and cuts. Adds no restriction: every task ends by `makespan`.
     pub makespan_interval: bool,
-    /// Remove difference rows implied by one or two retained rows in whole-kernel solves
-    /// (default: on). Section feasibility and window probes use the original rows.
-    pub compact_precedence: bool,
     /// `push_all_tasks_toward_start` ("Experimental code: specify if the objective pushes all
     /// tasks toward the start of the schedule"; used by `rcpsp_sat.py`).
     pub push_all_tasks_toward_start: bool,
@@ -423,8 +404,8 @@ pub struct CpsatTuning {
     pub probing_level: i32,
     /// Extra makespan lower-bound rows (default: floor). See [`MakespanRows`].
     pub makespan_rows: MakespanRows,
-    /// Controlled comparisons of the automatic redundant bounds.
-    pub debug_ablation: Option<DebugAblation>,
+    #[serde(flatten)]
+    pub debug_ablations: crate::debug_ablations::CpsatDebugAblations,
     /// Positive FLOW price in pooled arithmetic work (default 4).
     pub pooled_issue_flow_weight: i64,
     /// Positive width of the startup and drain windows (default 1).
@@ -633,7 +614,6 @@ impl Default for CpsatTuning {
             horizon_at_least_max_latency_path: true,
             horizon_at_least_num_ops: true,
             makespan_interval: false,
-            compact_precedence: true,
             push_all_tasks_toward_start: false,
             cumulative_propagators: Vec::new(),
             timetable_edge_finding_max_intervals: None,
@@ -642,7 +622,7 @@ impl Default for CpsatTuning {
             linearization_level: 2,
             probing_level: 2,
             makespan_rows: MakespanRows::default(),
-            debug_ablation: None,
+            debug_ablations: Default::default(),
             pooled_issue_flow_weight: 4,
             pooled_issue_window: 1,
             select_precedence_pairs: false,

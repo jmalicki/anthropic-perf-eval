@@ -518,8 +518,7 @@ def test_greedy_shift_policy_and_load_priority_flags():
     (["--greedy-select-overflow", "valu", "--select-choice", "vselect"], "--select-choice vselect owns"),
     (["--greedy-select-overflow", "valu", "--select-choice-hint-pass"], "hint pass"),
     (["--greedy-select-overflow", "valu", "--hint-passes"], "hint pass"),
-    (["--greedy-select-overflow", "valu", "--schedule-with-fixed-choices"],
-     "--debug-ablation schedule-with-fixed-choices owns"),
+    (["--greedy-select-overflow", "valu", "--schedule-with-fixed-choices"], "--schedule-with-fixed-choices owns"),
 ])
 def test_ignored_greedy_shape_combinations_are_errors(argv, message):
     """Options the greedy would silently ignore are rejected before anything is built (review
