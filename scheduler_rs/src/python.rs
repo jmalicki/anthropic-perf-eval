@@ -477,6 +477,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
     greedy_alt_policy: &str,
     window_contract_json: Option<&str>,
 ) -> PyResult<(Bound<'py, PyList>, Bound<'py, PyDict>)> {
+    use crate::kernel_builder::pipeline::passes::resolve_alt_groups::GreedyAltPolicy;
     use crate::kernel_builder::transform::address_forms::AddressFormKey;
     if force_broadcast_reload && broadcast_reload_limit == 0 {
         return Err(pyo3::exceptions::PyValueError::new_err("forced broadcast reload requires a positive offer limit"));
@@ -576,10 +577,7 @@ pub fn build_tick_tock_kernel_ssa<'py>(
         greedy_const_policy,
     )
     .map_err(pyo3::exceptions::PyValueError::new_err)?;
-    let greedy_alt_policy = crate::kernel_builder::pipeline::passes::resolve_alt_groups::GreedyAltPolicy::parse(
-        greedy_alt_policy,
-    )
-    .map_err(pyo3::exceptions::PyValueError::new_err)?;
+    let greedy_alt_policy = GreedyAltPolicy::parse(greedy_alt_policy).map_err(pyo3::exceptions::PyValueError::new_err)?;
     if window_contract_json.is_some() && !use_cpsat {
         return Err(pyo3::exceptions::PyValueError::new_err(
             "window_contract_json (--window-contract) runs CP-SAT windows: it needs use_cpsat=True",
@@ -590,7 +588,13 @@ pub fn build_tick_tock_kernel_ssa<'py>(
             "window_contract_json (--window-contract) cannot be combined with emit_only or subprogram_json",
         ));
     }
-    if use_cpsat && greedy_alt_policy != crate::kernel_builder::pipeline::passes::resolve_alt_groups::GreedyAltPolicy::Off {
+    if greedy_alt_policy == GreedyAltPolicy::Tag {
+        if !use_cpsat || emit_only || subprogram_json.is_some() || window_contract_json.is_some() {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "--greedy-alt-policy tag requires whole-kernel CP-SAT without emit_only, subprogram_json or --window-contract",
+            ));
+        }
+    } else if use_cpsat && greedy_alt_policy != GreedyAltPolicy::Off {
         return Err(pyo3::exceptions::PyValueError::new_err(
             "greedy_alt_policy (--greedy-alt-policy) is greedy-only: with CP-SAT the solver owns the alternative groups",
         ));

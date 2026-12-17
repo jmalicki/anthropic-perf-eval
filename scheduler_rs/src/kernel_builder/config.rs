@@ -2509,7 +2509,7 @@ pub struct CompilerConfig {
     pub greedy_store_fanout_first: bool,
     /// Where the greedy materialises ConstChoices (default: `Default`); greedy-only.
     pub greedy_const_policy: super::ssa_greedy::ConstPolicy,
-    /// Greedy-only: offer and resolve alternative groups before the greedy schedules
+    /// Offer alternative groups for greedy-only controls or tag them for CP-SAT
     /// (`--greedy-alt-policy`; default `Off`, no groups offered). See
     /// `pipeline::passes::resolve_alt_groups`.
     pub greedy_alt_policy: super::pipeline::passes::resolve_alt_groups::GreedyAltPolicy,

@@ -63,7 +63,7 @@ def main():
         cpsat_greedy_bounds="policy-only",
         cpsat_greedy_alap_slack="none",
         cpsat_symmetry_rows="none",
-        debug_ablation="disable-makespan-floor",  # Pinned exports in endpoint_floor.py.
+        debug_ablation="disable-makespan-bounds",  # Pinned exports in endpoint_floor.py.
         cpsat_objective="makespan",
         cpsat_deterministic_time=4,
         cpsat_workers=1,

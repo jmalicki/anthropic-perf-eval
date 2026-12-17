@@ -8,7 +8,7 @@ A later formulation study closes this export at **79 cycles**. The native backen
 
 ## The existing compiler floor
 
-The ordinary generator command below with `--debug-ablation disable-makespan-floor` reproduces the archived protobuf byte for byte. Omitting the debug ablation adds the single unconditional row `makespan_ge_static_headtail` with `makespan >= 79`. The LOAD cohort contains 32 mandatory issues released at cycle 51 or later. Each issue has at least 12 subsequent cycles before the end, so capacity two gives the bound `51 + ceil(32 / 2) + 12 = 79`.
+The ordinary generator command below with `--debug-ablation disable-makespan-bounds` reproduces the archived protobuf byte for byte. Changing the ablation to `disable-pooled-issue` adds the single unconditional row `makespan_ge_static_headtail` with `makespan >= 79`. The LOAD cohort contains 32 mandatory issues released at cycle 51 or later. Each issue has at least 12 subsequent cycles before the end, so capacity two gives the bound `51 + ceil(32 / 2) + 12 = 79`.
 
 The native export regression pairs this case with a height-4, batch-16, one-round control. The control adds only its existing 17-cycle temporal floor. Both comparisons check that deleting the one floor row recovers the corresponding model with the floor disabled, including the objective and hint. [Export regression](../../../tests/test_cpsat_tuning.py)
 

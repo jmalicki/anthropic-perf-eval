@@ -12,6 +12,8 @@ pub mod greedy;
 pub mod hint_passes;
 pub mod lower;
 pub mod resolve_alt_groups;
+#[cfg(feature = "cpsat")]
+pub(crate) mod tag_alt_groups;
 pub mod transform;
 
 #[cfg(feature = "cpsat")]

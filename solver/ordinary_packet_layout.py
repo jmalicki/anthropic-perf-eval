@@ -162,6 +162,8 @@ def _screen(options, candidates, metadata, receipt_key, fields, *, score=None):
             if k not in ("broadcast_reload_limit", "force_broadcast_reload", "window_contract")
         }
         if options["use_cpsat"]:
+            if trial.get("greedy_alt_policy") == "tag":
+                trial["greedy_alt_policy"] = trial_metadata["greedy_alt_policy"] = "off"
             trial["greedy_const_policy"] = "default"
             if not options["cpsat_split_shift_hint"]:
                 trial["greedy_split_shift"] = False

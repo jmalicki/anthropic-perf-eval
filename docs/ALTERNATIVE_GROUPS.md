@@ -201,9 +201,69 @@ Nothing blocks the generalisation. What moves:
 
 #293 ships as is (one-op implementations, same engine), and the refactor comes with the first W3 group.
 
+## Let CP-SAT choose with `--greedy-alt-policy tag`
+
+Use `tag` on a whole-kernel CP-SAT build. Greedy schedules the original SSA. The tag pass runs after section repair, barrier elision and hint capture so it sees the final operation IDs, lane dates and constant encodings. It offers groups before the existing solve. The greedy implementation is the hint for each group, and CP-SAT can change it while assigning slots, precedences and scratch lifetimes. Only the returned solution is resolved and lowered. There is no preliminary solve or floor scoring.
+
+`kernel_builder/pipeline/passes/tag_alt_groups.rs` coordinates discovery for both Rust scheduling entry points. The pass offers the following choices in order, skipping incompatible sites.
+
+- Shared constant recipes, including authenticated header lanes for literal broadcasts. The build must promise matching header words in its memory contract for a header-derived recipe.
+- Boolean-select FMAs with shared deltas. The existing factored shallow option can also be requested.
+- Add or subtract for a multiply-add with a proved unit coefficient.
+- Equivalent loaded address fields and affine packet address computations. Earlier groups retain their inline operations when sites overlap.
+
+A shared producer costs one issue when any chosen implementation needs it. An original broadcast can disappear when no selected consumer needs it. This does not turn on speculative scalar reads through `--enable-eliminate-vbroadcast`. The ordinary group presence and resolution code makes both decisions. A shared operand or a retiring broadcast does not add an independent group.
+
+The default remains `off`. The whole-kernel mode excludes greedy-only builds, emit-only exports, subprograms, window probes, window contraction and certificate stages that assume fixed instructions. Automatic layout screening keeps the original greedy trials and enables tags on the selected CP-SAT build. In Python, `dict(stats["transform_sites"])` reports `tag-offers`, `tag-taken`, per-family offers and selections, `tag-shared-producers`, `tag-optional-broadcasts` and `tag-broadcasts-retired`.
+
+### Matched 883-plan check
+
+The [native driver](research/native-883-cpsat.md) used the recorded R3 address forms, graded execution, frame-preserving memory, split-shift hints, policy-only greedy bounds and the static floor. The control uses `--debug-ablation disable-pooled-issue`. All runs used one worker, seed zero, interleaving and four deterministic units. The regression in `tests/test_greedy_alt_policy.py` supplies the tagged options.
+
+| Policy | Bounds | Variables | Constraints | Deterministic units consumed | Cycles | Solver lower bound |
+|---|---|---:|---:|---:|---:|---:|
+| off | Control | 71,133 | 345,127 | 4.001090 | 883 | 880 |
+| off | Default | 71,133 | 345,141 | 4.000686 | 883 | 881 |
+| tag | Control | 77,064 | 361,524 | 4.000928 | 883 | 872 |
+| tag | Default | 77,064 | 361,538 | 4.000828 | 883 | 879 |
+
+The 214 open groups were 124 Boolean selects, 2 constant recipes, 32 unit FMAs and 56 affine addresses. No loaded-address field matched. Three original broadcasts could retire. All four runs accepted the complete 883 hint and returned the same instruction digest. CP-SAT retained the inline form in every group. The default adds 14 constraints and no variables to each model. Neither model reached a proof of optimality at this budget.
+
+On the reduced ten-select test in `boolean_select_fma.rs`, both arms start with identical greedy dates. The tagged solve selected all ten FMAs, shared one delta setup, retired the unused broadcast and reached a proved 9 cycles against 15 with fixed implementations. The test replays the lowered memory writes.
+
+### Pricing startup and drain capacity
+
+Eligible whole-kernel solves automatically use FLOW weight 4, one-cycle startup and drain windows, and the terminal store proof. This applies with or without structural groups. Use `--greedy-alt-policy tag` to offer the groups on the 883 plan. The tagging policy remains opt-in.
+
+Use `--debug-ablation` for controlled comparisons. Each value changes only the indicated bounds on an otherwise eligible solve.
+
+| Value | Effect |
+|---|---|
+| `disable-pooled-issue` | Remove the new pooled and terminal store rows, retaining the original static floor. |
+| `disable-makespan-floor` | Omit the original static floor only. |
+| `disable-makespan-bounds` | Omit both families to reproduce earlier archived models. |
+| `disable-issue-windows` | Keep the original floor and whole-calendar pooling. |
+| `disable-issue-windows-and-flow` | Keep the original floor and whole-calendar arithmetic pooling alone. |
+
+The [pooled issue rows](research/joint-bias-model/native-pooling.md) count one unit per ALU issue, eight per VALU and the configured weight per FLOW. Each of the 56 address groups can exchange one VALU for two extra FLOW issues. Weight four gives both forms the same price once their shared setup is counted. The individual engine constraints still enforce the actual slot limits.
+
+With window width `N`, the scheduler counts issues proved to lie in `[N, M)`, `[0, M−N)` and `[N, M−N)` for makespan `M`. It uses projected dependency paths and clock domains. Each interval retains its own presence literal. Shifted lanes count individually and the second issue of an FMA uses its own clock. Windows that could have negative length are skipped. A positive FLOW weight adds both a matching FLOW window and a version with the whole FLOW calendar, since FLOW can be busy before arithmetic operands are ready. The tuning flags `--cpsat-pooled-issue-flow-weight` and `--cpsat-pooled-issue-window` accept positive integers. The scheduler skips pooling for sections, window probes, issue calendars and separate vector-constant or literal-splat alternatives. Tagged constant groups are supported. If dependency paths cannot be established, only the whole-calendar pooled rows are used.
+
+A successful terminal store proof also limits arithmetic in the last three cycles. Only issue intervals identified by that proof can use the two cycles preceding the final store tick in this inequality. Other charged arithmetic must finish earlier. On this graph the proof recovers 56 arithmetic slots of unavoidable idle capacity beyond the one-cycle drain row.
+
+| Tagged model | Added constraints | Deterministic units consumed | Best cycles | Solver lower bound |
+|---|---:|---:|---:|---:|
+| Control | 0 | 4.000928 | 883 | 872 |
+| FLOW weight 4 | 2 | 4.001661 | 883 | 876 |
+| Weight 4 and width 3 | 11 | 4.001141 | 883 | 876 |
+| Weight 4 and width 1 | 11 | 4.001488 | 883 | 878 |
+| Default (weight 4, width 1 and terminal store proof) | 14 | 4.000828 | 883 | 879 |
+
+These runs used the tagged plan above with zero gap tolerance, one interleaved worker, seed zero and a four-unit deterministic limit. All were feasible with 77,064 variables and all 214 groups open. Removing the added rows from each export reproduced the control protobuf byte for byte. All returned the same 883-cycle kernel, which passed dataflow verification for both header layouts and strict upstream checks. The width-three rows leave more work outside their compulsory intervals. The stronger width-one bound leaves four cycles unresolved. In the reduced ten-select test, width one and weight four preserve the proved nine-cycle optimum and all ten FMA selections.
+
 ## Greedy-only resolution (`--greedy-alt-policy`)
 
-A greedy-only build used to offer no groups, so it always scheduled implementation 0. `kernel_builder/pipeline/passes/resolve_alt_groups.rs` lets it choose once, before the greedy runs. It offers groups, picks one implementation per group, and rewrites the program with `unplaced_resolution` (absent producers computed to a fixpoint), `resolve` and `install_resolved`. The greedy then schedules an ordinary program; the greedy core is unchanged. The option is greedy-only and rejected with CP-SAT, which owns the groups there. The default is `off`.
+A greedy-only build used to offer no groups, so it always scheduled implementation 0. `kernel_builder/pipeline/passes/resolve_alt_groups.rs` lets it choose once, before the greedy runs. It offers groups, picks one implementation per group, and rewrites the program with `unplaced_resolution` (absent producers computed to a fixpoint), `resolve` and `install_resolved`. The greedy then schedules an ordinary program; the greedy core is unchanged. The controls below are greedy-only. Use `tag` to leave the choices open for CP-SAT. The default is `off`.
 
 | Policy | Choice |
 | --- | --- |

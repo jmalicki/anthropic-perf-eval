@@ -1,4 +1,4 @@
-//! Greedy-only resolution of alternative groups before scheduling (`--greedy-alt-policy`).
+//! Alternative discovery and greedy-only resolution (`--greedy-alt-policy`).
 //!
 //! The whole-kernel CP-SAT solve chooses among the implementations of an alternative group
 //! (`cpsat_scheduler::alt_groups`). A greedy-only build never offered groups, so the greedy
@@ -8,7 +8,10 @@
 //! `resolve` and `install_resolved`. The greedy then schedules an ordinary program: nothing in the
 //! greedy core changes, and no op or VReg is swapped during scheduling.
 //!
-//! # Offered groups
+//! With Tag, the greedy schedules the original program. After hint capture the
+//! whole-kernel path calls tag_alt_groups and keeps the groups open until the solver returns.
+//!
+//! # Offered groups (greedy-only controls)
 //!
 //! Only transforms whose implementations rest on a proved rewrite and that need no CP-SAT tuning,
 //! offered in this order (`constant_materialization` refuses a program that already has groups):
@@ -69,12 +72,14 @@ use crate::cpsat_scheduler::alt_groups::{install_resolved, present_ops, resolve,
 use crate::kernel_builder::pipeline::{Pass, PipelineContext};
 use crate::types::{Engine, SsaOp, VLEN};
 
-/// How a greedy-only build resolves alternative groups (`--greedy-alt-policy`).
+/// Ownership of alternative groups (`--greedy-alt-policy`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum GreedyAltPolicy {
     /// No groups are offered (default).
     #[default]
     Off,
+    /// Preserve the greedy warm start and offer unresolved groups to whole-kernel CP-SAT.
+    Tag,
     /// Offer groups and keep implementation 0 (round-trip check).
     First,
     /// Offer groups and choose by the emission's capacity floor.
@@ -87,10 +92,13 @@ impl GreedyAltPolicy {
     pub fn parse(name: &str) -> Result<Self, String> {
         match name {
             "off" => Ok(Self::Off),
+            "tag" => Ok(Self::Tag),
             "first" => Ok(Self::First),
             "floor" => Ok(Self::Floor),
             "last" => Ok(Self::Last),
-            other => Err(format!("Invalid greedy_alt_policy '{}': must be 'off', 'first', 'floor' or 'last'", other)),
+            other => {
+                Err(format!("Invalid greedy_alt_policy '{}': must be 'off', 'first', 'floor', 'last' or 'tag'", other))
+            }
         }
     }
 }
@@ -226,12 +234,15 @@ impl Pass for ResolveAltGroupsPass {
         if policy == GreedyAltPolicy::Off {
             return Ok("off".into());
         }
+        if policy == GreedyAltPolicy::Tag {
+            return Err("--greedy-alt-policy tag requires whole-kernel CP-SAT".into());
+        }
         let (offered, taken) = offer_and_resolve(ctx, |exp| {
             Ok(match policy {
                 GreedyAltPolicy::First => vec![0; exp.groups.len()],
                 GreedyAltPolicy::Floor => floor_choice(exp)?,
                 GreedyAltPolicy::Last => exp.groups.iter().map(|g| g.implementations.len() - 1).collect(),
-                GreedyAltPolicy::Off => unreachable!(),
+                GreedyAltPolicy::Off | GreedyAltPolicy::Tag => unreachable!(),
             })
         })?;
         Ok(format!("{:?}: {} of {} groups on another implementation", policy, taken, offered))
@@ -331,6 +342,7 @@ mod tests {
         assert_eq!(GreedyAltPolicy::parse("first"), Ok(GreedyAltPolicy::First));
         assert_eq!(GreedyAltPolicy::parse("floor"), Ok(GreedyAltPolicy::Floor));
         assert_eq!(GreedyAltPolicy::parse("last"), Ok(GreedyAltPolicy::Last));
+        assert_eq!(GreedyAltPolicy::parse("tag"), Ok(GreedyAltPolicy::Tag));
         assert!(GreedyAltPolicy::parse("priced").is_err());
         assert_eq!(GreedyAltPolicy::default(), GreedyAltPolicy::Off);
     }

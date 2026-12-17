@@ -63,7 +63,7 @@ def export(folder):
             build_kernel_with_args(
                 emission_plan=expand_plan(plan, 16, 32, 10),
                 verbose=True,
-                debug_ablation="disable-makespan-floor" if rows == "none" else None,
+                debug_ablation="disable-makespan-bounds" if rows == "none" else "disable-pooled-issue",
                 cpsat_makespan_rows="static" if rows == "static" else None,
                 **options,
             )

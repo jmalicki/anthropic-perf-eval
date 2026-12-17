@@ -99,6 +99,8 @@ STANDARD_CONFIGS = [
     ("linearization-1", "--cpsat-linearization-level 1"),
     ("probing-0", "--cpsat-probing-level 0"),
     ("no-makespan-floor", "--debug-ablation disable-makespan-floor"),
+    ("no-pooled-issue", "--debug-ablation disable-pooled-issue"),
+    ("no-makespan-bounds", "--debug-ablation disable-makespan-bounds"),
     ("makespan-rows-static", "--cpsat-makespan-rows static"),
     ("makespan-rows-bucketed", "--cpsat-makespan-rows bucketed"),
     # 8. Lane model of shiftable ops

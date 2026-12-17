@@ -19,6 +19,7 @@ def test_allocation_failure_only_rejects_the_exact_replay(tmp_path):
 
     def build(**kwargs):
         assert kwargs["speculative_build"]
+        assert kwargs["greedy_alt_policy"] == ("off" if kwargs.get("emit_only") else "tag")
         path = Path(kwargs["output_json"])
         if kwargs.get("emit_only"):
             assert kwargs["packet_grandchild_cpsat_choice"]
@@ -56,6 +57,7 @@ def test_allocation_failure_only_rejects_the_exact_replay(tmp_path):
             "output_json": str(output),
             "run_options_json": "{}",
             "scratch_size": 1536,
+            "greedy_alt_policy": "tag",
         },
     )
     assert checked == [(4, [(6, 1)]), (3, [(6, 1), (6, 2)]), (3, [(6, 1), (6, 3)])]

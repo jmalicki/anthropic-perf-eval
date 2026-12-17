@@ -402,6 +402,33 @@ def test_only_final_layout_receives_window_contract(options, policy, tmp_path, m
     assert not report.exists()
 
 
+def test_only_final_joint_layout_tags_alternatives(options, monkeypatch):
+    import scheduler_rs
+
+    original = scheduler_rs.build_tick_tock_kernel_ssa
+    trials = []
+
+    def build(**kwargs):
+        policy = kwargs["greedy_alt_policy"]
+        assert json.loads(kwargs["run_options_json"])["greedy_alt_policy"] == policy
+        if kwargs.get("speculative_build"):
+            assert not kwargs["use_cpsat"] and policy == "off"
+            trials.append(bool(kwargs.get("emit_only")))
+            return original(**kwargs)
+        assert kwargs["use_cpsat"] and policy == "tag"
+        return policy
+
+    monkeypatch.setattr(scheduler_rs, "build_tick_tock_kernel_ssa", build)
+    settings = dict(options, use_greedy=False, forest_height=6, batch_size=32, rounds=7)
+    assert (
+        build_kernel_with_args(
+            **settings, auto_joint_packet_portfolio=True, greedy_alt_policy="tag", verbose=False, use_git_sha=False
+        )
+        == "tag"
+    )
+    assert set(trials) == {False, True}
+
+
 def test_deferred_bank_portfolio_cannot_share_a_window_report(options):
     settings = dict(
         options,

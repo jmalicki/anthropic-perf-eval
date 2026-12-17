@@ -19,6 +19,12 @@ parser.add_argument("--replay", type=Path)
 parser.add_argument("--pool-flow-weight", type=int)
 parser.add_argument("--makespan-rows", choices=("floor", "engine_load"), default="floor")
 args = parser.parse_args()
+# Replay the original whole-calendar study through the scheduler's debug controls.
+if args.pool_flow_weight is not None and args.pool_flow_weight < 0:
+    parser.error("--pool-flow-weight must be nonnegative")
+ablation = {None: "disable-pooled-issue", 0: "disable-issue-windows-and-flow"}.get(
+    args.pool_flow_weight, "disable-issue-windows"
+)
 args.out = args.out.resolve()
 args.out.mkdir()
 plan = json.loads(Path("docs/studies/stage1-graded-883-plan.json").read_text())
@@ -34,7 +40,8 @@ options = plan["build_options"] | dict(
     cpsat_greedy_alap_slack="none",
     cpsat_symmetry_rows="none",
     cpsat_makespan_rows=args.makespan_rows,
-    cpsat_pooled_issue_flow_weight=args.pool_flow_weight,
+    debug_ablation=ablation,
+    cpsat_pooled_issue_flow_weight=args.pool_flow_weight or None,
     cpsat_objective="makespan",
     cpsat_deterministic_time=4,
     cpsat_time_limit=480,

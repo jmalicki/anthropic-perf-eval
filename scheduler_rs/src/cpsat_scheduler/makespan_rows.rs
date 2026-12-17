@@ -734,11 +734,15 @@ fn factor_static_work(
     definitions
 }
 
+#[cfg(feature = "cpsat")]
+mod pooled_windows;
+
 /// Aggregate active unit issues on one engine. The caller supplies intervals that, when
 /// present, start at or after zero and end by makespan. Exterior reservations are excluded.
 #[cfg(feature = "cpsat")]
 pub(crate) struct EngineLoad {
-    engine: Engine,
+    intervals: Vec<IntervalVar>,
+    pub(super) engine: Engine,
     capacity: i64,
     required: i64,
     coefficients: BTreeMap<i32, i64>,
@@ -751,11 +755,15 @@ impl EngineLoad {
         engine: Engine,
         capacity: i64,
         intervals: impl IntoIterator<Item = IntervalVar>,
+        retain_intervals: bool,
     ) -> Self {
         use cp_sat::proto::constraint_proto::Constraint;
 
-        let mut load = Self { engine, capacity, required: 0, coefficients: BTreeMap::new() };
+        let mut load = Self { engine, capacity, required: 0, coefficients: BTreeMap::new(), intervals: Vec::new() };
         for interval in intervals {
+            if retain_intervals {
+                load.intervals.push(interval);
+            }
             let proto = &model.proto().constraints[interval.0 as usize];
             let Some(Constraint::Interval(interval)) = &proto.constraint else {
                 continue;
@@ -777,10 +785,10 @@ impl EngineLoad {
         load
     }
 
-    pub(crate) fn add_row(self, model: &mut CpModelBuilder, makespan: IntVar) -> bool {
+    pub(crate) fn add_row(&self, model: &mut CpModelBuilder, makespan: IntVar) -> bool {
         Self::add_count_row(
             model, makespan, format!("engine_load_{}", self.engine.as_str()),
-            self.capacity, self.required, self.coefficients,
+            self.capacity, self.required, &self.coefficients,
         )
     }
 
@@ -793,13 +801,28 @@ impl EngineLoad {
         makespan: IntVar,
         name: &str,
     ) -> Result<bool, String> {
+        let parts = weights.iter().map(|&(engine, weight)| {
+            Self::lookup(loads, engine).map(|load| (load, weight))
+        }).collect::<Result<Vec<_>, _>>()?;
+        Self::add_weighted_row(&parts, 0, model, makespan, name)
+    }
+
+    fn lookup(loads: &[Self], engine: Engine) -> Result<&Self, String> {
+        loads.iter().find(|load| load.engine == engine)
+            .ok_or_else(|| format!("pooled issue work requires the {} capacity constraint", engine.as_str()))
+    }
+
+    fn add_weighted_row(
+        parts: &[(&Self, i64)],
+        mut required: i64,
+        model: &mut CpModelBuilder,
+        makespan: IntVar,
+        name: &str,
+    ) -> Result<bool, String> {
         let overflow = || format!("{name}: pooled issue row exceeds integer range");
         let mut capacity = 0i64;
-        let mut required = 0i64;
         let mut coefficients = BTreeMap::<i32, i64>::new();
-        for &(engine, weight) in weights {
-            let load = loads.iter().find(|load| load.engine == engine)
-                .ok_or_else(|| format!("{name}: pooled issue work requires the {} capacity constraint", engine.as_str()))?;
+        for &(load, weight) in parts {
             if weight < 0 || load.capacity < 0 {
                 return Err(format!("{name}: negative issue price or capacity"));
             }
@@ -826,7 +849,7 @@ impl EngineLoad {
         for coefficient in coefficients.values() {
             range = range.checked_add(coefficient.checked_abs().ok_or_else(overflow)?).ok_or_else(overflow)?;
         }
-        Ok(Self::add_count_row(model, makespan, name.into(), capacity, required, coefficients))
+        Ok(Self::add_count_row(model, makespan, name.into(), capacity, required, &coefficients))
     }
 
     fn add_count_row(
@@ -835,14 +858,13 @@ impl EngineLoad {
         name: String,
         capacity: i64,
         required: i64,
-        coefficients: BTreeMap<i32, i64>,
+        coefficients: &BTreeMap<i32, i64>,
     ) -> bool {
         use cp_sat::proto::{constraint_proto::Constraint, ConstraintProto, LinearConstraintProto};
 
         let (mut vars, mut coeffs): (Vec<_>, Vec<_>) = coefficients
-            .into_iter()
-            .filter(|&(_, coeff)| coeff != 0)
-            .map(|(var, coeff)| (var, -coeff))
+            .iter()
+            .filter_map(|(&var, &coeff)| (coeff != 0).then_some((var, -coeff)))
             .unzip();
         if required == 0 && vars.is_empty() {
             return false;
@@ -1190,7 +1212,7 @@ mod tests {
 
         let mut candidate = CpModelBuilder::default();
         *candidate.proto_mut() = template.proto().clone();
-        let load = EngineLoad::collect(&candidate, Engine::Alu, 2, intervals);
+        let load = EngineLoad::collect(&candidate, Engine::Alu, 2, intervals, false);
         assert!(load.add_row(&mut candidate, makespan));
         let generated = candidate.proto().constraints.last().unwrap();
         let Some(Constraint::Linear(generated)) = &generated.constraint else {
@@ -1254,9 +1276,9 @@ mod tests {
         baseline.add_cumulative(valu, [1, 1], 2);
         baseline.add_cumulative(flow, [1, 1], 2);
         let loads = [
-            EngineLoad::collect(&baseline, Engine::Alu, 3, alu),
-            EngineLoad::collect(&baseline, Engine::Valu, 2, valu),
-            EngineLoad::collect(&baseline, Engine::Flow, 2, flow),
+            EngineLoad::collect(&baseline, Engine::Alu, 3, alu, false),
+            EngineLoad::collect(&baseline, Engine::Valu, 2, valu, false),
+            EngineLoad::collect(&baseline, Engine::Flow, 2, flow, false),
         ];
         let mut candidate = CpModelBuilder::default();
         *candidate.proto_mut() = baseline.proto().clone();

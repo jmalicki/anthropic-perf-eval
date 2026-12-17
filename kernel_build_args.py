@@ -197,6 +197,7 @@ CPSAT_TUNING_OPTIONS = [
     ("cpsat_makespan_rows", "makespan_rows"),
     ("debug_ablation", "debug_ablation"),
     ("cpsat_pooled_issue_flow_weight", "pooled_issue_flow_weight"),
+    ("cpsat_pooled_issue_window", "pooled_issue_window"),
     ("cpsat_vector_literal_splats", "vector_literal_splats"),
     ("cpsat_boolean_select_fma", "boolean_select_fma"),
     ("cpsat_factored_shallow_addresses", "factored_shallow_addresses"),
@@ -1218,8 +1219,9 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "(requires the makespan objective and deterministic time limit).")
     group.add_argument("--cpsat-fork-join-lags", action=argparse.BooleanOptionalAction, default=None,
                        help="Add implied mandatory unit-job fork/join capacity lags (default: off).")
-    group.add_argument("--cpsat-terminal-store-bound", action=argparse.BooleanOptionalAction, default=None,
-                       help="Tighten the makespan floor when stores limit terminal arithmetic (default: off).")
+    group.add_argument("--cpsat-terminal-store-bound", action="store_true", default=None,
+                       help="Use the terminal store bound when the scheduler proves a tighter limit on final "
+                            "arithmetic capacity. Enabled by default.")
     group.add_argument("--cpsat-guarded-flow-service", action=argparse.BooleanOptionalAction, default=None,
                        help="Bound each native implementation by the FLOW work compulsory in that arm.")
     group.add_argument("--cpsat-flow-pair-bound", action=argparse.BooleanOptionalAction, default=None,
@@ -1274,8 +1276,12 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "prefix-end/suffix-start variables per bucket of heads that follow the solution. "
                             "engine_load: aggregate selected issue work by engine instead of the legacy "
                             "direct capacity rows. See scheduler_rs/src/cpsat_scheduler/makespan_rows.rs.")
-    group.add_argument("--cpsat-pooled-issue-flow-weight", type=_slack_or_none, default=None, metavar="WEIGHT",
-                       help="Add exact pooled ALU+VALU issue work. A positive weight also prices FLOW in a second row.")
+    group.add_argument("--cpsat-pooled-issue-flow-weight", type=_positive_int, default=None, metavar="WEIGHT",
+                       help="Set the positive FLOW weight in pooled ALU, VALU and FLOW bounds (default 4). "
+                            "The scheduler also bounds arithmetic alone.")
+    group.add_argument("--cpsat-pooled-issue-window", type=_positive_int, default=None, metavar="N",
+                       help="Set the number of cycles excluded at startup, at the end or at both ends when "
+                            "bounding compulsory pooled issue work (default 1).")
     group.add_argument("--cpsat-makespan-lower-bound", type=certified_lower_bound, default=None, metavar="CERT",
                        help="Certified makespan lower bound for the full-kernel CP-SAT model: a certificate JSON from "
                             "scripts/research/time_indexed_bound.py --certify (the time-indexed relaxation of the same "
@@ -1401,13 +1407,11 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
     group.add_argument("--window-contract-warm-start", default=argparse.SUPPRESS, metavar="PATH",
                        help="With --window-contract: write the warm start (per-op cycles, shifted ops, budget "
                             "flag) to PATH without validation and fail the build intentionally before any CP-SAT solve")
-    group.add_argument("--greedy-alt-policy", choices=["off", "first", "floor", "last"], default="off",
-                       help="Greedy-only: offer alternative groups before the greedy and resolve them "
-                            "(kernel_builder/pipeline/passes/resolve_alt_groups.rs). 'off' (default) offers "
-                            "none; 'first' offers and keeps implementation 0 (the program comes back "
-                            "unchanged); 'floor' picks, group by group, the implementation with the lowest "
-                            "capacity floor of the emission; 'last' (ablation) takes every group's last implementation. "
-                            "Offered: Boolean-select FMAs (R24, R4) only")
+    group.add_argument("--greedy-alt-policy", choices=["off", "first", "floor", "last", "tag"], default="off",
+                       help="Alternative groups are off by default. 'tag' keeps the original greedy warm start "
+                            "and leaves implementation choices open for whole-kernel CP-SAT. With --use-greedy, "
+                            "'first' keeps the original implementation, 'floor' minimizes the capacity floor "
+                            "one group at a time, and 'last' takes each group's last implementation.")
     group.add_argument("--greedy-store-fanout-first", action="store_true",
                        help="Prioritize ready stores by the number of memory reads depending on them.")
     group.add_argument("--greedy-alu-priority", choices=["key", "native-first"], default="key",
@@ -1480,8 +1484,14 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             f"and the allocator {UNBOUNDED_SCRATCH_WORDS} words (unless --scratch-budget-override "
                             "is given). Measures what any scratch-saving technique could buy at most.")
 
-    group.add_argument("--debug-ablation", choices=["disable-makespan-floor"], default=None,
-                       help="Debug only. Disable an optimization for a controlled comparison.")
+    group.add_argument("--debug-ablation", default=None,
+                       choices=["disable-makespan-floor", "disable-pooled-issue", "disable-makespan-bounds",
+                                "disable-issue-windows", "disable-issue-windows-and-flow"],
+                       help="Debug only. disable-makespan-floor omits the static head/tail floor. "
+                            "disable-pooled-issue omits pooled issue and terminal store bounds. "
+                            "disable-makespan-bounds omits both sets of bounds for archived model replay. "
+                            "disable-issue-windows keeps only whole-kernel pooled rows and the static floor. "
+                            "disable-issue-windows-and-flow also omits the mixed FLOW row.")
 
     # Constraint / CSE options
     import scheduler_rs
@@ -1606,7 +1616,10 @@ def check_encoding_option_combinations(get) -> None:
         if owner:
             raise ValueError(f"--greedy-const-policy {policy} is ignored when {owner} owns the ConstChoice encoding")
     alt_policy = get("greedy_alt_policy", "off")
-    if alt_policy != "off" and not get("use_greedy", False):
+    if alt_policy == "tag":
+        if get("use_greedy", False) or get("window_contract", False):
+            raise ValueError("--greedy-alt-policy tag requires whole-kernel CP-SAT without --use-greedy or --window-contract")
+    elif alt_policy != "off" and not get("use_greedy", False):
         raise ValueError(f"--greedy-alt-policy {alt_policy} is greedy-only: with CP-SAT the solver owns the "
                          "alternative groups (add --use-greedy)")
 

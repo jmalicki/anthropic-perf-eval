@@ -260,7 +260,8 @@ def test_forced_shifts_are_preserved_by_section_repair(tmp_path, monkeypatch):
         scratch_size=238,
         cpsat_scratch_time="cycle",
         cpsat_time_limit=90.0,
-        cpsat_deterministic_time=3.0,
+        # The section alone takes 3.22 deterministic units to find a feasible repair.
+        cpsat_deterministic_time=4.0,
     )
 
     paths = sorted(export_dir.glob("model_*.pb"))
@@ -268,6 +269,10 @@ def test_forced_shifts_are_preserved_by_section_repair(tmp_path, monkeypatch):
     sections = [model for model in models if model.name.startswith("section_")]
     assert [model.name for model in sections] == ["section_1_feasibility"]
     model = sections[0]
+    assert not any(
+        row.name.startswith("pooled_issue_") or row.name == "makespan_ge_terminal_store_service"
+        for row in model.constraints
+    )
     shifts = {
         var.name.removeprefix("shift_")
         for var in model.variables
@@ -282,6 +287,7 @@ def test_forced_shifts_are_preserved_by_section_repair(tmp_path, monkeypatch):
 
     full = models[-1]
     assert full.name == "full_kernel_optimization"
+    assert any(row.name == "pooled_issue_alu_valu_flow" for row in full.constraints)
     hints = dict(zip(full.solution_hint.vars, full.solution_hint.values, strict=True))
     assert all(index in hints or var.domain[0] == var.domain[-1] for index, var in enumerate(full.variables))
 
