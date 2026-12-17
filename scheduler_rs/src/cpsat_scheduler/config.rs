@@ -713,7 +713,7 @@ impl CpsatTuning {
             return Err("pooled_issue_window must be positive".into());
         }
         if !self.terminal_store_bound {
-            return Err("terminal_store_bound requires --debug-ablation disable-pooled-issue to disable".into());
+            return Err("omit terminal_store_bound=false and use --debug-ablation disable-pooled-issue".into());
         }
         Ok(())
     }

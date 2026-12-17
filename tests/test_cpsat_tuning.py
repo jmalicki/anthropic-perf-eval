@@ -882,7 +882,9 @@ def test_terminal_store_bound_is_enabled_by_default():
     assert json.loads(kwargs["cpsat_tuning_json"]) == {"terminal_store_bound": True}
     with pytest.raises(SystemExit):
         _parse(["--no-cpsat-terminal-store-bound"])
-    with pytest.raises(ValueError):
+    with pytest.raises(
+        ValueError, match="omit terminal_store_bound=false and use --debug-ablation disable-pooled-issue"
+    ):
         scheduler_rs.resolve_cpsat_tuning('{"terminal_store_bound": false}')
 
 

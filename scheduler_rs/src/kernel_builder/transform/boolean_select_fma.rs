@@ -96,8 +96,14 @@ fn offer(
     let facts = ValueFacts::compute(&graph, ctx.zero_vreg, &MemoryLayout::problem(0), &[]);
     let aliases: HashSet<VReg> =
         ctx.vector_group_lanes.iter().flat_map(|(&v, lanes)| std::iter::once(v).chain(lanes.iter().copied())).collect();
-    let keep_readers: HashSet<VReg> =
-        ctx.ops.iter().flat_map(|op| op.keep_live.iter().flatten().copied().chain(op.delta_vreg)).collect();
+    // Shared SUB timing and scratch use the original operand definitions.
+    // Leave those selects mandatory while still offering independent selects.
+    let keep_readers: HashSet<VReg> = ctx
+        .ops
+        .iter()
+        .flat_map(|op| op.keep_live.iter().flatten().copied().chain(op.delta_vreg))
+        .chain(cse_groups.iter().flat_map(|group| [group.true_val, group.false_val]))
+        .collect();
     // The factored arm drops one path through each inner select. Distinguish
     // explicit ordering from ordinary value edges, even when the ordered op
     // remains live for a different consumer.
@@ -521,6 +527,28 @@ mod tests {
         let expansion = Expansion::build(&ctx.ops, &ctx.alt_groups, &|op| op.engine == Engine::Store, None).unwrap();
         assert!(matches!(&expansion.optional[inline], Some(Optional::Producer { readers }) if readers.len() == 1));
         assert!(matches!(&expansion.optional[inline + 1], Some(Optional::Producer { readers }) if readers.len() == 2));
+    }
+
+    #[cfg(feature = "cpsat")]
+    #[test]
+    fn tagging_keeps_both_shared_sub_inputs_and_offers_an_independent_select() {
+        let mut emit = emit_fixture(1, 3, 0);
+        let mut selects = emit.ops.iter().filter(|op| op.opcode == Opcode::Vselect);
+        let first = selects.next().unwrap();
+        let pred = first.srcs[0].as_vreg().unwrap();
+        let yes = first.dest.unwrap();
+        let no = selects.next().unwrap().dest.unwrap();
+        let independent = selects.next().unwrap().dest.unwrap();
+        for address in [32, 40] {
+            let value = emit.emit_select_choice(pred, yes, no);
+            let dst = emit.emit_const_choice(address);
+            emit.emit_vstore(dst, value);
+        }
+        let mut ctx = context(emit);
+        let cse = crate::cpsat_scheduler::build_cse_groups(&ctx.ops);
+        assert_eq!(cse.len(), 1);
+        assert_eq!(offer_tagged_boolean_select_fma(&mut ctx, 0, &cse, None).unwrap(), 1);
+        assert_eq!(ctx.alt_groups[0].outputs, [independent]);
     }
 
     #[cfg(feature = "cpsat")]
