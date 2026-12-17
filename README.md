@@ -8,6 +8,8 @@ This repository is a compiler and scheduler for a performance take-home. It gene
 
 ## Start here
 
+Run `uv run generate_ssa_kernel.py --help` for common build and validation options, `--help all` for the full tuning reference, or `--debug-ablation help` for controlled experiments.
+
 - **Performance:** [docs/PERFORMANCE.md](docs/PERFORMANCE.md). The best kernel of each approach, contracts, reproduction commands and what limits each one.
 - **History:** [docs/PROGRESS.md](docs/PROGRESS.md). Earlier native milestones (902 to 891) and how they reached main.
 - **Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). How a kernel is built today, and the macro/micro CP-SAT design, with implemented parts kept apart from design-only parts.

@@ -17,6 +17,7 @@ import os
 import re
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 from typing import Any, Optional
 
@@ -1117,6 +1118,90 @@ def non_default_emission_options(build_kwargs: dict) -> dict:
     return options
 
 
+def _add_debug_ablations(group: argparse._ArgumentGroup) -> None:
+    """Set the same argparse fields as the old switches, before validation and run recording."""
+    # Only the original bound comparisons belong in Rust's single DebugAblation enum.
+    bounds = {
+        "disable-makespan-floor": "Omit the static head/tail floor.",
+        "disable-pooled-issue": "Omit pooled issue and terminal store bounds.",
+        "disable-makespan-bounds": "Omit both families for archived model replay.",
+        "disable-issue-windows": "Keep only whole-kernel pooled rows and the static floor.",
+        "disable-issue-windows-and-flow": "Omit the issue windows and the mixed FLOW row.",
+    }
+    options: dict[str, tuple[str, bool | str, str]] = {}
+
+    def switch(name: str, description: str, *, dest: str | None = None, value: bool = True):
+        # Keep archived commands working without advertising a second spelling.
+        alias = group.add_argument("--" + name, dest=dest or name.replace("-", "_"),
+                                   action="store_const", const=value, default=not value, help=argparse.SUPPRESS)
+        options[name] = (alias.dest, value, description)
+
+    def tuning(name: str, value: bool, description: str):
+        # Unset CP-SAT overrides must stay None so Rust supplies the default.
+        alias = group.add_argument("--" + name, action=argparse.BooleanOptionalAction,
+                                   default=None, help=argparse.SUPPRESS)
+        options[name if value else "no-" + name] = (alias.dest, value, description)
+
+    tuning("cpsat-horizon-max-latency", False, "Drop the max-latency path guard on the greedy horizon.")
+    tuning("cpsat-horizon-num-ops", False, "Drop the op-count guard on the greedy horizon.")
+    tuning("cpsat-compact-precedence", False, "Retain implied precedence rows.")
+    tuning("cpsat-makespan-interval", True, "Fill each engine from makespan to horizon at capacity.")
+    tuning("cpsat-push-tasks-toward-start", True, "Enable CP-SAT's experimental push_all_tasks_toward_start.")
+    tuning("cpsat-select-precedence-pairs", True, "Add guarded pairwise precedence rows for select latency.")
+    tuning("cpsat-fork-join-lags", True, "Add mandatory unit-job fork/join capacity lags.")
+    tuning("cpsat-guarded-flow-service", True, "Bound each implementation by its compulsory FLOW work.")
+    tuning("cpsat-flow-pair-bound", True, "Derive a makespan bound from optional unit FLOW pairs.")
+
+    group.add_argument("--cpsat-scratch-time", choices=["phase", "cycle"], default="phase", help=argparse.SUPPRESS)
+    options["cpsat-scratch-cycle"] = ("cpsat_scratch_time", "cycle",
+                                      "Count scratch through the last read cycle, overcounting same-cycle reuse.")
+    switch("enable-scratch-tightening", "Enable scratch-aware domain tightening.")
+    switch("symmetry-precedence-integrated", "Use precedence to break symmetry ordering ties.")
+    switch("precedence-neutral-horizon", "Use twice the critical path for the horizon.")
+    switch("no-cse-groups", "Disable CSE groups for depth-3 debugging.")
+    switch("greedy-full-bounds", "With --use-greedy, also apply ASAP deferral, clamping and capacity deferral.",
+           dest="greedy_use_full_bounds")
+    switch("hint-passes", "Enable all three greedy hint passes below.")
+    switch("const-choice-hint-pass", "Prefer add_imm when FLOW has slack and LOAD is tight.",
+           dest="enable_const_choice_hint_pass")
+    switch("select-choice-hint-pass", "Move selects to VALU to free FLOW slots.",
+           dest="enable_select_choice_hint_pass")
+    switch("valu-shift-hint-pass", "Shift vector ops when ALU has slack.", dest="enable_valu_shift_hint_pass")
+    switch("schedule-with-fixed-choices", "Rerun greedy with fixed encodings after the hint passes.",
+           dest="enable_schedule_with_fixed_choices")
+    switch("enable-eliminate-vbroadcast", "Experimental elimination can produce incorrect shifted ALU reads.")
+    switch("bulk-move", "Post-solve compaction can cause same-cycle scratch conflicts.", dest="enable_bulk_move")
+    switch("no-verify-scratch-conflict", "Skip the same-cycle scratch write conflict check.",
+           dest="verify_same_cycle_scratch", value=False)
+    switch("no-scratch-constraint", "Analysis only. Remove the CP-SAT scratch limit. The kernel is invalid "
+           "on the real machine.", dest="scratch_constraint", value=False)
+
+    def show(name, description):
+        print(textwrap.fill(description, width=80, initial_indent=f"  {name:<35} ", subsequent_indent=" " * 38))
+
+    class DebugAblation(argparse.Action):
+        def __call__(self, parser, namespace, values, option_string=None):
+            if values == "help":
+                print("Usage: --debug-ablation NAME (repeat for independent experiments)")
+                print("\nCP-SAT bounds (last selection wins)")
+                for name, description in bounds.items():
+                    show(name, description)
+                print("\nIndependent experiments")
+                for name, (_, _, description) in options.items():
+                    show(name, description)
+                parser.exit()
+            elif values in bounds:
+                setattr(namespace, self.dest, values)
+            elif values in options:
+                dest, value, _ = options[values]
+                setattr(namespace, dest, value)
+            else:
+                raise argparse.ArgumentError(self, f"unknown ablation {values!r}. See --debug-ablation help")
+
+    group.add_argument("--debug-ablation", action=DebugAblation, metavar="NAME", default=None,
+                       help="List experiments with --debug-ablation help. Repeat to combine independent settings.")
+
+
 def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGroup:
     """Add kernel build options to parser. Returns the argument group."""
     add_emission_args(parser)
@@ -1158,12 +1243,6 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Add full-problem subsolvers, e.g. objective_lb_search,objective_shaving")
     group.add_argument("--cpsat-ignore-subsolvers", type=_name_list, default=None, metavar="NAME,...",
                        help="Remove subsolvers (full-problem or LNS) by name")
-    group.add_argument("--cpsat-scratch-time", choices=["phase", "cycle"], default="phase",
-                       help="Timeline of the CP-SAT scratch cumulative. 'phase' (default): read and write "
-                            "phases of each cycle, so a word last read at cycle C can hold a value written "
-                            "at C, exactly as address assignment reuses it. 'cycle': each value counted over "
-                            "[write, last read + 1), which also counts values dying at C together with "
-                            "values born at C (the earlier overcount, kept for ablation)")
     group.add_argument("--cpsat-objective", choices=["makespan+tiebreak", "makespan"], default=None,
                        help="CP-SAT objective (default: makespan+tiebreak = scale*makespan + sum of op "
                             "completion cycles). 'makespan' drops the tie-breaker: the solve stops once the "
@@ -1171,23 +1250,6 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
     group.add_argument("--cpsat-greedy-alap-slack", type=_slack_or_none, default=None, metavar="K|none",
                        help="Opt into a local CP-SAT search. Cap each op's latest cycle at its greedy cycle + K. "
                             "The resulting bounds apply to that restricted search. Default: none.")
-    group.add_argument("--cpsat-horizon-max-latency", action=argparse.BooleanOptionalAction, default=None,
-                       help="Raise the horizon (greedy makespan + 20) to the max-latency critical path, i.e. "
-                            "every shiftable op at its worst-case latency (default: on). "
-                            "--no-cpsat-horizon-max-latency drops the guard; it relies on the greedy schedule "
-                            "being feasible.")
-    group.add_argument("--cpsat-horizon-num-ops", action=argparse.BooleanOptionalAction, default=None,
-                       help="Raise the horizon (greedy makespan + 20) to the number of ops (default: on). "
-                            "--no-cpsat-horizon-num-ops keeps the tight horizon; it relies on the greedy "
-                            "schedule being feasible.")
-    group.add_argument("--cpsat-compact-precedence", action=argparse.BooleanOptionalAction, default=None,
-                       help="Remove CP-SAT difference rows implied by retained constraints (default: on).")
-    group.add_argument("--cpsat-makespan-interval", action=argparse.BooleanOptionalAction, default=None,
-                       help="Add an interval [makespan, horizon) with demand = capacity to each engine "
-                            "cumulative, as OR-Tools' rcpsp_sat.py does, so the LP relaxation and energy cuts "
-                            "see the makespan (default: off)")
-    group.add_argument("--cpsat-push-tasks-toward-start", action=argparse.BooleanOptionalAction, default=None,
-                       help="CP-SAT push_all_tasks_toward_start (experimental solver parameter; default: off)")
     group.add_argument("--cpsat-cumulative-propagators", type=_propagator_list, default=None, metavar="NAME,...",
                        help="Extra CP-SAT cumulative propagators for every worker: all, or a list of "
                             + ", ".join(CUMULATIVE_PROPAGATORS) + " (default: none). hard_precedences sets both "
@@ -1212,20 +1274,11 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="CP-SAT cp_model_probing_level (default: 2)")
     group.add_argument("--cpsat-vector-literal-splats", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer CP-SAT per-lane LOAD or FLOW materialization of proven constant vectors")
-    group.add_argument("--cpsat-select-precedence-pairs", action=argparse.BooleanOptionalAction, default=None,
-                       help="Add implied guarded pairwise precedence rows for select latency (default: off).")
     group.add_argument("--cpsat-issue-hint-target", type=_issue_hint_target, default=None,
                        help="Try an exact-completion issue hint at this makespan or auto to minimize the projected makespan "
                             "(requires the makespan objective and deterministic time limit).")
-    group.add_argument("--cpsat-fork-join-lags", action=argparse.BooleanOptionalAction, default=None,
-                       help="Add implied mandatory unit-job fork/join capacity lags (default: off).")
-    group.add_argument("--cpsat-terminal-store-bound", action="store_true", default=None,
-                       help="Use the terminal store bound when the scheduler proves a tighter limit on final "
-                            "arithmetic capacity. Enabled by default.")
-    group.add_argument("--cpsat-guarded-flow-service", action=argparse.BooleanOptionalAction, default=None,
-                       help="Bound each native implementation by the FLOW work compulsory in that arm.")
-    group.add_argument("--cpsat-flow-pair-bound", action=argparse.BooleanOptionalAction, default=None,
-                       help="Discover a makespan lower bound from optional unit FLOW pairs (default: off).")
+    # Compatibility only. Eligible models already enable the terminal store proof.
+    group.add_argument("--cpsat-terminal-store-bound", action="store_true", default=None, help=argparse.SUPPRESS)
     group.add_argument("--cpsat-factored-shallow-addresses", action=argparse.BooleanOptionalAction, default=None,
                        help="Offer one FLOW select plus one VALU FMA for three-select address prefixes at R3 and R14.")
     group.add_argument("--cpsat-boolean-select-fma", action=argparse.BooleanOptionalAction, default=None,
@@ -1308,9 +1361,6 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Enable VALU->ALU shifting (default: True)")
     group.add_argument("--no-valu-shift", action="store_false", dest="enable_valu_shift",
                        help="Disable VALU->ALU shifting")
-    group.add_argument("--enable-eliminate-vbroadcast", action="store_true", dest="enable_eliminate_vbroadcast",
-                       default=False,
-                       help="Enable vbroadcast elimination (experimental, buggy: can cause wrong results when shifted ALU reads scalar; off by default)")
     group.add_argument("--tree-reduce-max-depth", type=int, default=3, metavar="N",
                        help="Max tree depth for tree-reduce (2..4, default: 3)")
     group.add_argument("--const-choice", choices=["optimize", "add_imm", "load"], default="optimize",
@@ -1329,12 +1379,6 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "The resource-aware part excludes no schedule of the model; the symmetry-aware part "
                             "is valid only with the declared ordering rows and is skipped unless "
                             "--cpsat-symmetry-rows is declared")
-    group.add_argument("--enable-scratch-tightening", action="store_true",
-                       help="Enable scratch-aware tightening (default: disabled; non-default debugging option)")
-    group.add_argument("--symmetry-precedence-integrated", action="store_true",
-                       help="Integrate precedence into symmetry ordering tie-breaking (experimental)")
-    group.add_argument("--precedence-neutral-horizon", action="store_true",
-                       help="Use precedence-neutral horizon (2x critical path) instead of greedy-based")
     group.add_argument("--scheduling-pressure-policy",
                        choices=["greedy", "throttled", "gated", "adaptive", "cascade"],
                        default="adaptive",
@@ -1479,57 +1523,17 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "address assignment may use instead of the machine's 1536. Above 1536 the kernel "
                             "does not run on the real machine; it is saved as a marked relaxed-scratch kernel "
                             "and validated on a simulator with that much scratch.")
-    group.add_argument("--no-scratch-constraint", action="store_false", dest="scratch_constraint", default=True,
-                       help="ANALYSIS ONLY: drop the scratch constraint from the CP-SAT model and give the greedy "
-                            f"and the allocator {UNBOUNDED_SCRATCH_WORDS} words (unless --scratch-budget-override "
-                            "is given). Measures what any scratch-saving technique could buy at most.")
 
-    group.add_argument("--debug-ablation", default=None,
-                       choices=["disable-makespan-floor", "disable-pooled-issue", "disable-makespan-bounds",
-                                "disable-issue-windows", "disable-issue-windows-and-flow"],
-                       help="Debug only. disable-makespan-floor omits the static head/tail floor. "
-                            "disable-pooled-issue omits pooled issue and terminal store bounds. "
-                            "disable-makespan-bounds omits both sets of bounds for archived model replay. "
-                            "disable-issue-windows keeps only whole-kernel pooled rows and the static floor. "
-                            "disable-issue-windows-and-flow also omits the mixed FLOW row.")
+    _add_debug_ablations(group)
 
-    # Constraint / CSE options
     import scheduler_rs
     _constraint_names = ", ".join(scheduler_rs.optional_constraint_group_names())
     group.add_argument("--disable-cpsat-constraints", type=str, default=None,
                        metavar="GROUP1,GROUP2,...",
                        help="Disable CP-SAT constraint groups. Use an empty value to enable every group. "
                             f"Valid: {_constraint_names}")
-    group.add_argument("--no-cse-groups", action="store_true",
-                       help="Disable CSE groups (debugging depth-3)")
     group.add_argument("--enable-trace-ids", action="store_true",
                        help="Enable trace IDs for semantic debugging (trace_input/trace_output)")
-    group.add_argument("--no-verify-scratch-conflict", action="store_false", dest="verify_same_cycle_scratch",
-                       default=True,
-                       help="Disable same-cycle scratch write conflict check (default: enabled)")
-    group.add_argument("--bulk-move", action="store_true", dest="enable_bulk_move",
-                       default=False,
-                       help="Enable bulk-move compaction after CP-SAT. Off by default: CP-SAT should do it; bulk-move masks bugs and is buggy (same-cycle scratch conflicts). Experimentation only.")
-    group.add_argument("--greedy-full-bounds", action="store_true", dest="greedy_use_full_bounds",
-                       default=False,
-                       help="With --use-greedy, use Full bounds (ASAP deferral, clamping, capacity deferral). For comparing PolicyOnly vs Full greedy schedules (feasibility investigation).")
-
-    # Hint passes (run after GreedySchedule; overwrite greedy_decisions only). Off by default.
-    group.add_argument("--hint-passes", action="store_true", dest="hint_passes",
-                       default=False,
-                       help="Enable all three hint passes (ConstChoice, SelectChoice, VALU shift). For ablation.")
-    group.add_argument("--const-choice-hint-pass", action="store_true", dest="enable_const_choice_hint_pass",
-                       default=False,
-                       help="ConstChoice hint pass: set add_imm where Flow has slack and Load is tight.")
-    group.add_argument("--select-choice-hint-pass", action="store_true", dest="enable_select_choice_hint_pass",
-                       default=False,
-                       help="SelectChoice hint pass: free Flow slots where VALU has room for the multiply-add form.")
-    group.add_argument("--valu-shift-hint-pass", action="store_true", dest="enable_valu_shift_hint_pass",
-                       default=False,
-                       help="VALU shift hint pass: add ops to shifted_ops where ALU has slack.")
-    group.add_argument("--schedule-with-fixed-choices", action="store_true", dest="enable_schedule_with_fixed_choices",
-                       default=False,
-                       help="After hint passes, re-run greedy with encodings fixed to fill freed slots.")
 
     # Output (passed to Rust)
     group.add_argument("--output-json", type=str, default=None,
@@ -1574,9 +1578,9 @@ def check_greedy_shape_combinations(get) -> None:
         if select_choice != "optimize":
             owner = f"--select-choice {select_choice}"
         elif get("hint_passes", False) or get("enable_select_choice_hint_pass", False):
-            owner = "the select-choice hint pass (--select-choice-hint-pass / --hint-passes)"
+            owner = "the select-choice hint pass (--debug-ablation select-choice-hint-pass or hint-passes)"
         elif get("enable_schedule_with_fixed_choices", False):
-            owner = "--schedule-with-fixed-choices"
+            owner = "--debug-ablation schedule-with-fixed-choices"
         else:
             owner = None
         if owner:
@@ -1602,7 +1606,7 @@ def check_encoding_option_combinations(get) -> None:
         if forced != "optimize" and (all_hints or get(f"enable_{hint}_hint_pass", False)):
             flag = name.replace("_", "-")
             raise ValueError(f"--{flag} {forced} forces the encoding, and the {flag} hint pass "
-                             f"(--{flag}-hint-pass / --hint-passes) would overwrite it; use one or the other")
+                             f"(--debug-ablation {flag}-hint-pass or hint-passes) would overwrite it")
     policy = get("greedy_const_policy", "default")
     if policy != "default":
         if not get("use_greedy", False):
@@ -1610,7 +1614,7 @@ def check_encoding_option_combinations(get) -> None:
         elif get("const_choice", "optimize") != "optimize":
             owner = f"--const-choice {get('const_choice')}"
         elif all_hints or get("enable_const_choice_hint_pass", False):
-            owner = "the const-choice hint pass (--const-choice-hint-pass / --hint-passes)"
+            owner = "the const-choice hint pass (--debug-ablation const-choice-hint-pass or hint-passes)"
         else:
             owner = None
         if owner:

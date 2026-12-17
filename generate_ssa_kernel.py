@@ -26,6 +26,7 @@ Example usage:
 """
 
 import argparse
+from copy import copy
 import dataclasses
 import hashlib
 import json
@@ -78,10 +79,52 @@ def relaxed_scratch_banner(scratch_size, scratch_constraint):
     ])
 
 
+class _CommonHelp(argparse.HelpFormatter):
+    """Keep routine invocations visible without duplicating the parser or its defaults."""
+
+    common = {
+        "--help", "--no-validate", "--validate-only", "--save-kernel", "--seed", "--quiet",
+        "--values-only", "--full-output", "--forest-height", "--n-nodes", "--batch-size", "--rounds",
+        "--cpsat-time-limit", "--cpsat-workers", "--use-greedy", "--tree-reduce-max-depth",
+        "--output-json", "--debug-ablation",
+    }
+    summaries = {
+        "--execution-contract": "Pause behavior (default: %(default)s).",
+        "--memory-contract": "Memory to preserve (default: plan or frame-preserving).",
+        "--emission-plan": "Load a tree-access plan from JSON.",
+        "--cpsat-deterministic-time": "Reproducible work budget per solve. Keep the wall-clock limit generous.",
+        "--cpsat-random-seed": "Set the CP-SAT search seed.",
+    }
+
+    def add_arguments(self, actions):
+        for action in actions:
+            for flag in action.option_strings:
+                if flag in self.summaries:
+                    action = copy(action)
+                    action.help = self.summaries[flag]
+                elif flag not in self.common:
+                    continue
+                self.add_argument(action)
+                break
+
+
+class _GeneratorHelp(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        if values == "all":
+            parser.formatter_class = argparse.HelpFormatter
+        parser.print_help()
+        parser.exit()
+
+
 def main():
     parser = argparse.ArgumentParser(
-        description="Generate optimized kernel using SSA builder with CP-SAT"
+        description="Generate and validate an SSA kernel with CP-SAT or the greedy scheduler.",
+        usage="%(prog)s [options]  (see --help all for the full list)",
+        formatter_class=_CommonHelp, add_help=False,
     )
+    parser.add_argument("-h", "--help", action=_GeneratorHelp, nargs="?", choices=["common", "all"],
+                        const="common", metavar="all", default=argparse.SUPPRESS,
+                        help="Show common options. Use --help all for emission, scheduling and solver tuning.")
     add_kernel_build_args(parser)
     # The CLI targets final-output grading. Keep the Python builder's checkpoint default.
     parser.set_defaults(execution_contract="graded")
@@ -90,7 +133,7 @@ def main():
     parser.add_argument("--validate", action="store_true", default=True,
                         help="Validate against reference kernel (default: True). Kernel is always saved before validation for debugging.")
     parser.add_argument("--no-validate", action="store_false", dest="validate",
-                        help="Skip validation (faster for iteration).")
+                        help="Skip validation (enabled by default).")
     parser.add_argument("--no-dataflow-check", action="store_false", dest="dataflow_check", default=True,
                         help="With --validate, skip the symbolic kernel-vs-SSA replay (verification/kernel_dataflow.py)")
     parser.add_argument("--validate-only", type=str, metavar="PATH", default=None,
@@ -206,7 +249,7 @@ def main():
                       file=sys.stderr)
                 return 2
         if args.enable_scratch_tightening and not scratch_constraint:
-            print("error: --enable-scratch-tightening needs a scratch constraint; drop --no-scratch-constraint",
+            print("error: scratch tightening needs a scratch constraint; drop --debug-ablation no-scratch-constraint",
                   file=sys.stderr)
             return 2
 

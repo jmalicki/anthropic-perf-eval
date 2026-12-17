@@ -383,7 +383,9 @@ def test_horizon_guards_can_be_dropped(tmp_path):
     assert recorded["horizon_at_least_num_ops"] is False and recorded["horizon_at_least_max_latency_path"] is True
     no_latency, _, _, recorded = horizon("no_latency", ["--no-cpsat-horizon-max-latency"])
     assert recorded["horizon_at_least_max_latency_path"] is False
-    tight, _, _, _ = horizon("tight", ["--no-cpsat-horizon-num-ops", "--no-cpsat-horizon-max-latency"])
+    tight, _, _, _ = horizon(
+        "tight", ["--debug-ablation", "no-cpsat-horizon-num-ops", "--debug-ablation", "no-cpsat-horizon-max-latency"]
+    )
 
     assert base >= n_ops and base > greedy_makespan + 20, "by default one of the guards sets the horizon"
     assert no_latency == max(greedy_makespan + 20, n_ops)
@@ -430,7 +432,7 @@ def _cumulatives(model):
 @pytest.mark.deep
 def test_makespan_interval_reaches_the_model(tmp_path):
     _, base_path, _, _ = _run(tmp_path, "base", [])
-    output, tuned_path, sched, _ = _run(tmp_path, "tail", ["--cpsat-makespan-interval"], quiet=False)
+    output, tuned_path, sched, _ = _run(tmp_path, "tail", ["--debug-ablation", "cpsat-makespan-interval"], quiet=False)
     base, tuned = diff_cpsat_models.load(str(base_path)), diff_cpsat_models.load(str(tuned_path))
     assert "makespan_tail_size" not in _variables(base)
     variables = _variables(tuned)
