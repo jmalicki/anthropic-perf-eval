@@ -734,8 +734,13 @@ mod tests {
                 verbose: false,
                 tuning: CpsatTuning {
                     workers: 1,
-                    debug_ablation: (!windows)
-                        .then_some(crate::cpsat_scheduler::config::DebugAblation::DisablePooledIssue),
+                    debug_ablations: crate::debug_ablations::CpsatDebugAblations {
+                        bounds: crate::debug_ablations::BoundAblations {
+                            disable_pooled_issue: !windows,
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    },
                     random_seed: Some(0),
                     objective: CpsatObjective::Makespan,
                     greedy_alap_slack: None,

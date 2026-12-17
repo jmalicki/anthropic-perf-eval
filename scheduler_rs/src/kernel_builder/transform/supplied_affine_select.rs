@@ -1187,7 +1187,7 @@ mod tests {
         let choices = fixed.map(|choice| vec![choice; count]);
         let mut solve = schedule_ssa_cpsat(
             &ctx.ops,
-            ctx.config.cpsat.as_ref().unwrap().to_full_kernel_config(budget),
+            ctx.config.to_full_kernel_config(budget),
             SsaCpsatHints {
                 alt_groups: Some(&ctx.alt_groups),
                 fixed_alt_choices: choices.as_deref(),

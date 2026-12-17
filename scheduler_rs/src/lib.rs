@@ -19,6 +19,7 @@ use pyo3::prelude::*;
 pub mod address_assign;
 pub mod architecture;
 pub mod cpsat_scheduler;
+pub mod debug_ablations;
 pub mod kernel_builder;
 pub mod python;
 pub mod schedule_constraints;

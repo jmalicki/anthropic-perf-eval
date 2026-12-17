@@ -137,7 +137,7 @@ impl Pass for GreedySchedulePass {
         #[cfg(not(feature = "cpsat"))]
         let is_cpsat_pipeline = false;
         let use_full_bounds = (is_cpsat_pipeline && !ctx.config.compiler.cpsat_greedy_policy_bounds)
-            || ctx.config.bounds.greedy_use_full_bounds;
+            || ctx.config.compiler.debug_ablations.greedy_use_full_bounds;
 
         let bounds_usage = match ctx.bounds.as_ref() {
             Some(b) if use_full_bounds => GreedyBoundsUsage::Full { asap: &b.asap, alap: &b.alap },
@@ -391,7 +391,7 @@ impl Pass for GreedyJustifyPass {
         // justification unclamped like the greedy-only one, so CP-SAT starts from the
         // greedy-only schedule.
         let use_full_bounds = (is_cpsat_pipeline && !ctx.config.compiler.cpsat_greedy_policy_bounds)
-            || ctx.config.bounds.greedy_use_full_bounds;
+            || ctx.config.compiler.debug_ablations.greedy_use_full_bounds;
         let domains = ctx.bounds.as_ref().filter(|_| use_full_bounds).map(|b| (&b.asap, &b.alap));
         let vgl = if ctx.vector_group_lanes.is_empty() { None } else { Some(&ctx.vector_group_lanes) };
         let enable_valu_shift = ctx.config.compiler.enable_valu_shift;

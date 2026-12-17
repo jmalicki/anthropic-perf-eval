@@ -381,7 +381,7 @@ mod tests {
                 crate::cpsat_scheduler::SsaCpsatConfig {
                     scratch_pools: true,
                     verbose: false,
-                    ..ctx.config.cpsat.as_ref().unwrap().to_full_kernel_config(63)
+                    ..ctx.config.to_full_kernel_config(63)
                 },
                 SsaCpsatHints {
                     vector_group_lanes: Some(&ctx.vector_group_lanes),

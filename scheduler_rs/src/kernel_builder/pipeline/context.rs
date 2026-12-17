@@ -127,28 +127,18 @@ pub struct SchedulingMetrics {
 pub struct BoundsConfig {
     /// ASAP/ALAP tightening mode: none, simple, symmetry-aware, or energetic (default).
     pub asap_alap_tightening: AsapAlapTightening,
-    /// Enable scratch-aware domain tightening.
-    pub enable_scratch_tightening: bool,
     /// When true, symmetry ordering considers precedence in tie-breaking (experimental).
     pub symmetry_precedence_integrated: bool,
-    /// When true, use precedence-neutral horizon (2x critical path) instead of greedy-based.
-    pub precedence_neutral_horizon: bool,
     /// When true (default), use capacity-aware deferral in greedy when Full bounds. Uses energetic logic.
     pub enable_capacity_deferral: bool,
-    /// When true with greedy-only pipeline, use Full bounds (ASAP deferral, clamping, capacity deferral).
-    /// Used for investigating feasibility: compare PolicyOnly vs Full greedy schedules.
-    pub greedy_use_full_bounds: bool,
 }
 
 impl Default for BoundsConfig {
     fn default() -> Self {
         Self {
             asap_alap_tightening: AsapAlapTightening::SymmetryAware,
-            enable_scratch_tightening: false,
             symmetry_precedence_integrated: false,
-            precedence_neutral_horizon: false,
             enable_capacity_deferral: true,
-            greedy_use_full_bounds: false,
         }
     }
 }
@@ -165,8 +155,6 @@ pub struct CpSatPipelineConfig {
     pub tuning: CpsatTuning,
     /// Whether to print verbose solver output.
     pub verbose: bool,
-    /// Enable vbroadcast elimination optimization.
-    pub enable_vbroadcast_elimination: bool,
     /// Per-section optimization time (None or Some(0) = feasibility only).
     pub per_section_optimize_secs: Option<f64>,
     /// Forced shift set (ops that must be shifted to ALU).
@@ -181,22 +169,12 @@ pub struct CpSatPipelineConfig {
     pub force_zero_gap: bool,
     /// ASAP/ALAP tightening mode: none, simple, symmetry-aware, or energetic (default).
     pub asap_alap_tightening: AsapAlapTightening,
-    /// Enable scratch-aware domain tightening.
-    pub enable_scratch_tightening: bool,
     /// Symmetry ordering: integrate precedence in tie-breaking (experimental).
     pub symmetry_precedence_integrated: bool,
-    /// Use precedence-neutral horizon instead of greedy-based.
-    pub precedence_neutral_horizon: bool,
     /// Optional constraint groups to disable (redundant/helper constraints). See SsaCpsatConfig.
     pub disable_optional_constraint_groups: HashSet<OptionalConstraintGroup>,
     /// When true (default), build CSE groups for shared SelectChoice SUB. When false, disable for debugging.
     pub enable_cse_groups: bool,
-    /// When true, run bulk-move compaction after CP-SAT to eliminate empty cycles.
-    /// Default false: CP-SAT should do it; bulk-move masks bugs and is buggy.
-    /// Use --bulk-move only for experimenting, not production.
-    pub enable_bulk_move: bool,
-    /// Timeline of the scratch cumulative in every CP-SAT solve (full kernel and per-section).
-    pub scratch_time: crate::cpsat_scheduler::ScratchTime,
 }
 
 #[cfg(feature = "cpsat")]
@@ -207,7 +185,6 @@ impl Default for CpSatPipelineConfig {
             deterministic_time_limit: None,
             tuning: CpsatTuning::default(),
             verbose: true,
-            enable_vbroadcast_elimination: false,
             per_section_optimize_secs: None,
             forced_shifts: None,
             const_choice_mode: ConstChoiceMode::Optimize,
@@ -215,42 +192,36 @@ impl Default for CpSatPipelineConfig {
             valu_shift_mode: ValuShiftMode::Optimize,
             force_zero_gap: false,
             asap_alap_tightening: AsapAlapTightening::SymmetryAware,
-            enable_scratch_tightening: false,
             symmetry_precedence_integrated: false,
-            precedence_neutral_horizon: false,
             disable_optional_constraint_groups: HashSet::new(),
             enable_cse_groups: true,
-            enable_bulk_move: false, // off by default: buggy (same-cycle scratch conflicts)
-            scratch_time: crate::cpsat_scheduler::ScratchTime::default(),
         }
     }
 }
 
 #[cfg(feature = "cpsat")]
-impl CpSatPipelineConfig {
+impl PipelineConfig {
     /// Build an `SsaCpsatConfig` for the full-kernel CP-SAT solve.
     pub fn to_full_kernel_config(&self, scratch_budget: usize) -> SsaCpsatConfig {
+        let cpsat = self.cpsat.as_ref().expect("full kernel requires CP-SAT config");
         SsaCpsatConfig {
-            time_limit_secs: self.time_limit_secs,
-            deterministic_time_limit: self.deterministic_time_limit,
-            tuning: self.tuning.clone(),
-            verbose: self.verbose,
+            debug_ablations: self.compiler.debug_ablations,
+            time_limit_secs: cpsat.time_limit_secs,
+            deterministic_time_limit: cpsat.deterministic_time_limit,
+            tuning: cpsat.tuning.clone(),
+            verbose: cpsat.verbose,
             stop_after_first_solution: false,
             enable_valu_shift: false, // set by caller from pipeline config
-            enable_vbroadcast_elimination: self.enable_vbroadcast_elimination,
             scratch_budget,
-            scratch_time: self.scratch_time,
             model_name: Some("full_kernel_optimization".to_string()),
             machine: MachineConfig::default(),
-            const_choice_mode: self.const_choice_mode,
-            select_choice_mode: self.select_choice_mode,
-            valu_shift_mode: self.valu_shift_mode,
-            force_zero_gap: self.force_zero_gap,
-            asap_alap_tightening: self.asap_alap_tightening,
-            enable_scratch_tightening: self.enable_scratch_tightening,
-            symmetry_precedence_integrated: self.symmetry_precedence_integrated,
-            precedence_neutral_horizon: self.precedence_neutral_horizon,
-            disable_optional_constraint_groups: self.disable_optional_constraint_groups.clone(),
+            const_choice_mode: cpsat.const_choice_mode,
+            select_choice_mode: cpsat.select_choice_mode,
+            valu_shift_mode: cpsat.valu_shift_mode,
+            force_zero_gap: cpsat.force_zero_gap,
+            asap_alap_tightening: cpsat.asap_alap_tightening,
+            symmetry_precedence_integrated: cpsat.symmetry_precedence_integrated,
+            disable_optional_constraint_groups: cpsat.disable_optional_constraint_groups.clone(),
             ..Default::default()
         }
     }

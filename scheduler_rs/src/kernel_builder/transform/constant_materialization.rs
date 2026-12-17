@@ -249,7 +249,8 @@ fn offer_impl(
     let hinted_shift =
         |id| ctx.greedy_decisions.shifted_ops.contains(&id) || shift_hints.is_some_and(|ids| ids.contains(&id));
     let protect_elision = ctx.config.compiler.enable_valu_shift
-        && ctx.config.cpsat.as_ref().is_some_and(|config| config.enable_vbroadcast_elimination);
+        && ctx.config.cpsat.is_some()
+        && ctx.config.compiler.debug_ablations.enable_vbroadcast_elimination;
     let force_vector_to_alu = ctx.config.compiler.enable_valu_shift
         && ctx.config.cpsat.as_ref().is_some_and(|config| config.valu_shift_mode == ValuShiftMode::ForceAlu);
     let maybe_elided = |i: usize, op: &SsaOp| {
@@ -1057,7 +1058,7 @@ mod tests {
         }
         let mut solution = schedule_ssa_cpsat(
             &ctx.ops,
-            ctx.config.cpsat.as_ref().unwrap().to_full_kernel_config(ctx.cpsat_scratch_budget()),
+            ctx.config.to_full_kernel_config(ctx.cpsat_scratch_budget()),
             SsaCpsatHints {
                 vector_group_lanes: Some(&ctx.vector_group_lanes),
                 zero_reserved: true,

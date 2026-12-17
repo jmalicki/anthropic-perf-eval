@@ -6,7 +6,7 @@
 //!
 //! **Off by default:** CP-SAT should produce schedules without empty cycles;
 //! bulk-move masks solver/model bugs rather than fixing them, and is buggy
-//! (same-cycle scratch conflicts, e.g. 3r/32). Use --bulk-move only for
+//! (same-cycle scratch conflicts, e.g. 3r/32). Use --debug-ablation bulk-move only for
 //! experimenting, not production.
 
 use std::collections::HashMap;
@@ -17,7 +17,7 @@ use crate::schedule_constraints::{check_schedule_constraints, run_bulk_move_simu
 
 /// Compacts the CP-SAT schedule by filling empty cycles (bulk-move).
 ///
-/// Runs only when `ctx.config.cpsat.enable_bulk_move` is true and
+/// Runs only when `ctx.config.compiler.debug_ablations.enable_bulk_move` is true and
 /// `ctx.cpsat_extra.empty_cycle_count > 0`. Uses the same constraints as the
 /// CP-SAT model; on success, overwrites `ctx.ops` cycles and
 /// `ctx.final_decisions.shifted_alu_cycles` with the compacted schedule.
@@ -29,16 +29,15 @@ impl Pass for BulkMoveCompactionPass {
     }
 
     fn run(&self, ctx: &mut PipelineContext) -> Result<String, String> {
-        let cpsat = match &ctx.config.cpsat {
-            Some(c) => c,
-            None => return Ok("skipped (not CP-SAT)".to_string()),
-        };
+        if ctx.config.cpsat.is_none() {
+            return Ok("skipped (not CP-SAT)".to_string());
+        }
         let extra = match &ctx.cpsat_extra {
             Some(e) => e,
             None => return Ok("skipped (no cpsat_extra)".to_string()),
         };
 
-        if !cpsat.enable_bulk_move {
+        if !ctx.config.compiler.debug_ablations.enable_bulk_move {
             return Ok("skipped (disabled)".to_string());
         }
         if extra.empty_cycle_count == 0 {

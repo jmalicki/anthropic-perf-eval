@@ -132,7 +132,6 @@ replace-imports-with-any = ["scheduler_rs", "scheduler_rs.**", "ortools.**"]
 # list in the PR that fixes it; files not listed are checked at full severity.
 [[tool.ty.overrides]]
 include = [
-    "kernel_build_args.py",
     "solver/control_dispatch/joint.py",
     "solver/control_dispatch/switch.py",
     "solver/count_bounds/acceptance.py",

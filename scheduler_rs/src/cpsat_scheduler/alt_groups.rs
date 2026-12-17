@@ -1824,7 +1824,7 @@ mod cpsat_tests {
         );
         ctx.config.compiler.enable_valu_shift = false;
         ctx.config.compiler.scratch_size = 10;
-        ctx.config.compiler.cpsat_scratch_constraint = true;
+        ctx.config.compiler.debug_ablations.disable_scratch_constraint = false;
         ctx.config.cpsat = Some(CpSatPipelineConfig {
             deterministic_time_limit: Some(1.0),
             force_zero_gap: true,
@@ -1877,15 +1877,13 @@ mod cpsat_tests {
 
     #[test]
     fn optional_groups_keep_their_optimum_under_supported_makespan_rows() {
-        use crate::cpsat_scheduler::config::DebugAblation;
         use crate::cpsat_scheduler::{CpsatStatus, CpsatTuning, MakespanRows};
+        use crate::debug_ablations::{BoundAblations, CpsatDebugAblations};
 
         let (ops, groups) = selects(4);
-        for (makespan_rows, debug_ablation) in [
-            (MakespanRows::Floor, Some(DebugAblation::DisableMakespanFloor)),
-            (MakespanRows::Floor, None),
-            (MakespanRows::EngineLoad, None),
-        ] {
+        for (makespan_rows, disable_makespan_floor) in
+            [(MakespanRows::Floor, true), (MakespanRows::Floor, false), (MakespanRows::EngineLoad, false)]
+        {
             let solved = schedule_ssa_cpsat(
                 &ops,
                 SsaCpsatConfig {
@@ -1893,7 +1891,15 @@ mod cpsat_tests {
                     deterministic_time_limit: Some(1.0),
                     verbose: false,
                     force_zero_gap: true,
-                    tuning: CpsatTuning { makespan_rows, debug_ablation, workers: 1, ..Default::default() },
+                    tuning: CpsatTuning {
+                        makespan_rows,
+                        debug_ablations: CpsatDebugAblations {
+                            bounds: BoundAblations { disable_makespan_floor, ..Default::default() },
+                            ..Default::default()
+                        },
+                        workers: 1,
+                        ..Default::default()
+                    },
                     ..Default::default()
                 },
                 SsaCpsatHints { alt_groups: Some(&groups), ..Default::default() },

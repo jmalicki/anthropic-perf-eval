@@ -851,7 +851,7 @@ mod tests {
                 ctx.alt_groups.extend(group);
                 let mut solve = schedule_ssa_cpsat(
                     &ctx.ops,
-                    ctx.config.cpsat.as_ref().unwrap().to_full_kernel_config(ctx.cpsat_scratch_budget()),
+                    ctx.config.to_full_kernel_config(ctx.cpsat_scratch_budget()),
                     SsaCpsatHints {
                         zero_reserved: true,
                         alt_groups: (!ctx.alt_groups.is_empty()).then_some(ctx.alt_groups.as_slice()),

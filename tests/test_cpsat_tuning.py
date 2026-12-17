@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import sys
+from typing import Any
 
 import pytest
 
@@ -100,7 +101,7 @@ def test_every_tuning_option_has_a_cli_flag_and_a_rust_key():
 
 @pytest.mark.deep
 def test_native_solver_result_reports_full_kernel_outcome():
-    options = {
+    options: dict[str, Any] = {
         "rounds": 2,
         "batch_size": 16,
         "cpsat_workers": 1,
@@ -570,6 +571,7 @@ def _constraint_names(model):
         "disable-pooled-issue",
         "disable-makespan-bounds",
         "disable-issue-windows",
+        "disable-issue-flow",
         "disable-issue-windows-and-flow",
     ],
 )
@@ -1032,6 +1034,22 @@ def test_flow_pair_bound_export(tmp_path, shape):
     assert candidate == baseline
 
 
+@pytest.mark.deep
+def test_debug_ablations_reach_main_pipeline(tmp_path):
+    baseline, _, _, _ = _run(tmp_path, "baseline", [], quiet=False)
+    names = ["bulk-move", "disable-makespan-floor", "disable-issue-flow", "no-cpsat-compact-precedence"]
+    extra = [arg for name in names for arg in ("--debug-ablation", name)]
+    mixed, _, schedule, _ = _run(tmp_path, "mixed", extra, quiet=False)
+
+    marker = "[pipeline] Running pass: BulkMoveCompaction"
+    assert marker not in baseline
+    assert marker in mixed
+    options = json.loads(schedule.read_text())["run_options"]
+    assert options["enable_bulk_move"] is True
+    assert options["cpsat_tuning"]["debug_ablation"] == ["disable-makespan-floor", "disable-issue-flow"]
+    assert options["cpsat_tuning"]["compact_precedence"] is False
+
+
 @pytest.mark.parametrize("rounds,batch,floor", [(5, 32, 79), (1, 16, 17)])
 def test_mandatory_issue_window_export(tmp_path, rounds, batch, floor):
     """Each debug control removes only the relevant implied rows from the whole model."""
@@ -1067,9 +1085,9 @@ def test_mandatory_issue_window_export(tmp_path, rounds, batch, floor):
         "--no-validate",
     ]
 
-    def export(ablation=None):
-        extra = ["--debug-ablation", ablation] if ablation else []
-        path = tmp_path / f"{ablation or 'default'}.pb"
+    def export(*ablations):
+        extra = [arg for name in ablations for arg in ("--debug-ablation", name)]
+        path = tmp_path / f"{'-'.join(ablations) or 'default'}.pb"
         env = dict(os.environ, CPSAT_EXPORT_ONLY="1", CPSAT_EXPORT_MODEL=str(path))
         result = subprocess.run(
             [sys.executable, os.path.join(ROOT, "generate_ssa_kernel.py"), *flags, *extra],
@@ -1106,12 +1124,17 @@ def test_mandatory_issue_window_export(tmp_path, rounds, batch, floor):
             {"makespan_ge_terminal_store_service", "pooled_issue_terminal", "pooled_issue_terminal_full_flow"}
         )
 
+    assert export("disable-makespan-floor", "disable-pooled-issue") == export("disable-makespan-bounds")
+    assert export("disable-issue-windows", "disable-issue-flow") == export("disable-issue-windows-and-flow")
+    flow_rows = {name for name in pooled if name.endswith("_flow")}
     launch = {"makespan_ge_launch_service"} & set(_constraint_names(candidate))
     pooled.update(launch)
+    assert export("disable-issue-windows", "disable-launch-bound") == export("disable-issue-windows")
     for source, ablation, removed in (
         (candidate, "disable-launch-bound", launch),
         (original, "disable-makespan-bounds", pooled),
         (candidate, "disable-pooled-issue", pooled),
+        (candidate, "disable-issue-flow", flow_rows),
         (candidate, "disable-issue-windows", pooled - whole),
         (candidate, "disable-issue-windows-and-flow", pooled - {"pooled_issue_alu_valu"}),
     ):
@@ -1123,3 +1146,6 @@ def test_mandatory_issue_window_export(tmp_path, rounds, batch, floor):
         for i in reversed(indexes):
             del model.constraints[i]
         assert model == export(ablation)
+        if ablation == "disable-issue-flow":
+            del model.constraints[next(i for i, ct in enumerate(model.constraints) if ct.name == row.name)]
+            assert model == export("disable-issue-flow", "disable-makespan-floor", "disable-issue-flow")

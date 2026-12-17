@@ -109,7 +109,7 @@ impl Pass for ComputeBoundsPass {
             current_alap = slot_alap;
         }
 
-        if bounds_cfg.enable_scratch_tightening {
+        if ctx.config.compiler.debug_ablations.enable_scratch_tightening {
             let scratch_budget = ctx.effective_scratch_budget() as i32;
             if let Some((scratch_asap, scratch_alap)) = crate::cpsat_scheduler::bounds::tighten_asap_alap_by_scratch(
                 &ctx.ops,
@@ -125,7 +125,9 @@ impl Pass for ComputeBoundsPass {
         }
 
         // After tightening, re-propagate precedence constraints
-        if bounds_cfg.asap_alap_tightening.enable_tightening() || bounds_cfg.enable_scratch_tightening {
+        if bounds_cfg.asap_alap_tightening.enable_tightening()
+            || ctx.config.compiler.debug_ablations.enable_scratch_tightening
+        {
             let (fixed_asap, fixed_alap) = crate::cpsat_scheduler::bounds::fix_precedence_bounds_fixpoint(
                 &ctx.ops,
                 &current_asap,

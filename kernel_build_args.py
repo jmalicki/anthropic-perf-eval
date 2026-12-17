@@ -17,6 +17,7 @@ import os
 import re
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 from typing import Any, Optional
 
@@ -684,7 +685,7 @@ def add_emission_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGrou
     group.add_argument("--broadcast-reload-limit", type=_non_negative_int, default=0, metavar="COUNT",
                        help="Offer up to COUNT certified scalar broadcast reloads to whole-kernel CP-SAT.")
     group.add_argument("--force-broadcast-reload", action="store_true",
-                       help="Require every offered broadcast reload (experimental control).")
+                       help=argparse.SUPPRESS)
     group.add_argument("--packet-grandchild-bank-limit", type=int, metavar="COUNT",
                        help="Maximum number of discovered packet-grandchild-bank sites")
     group.add_argument("--packet-child-exchanged-bank-sites", type=json.loads, metavar="JSON", default=argparse.SUPPRESS,
@@ -1117,6 +1118,77 @@ def non_default_emission_options(build_kwargs: dict) -> dict:
     return options
 
 
+def _add_debug_ablations(group: argparse._ArgumentGroup) -> None:
+    """Set the same argparse fields as the old switches, before validation and run recording."""
+    # The binding accepts the archived single name or a list. Rust resolves compound aliases.
+    bounds = {
+        "disable-makespan-floor": "Omit the static head/tail floor.",
+        "disable-launch-bound": "Omit the startup and FLOW drain proof.",
+        "disable-pooled-issue": "Omit pooled issue, terminal store and launch bounds.",
+        "disable-makespan-bounds": "Omit both families for archived model replay.",
+        "disable-issue-windows": "Omit issue windows and the launch proof.",
+        "disable-issue-flow": "Omit mixed FLOW rows while keeping arithmetic pooling.",
+        "disable-issue-windows-and-flow": "Omit the issue windows and the mixed FLOW row.",
+    }
+    options: dict[str, tuple[str, bool | str, str]] = {}
+
+    def switch(name: str, description: str, *, dest: str | None = None, value: bool = True):
+        # Keep archived commands working without advertising a second spelling.
+        alias = group.add_argument("--" + name, dest=dest or name.replace("-", "_"),
+                                   action="store_const", const=value, default=not value, help=argparse.SUPPRESS)
+        options[name] = (alias.dest, value, description)
+
+    group.add_argument("--cpsat-compact-precedence", action=argparse.BooleanOptionalAction,
+                       default=None, help=argparse.SUPPRESS)
+    options["no-cpsat-compact-precedence"] = ("cpsat_compact_precedence", False, "Retain implied precedence rows.")
+    options["force-broadcast-reload"] = ("force_broadcast_reload", True,
+                                          "Require every offered reload. Needs --broadcast-reload-limit.")
+    group.add_argument("--cpsat-scratch-time", choices=["phase", "cycle"], default="phase", help=argparse.SUPPRESS)
+    options["cpsat-scratch-cycle"] = ("cpsat_scratch_time", "cycle",
+                                      "Count scratch through the last read cycle, overcounting same-cycle reuse.")
+    switch("enable-scratch-tightening", "Test scratch tightening. May exclude feasible schedules.")
+    switch("precedence-neutral-horizon", "Ignore the greedy schedule when setting the horizon.")
+    switch("greedy-full-bounds", "With --use-greedy, also apply ASAP deferral, clamping and capacity deferral.",
+           dest="greedy_use_full_bounds")
+    switch("enable-eliminate-vbroadcast", "Experimental elimination can produce incorrect shifted ALU reads.")
+    switch("bulk-move", "Post-solve compaction can cause same-cycle scratch conflicts.", dest="enable_bulk_move")
+    switch("no-verify-scratch-conflict", "Skip the same-cycle scratch write conflict check.",
+           dest="verify_same_cycle_scratch", value=False)
+    switch("no-scratch-constraint", "Analysis only. Remove the CP-SAT scratch limit. The kernel is invalid "
+           "on the real machine.", dest="scratch_constraint", value=False)
+
+    def show(name, description):
+        print(textwrap.fill(description, width=80, initial_indent=f"  {name:<35} ", subsequent_indent=" " * 38))
+
+    class DebugAblation(argparse.Action):
+        def __call__(self, parser, namespace, values, option_string=None):
+            if values == "help":
+                print("Usage: --debug-ablation NAME (repeat for independent experiments)")
+                print("\nCP-SAT bounds (repeat to combine)")
+                for name, description in bounds.items():
+                    show(name, description)
+                print("\nCompiler and solver experiments")
+                for name, (_, _, description) in options.items():
+                    show(name, description)
+                parser.exit()
+            elif values in bounds:
+                current = getattr(namespace, self.dest)
+                if current is None:
+                    setattr(namespace, self.dest, values)
+                else:
+                    names = [current] if isinstance(current, str) else current
+                    if values not in names:
+                        setattr(namespace, self.dest, [*names, values])
+            elif values in options:
+                dest, value, _ = options[values]
+                setattr(namespace, dest, value)
+            else:
+                raise argparse.ArgumentError(self, f"unknown ablation {values!r}. See --debug-ablation help")
+
+    group.add_argument("--debug-ablation", action=DebugAblation, metavar="NAME", default=None,
+                       help="List experiments with --debug-ablation help. Repeat to combine independent settings.")
+
+
 def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._ArgumentGroup:
     """Add kernel build options to parser. Returns the argument group."""
     add_emission_args(parser)
@@ -1158,12 +1230,6 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Add full-problem subsolvers, e.g. objective_lb_search,objective_shaving")
     group.add_argument("--cpsat-ignore-subsolvers", type=_name_list, default=None, metavar="NAME,...",
                        help="Remove subsolvers (full-problem or LNS) by name")
-    group.add_argument("--cpsat-scratch-time", choices=["phase", "cycle"], default="phase",
-                       help="Timeline of the CP-SAT scratch cumulative. 'phase' (default): read and write "
-                            "phases of each cycle, so a word last read at cycle C can hold a value written "
-                            "at C, exactly as address assignment reuses it. 'cycle': each value counted over "
-                            "[write, last read + 1), which also counts values dying at C together with "
-                            "values born at C (the earlier overcount, kept for ablation)")
     group.add_argument("--cpsat-objective", choices=["makespan+tiebreak", "makespan"], default=None,
                        help="CP-SAT objective (default: makespan+tiebreak = scale*makespan + sum of op "
                             "completion cycles). 'makespan' drops the tie-breaker: the solve stops once the "
@@ -1180,8 +1246,6 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Raise the horizon (greedy makespan + 20) to the number of ops (default: on). "
                             "--no-cpsat-horizon-num-ops keeps the tight horizon; it relies on the greedy "
                             "schedule being feasible.")
-    group.add_argument("--cpsat-compact-precedence", action=argparse.BooleanOptionalAction, default=None,
-                       help="Remove CP-SAT difference rows implied by retained constraints (default: on).")
     group.add_argument("--cpsat-makespan-interval", action=argparse.BooleanOptionalAction, default=None,
                        help="Add an interval [makespan, horizon) with demand = capacity to each engine "
                             "cumulative, as OR-Tools' rcpsp_sat.py does, so the LP relaxation and energy cuts "
@@ -1217,11 +1281,10 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
     group.add_argument("--cpsat-issue-hint-target", type=_issue_hint_target, default=None,
                        help="Try an exact-completion issue hint at this makespan or auto to minimize the projected makespan "
                             "(requires the makespan objective and deterministic time limit).")
+    # Compatibility only. Eligible models already enable the terminal store proof.
+    group.add_argument("--cpsat-terminal-store-bound", action="store_true", default=None, help=argparse.SUPPRESS)
     group.add_argument("--cpsat-fork-join-lags", action=argparse.BooleanOptionalAction, default=None,
                        help="Add implied mandatory unit-job fork/join capacity lags (default: off).")
-    group.add_argument("--cpsat-terminal-store-bound", action="store_true", default=None,
-                       help="Use the terminal store bound when the scheduler proves a tighter limit on final "
-                            "arithmetic capacity. Enabled by default.")
     group.add_argument("--cpsat-guarded-flow-service", action=argparse.BooleanOptionalAction, default=None,
                        help="Bound each native implementation by the FLOW work compulsory in that arm.")
     group.add_argument("--cpsat-flow-pair-bound", action=argparse.BooleanOptionalAction, default=None,
@@ -1308,9 +1371,6 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Enable VALU->ALU shifting (default: True)")
     group.add_argument("--no-valu-shift", action="store_false", dest="enable_valu_shift",
                        help="Disable VALU->ALU shifting")
-    group.add_argument("--enable-eliminate-vbroadcast", action="store_true", dest="enable_eliminate_vbroadcast",
-                       default=False,
-                       help="Enable vbroadcast elimination (experimental, buggy: can cause wrong results when shifted ALU reads scalar; off by default)")
     group.add_argument("--tree-reduce-max-depth", type=int, default=3, metavar="N",
                        help="Max tree depth for tree-reduce (2..4, default: 3)")
     group.add_argument("--const-choice", choices=["optimize", "add_imm", "load"], default="optimize",
@@ -1329,12 +1389,8 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "The resource-aware part excludes no schedule of the model; the symmetry-aware part "
                             "is valid only with the declared ordering rows and is skipped unless "
                             "--cpsat-symmetry-rows is declared")
-    group.add_argument("--enable-scratch-tightening", action="store_true",
-                       help="Enable scratch-aware tightening (default: disabled; non-default debugging option)")
     group.add_argument("--symmetry-precedence-integrated", action="store_true",
                        help="Integrate precedence into symmetry ordering tie-breaking (experimental)")
-    group.add_argument("--precedence-neutral-horizon", action="store_true",
-                       help="Use precedence-neutral horizon (2x critical path) instead of greedy-based")
     group.add_argument("--scheduling-pressure-policy",
                        choices=["greedy", "throttled", "gated", "adaptive", "cascade"],
                        default="adaptive",
@@ -1479,23 +1535,9 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "address assignment may use instead of the machine's 1536. Above 1536 the kernel "
                             "does not run on the real machine; it is saved as a marked relaxed-scratch kernel "
                             "and validated on a simulator with that much scratch.")
-    group.add_argument("--no-scratch-constraint", action="store_false", dest="scratch_constraint", default=True,
-                       help="ANALYSIS ONLY: drop the scratch constraint from the CP-SAT model and give the greedy "
-                            f"and the allocator {UNBOUNDED_SCRATCH_WORDS} words (unless --scratch-budget-override "
-                            "is given). Measures what any scratch-saving technique could buy at most.")
 
-    group.add_argument("--debug-ablation", default=None,
-                       choices=["disable-makespan-floor", "disable-launch-bound", "disable-pooled-issue",
-                                "disable-makespan-bounds", "disable-issue-windows", "disable-issue-windows-and-flow"],
-                       help="Debug only. disable-makespan-floor omits the static head/tail floor. "
-                            "disable-launch-bound omits only the three-cycle startup and FLOW drain proof. "
-                            "disable-pooled-issue omits pooled issue, terminal store and launch bounds. "
-                            "disable-makespan-bounds omits the static head/tail floor and pooled bounds "
-                            "for archived model replay. "
-                            "disable-issue-windows keeps only whole-kernel pooled rows and the static floor. "
-                            "disable-issue-windows-and-flow also omits the mixed FLOW row.")
+    _add_debug_ablations(group)
 
-    # Constraint / CSE options
     import scheduler_rs
     _constraint_names = ", ".join(scheduler_rs.optional_constraint_group_names())
     group.add_argument("--disable-cpsat-constraints", type=str, default=None,
@@ -1506,20 +1548,11 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                        help="Disable CSE groups (debugging depth-3)")
     group.add_argument("--enable-trace-ids", action="store_true",
                        help="Enable trace IDs for semantic debugging (trace_input/trace_output)")
-    group.add_argument("--no-verify-scratch-conflict", action="store_false", dest="verify_same_cycle_scratch",
-                       default=True,
-                       help="Disable same-cycle scratch write conflict check (default: enabled)")
-    group.add_argument("--bulk-move", action="store_true", dest="enable_bulk_move",
-                       default=False,
-                       help="Enable bulk-move compaction after CP-SAT. Off by default: CP-SAT should do it; bulk-move masks bugs and is buggy (same-cycle scratch conflicts). Experimentation only.")
-    group.add_argument("--greedy-full-bounds", action="store_true", dest="greedy_use_full_bounds",
-                       default=False,
-                       help="With --use-greedy, use Full bounds (ASAP deferral, clamping, capacity deferral). For comparing PolicyOnly vs Full greedy schedules (feasibility investigation).")
 
-    # Hint passes (run after GreedySchedule; overwrite greedy_decisions only). Off by default.
+    # Optional encoding hints.
     group.add_argument("--hint-passes", action="store_true", dest="hint_passes",
                        default=False,
-                       help="Enable all three hint passes (ConstChoice, SelectChoice, VALU shift). For ablation.")
+                       help="Enable all three hint passes (ConstChoice, SelectChoice, VALU shift).")
     group.add_argument("--const-choice-hint-pass", action="store_true", dest="enable_const_choice_hint_pass",
                        default=False,
                        help="ConstChoice hint pass: set add_imm where Flow has slack and Load is tight.")
@@ -1692,7 +1725,7 @@ def args_to_build_kwargs(
         ]
 
     # CP-SAT tuning: send only what was set; record the effective values (defaults filled in by Rust).
-    cpsat_tuning = {
+    cpsat_tuning: dict[str, Any] = {
         key: (None if get(dest) == "none" and key not in ENUM_TUNING_KEYS else get(dest))
         for dest, key in CPSAT_TUNING_OPTIONS
         if get(dest) is not None
@@ -1795,6 +1828,8 @@ def args_to_build_kwargs(
                      else (2 if get("execution_contract") in (None, "per-yield-wrapped") else 1),
         "pause_bundles": 2 if get("execution_contract") in (None, "per-yield-wrapped") and get("emit_pauses", True) is not False else 0,
     }
+    if not get("verify_same_cycle_scratch", True):
+        run_options["verify_same_cycle_scratch"] = False
     if not emission["broadcast_reload_limit"]:
         run_options.pop("broadcast_reload_limit")
         run_options.pop("force_broadcast_reload")

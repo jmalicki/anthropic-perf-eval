@@ -329,7 +329,7 @@ impl PipelineContext {
         let use_assignable_words = use_assignable_words
             || (self.config.cpsat.is_some()
                 && self.config.compiler.cpsat_greedy_policy_bounds
-                && !self.config.bounds.greedy_use_full_bounds);
+                && !self.config.compiler.debug_ablations.greedy_use_full_bounds);
         let base = if use_assignable_words {
             self.config.scratch_budget.min(self.effective_scratch_budget())
         } else {
