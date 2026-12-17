@@ -9,7 +9,11 @@ use super::super::terminal_store_bound::TerminalStoreBound;
 use super::{EngineLoad, OpTimes, StaticPaths};
 use crate::types::{Engine, VLEN};
 
-fn issue_bounds(times: &[OpTimes], paths: &StaticPaths, variables: usize) -> Vec<(i64, i64)> {
+pub(in crate::cpsat_scheduler) fn issue_bounds(
+    times: &[OpTimes],
+    paths: &StaticPaths,
+    variables: usize,
+) -> Vec<(i64, i64)> {
     let mut bounds = vec![(0, 0); variables];
     for (i, time) in times.iter().enumerate() {
         let (head, tail) = (paths.head[i], paths.tail[i]);

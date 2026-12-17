@@ -257,6 +257,8 @@ def cpsat_log_summary(text: str) -> dict:
     solve's total and wall_to_best the wall time of the first incumbent at the final objective."""
     import re as _re
 
+    from scripts.audit_ablation_runs import launch_proof_dtime
+
     ends = [m.start() for m in _re.finditer(r"CpSolverResponse summary:", text)]
     starts = [m.start() for m in _re.finditer(r"Initial optimization model", text)]
     if not ends or not starts:
@@ -277,6 +279,7 @@ def cpsat_log_summary(text: str) -> dict:
     objective = to_float(first(r"^objective: ([-\d.e+]+)", response))
     incumbents = _re.findall(r"^#(?:\d+|Done)\s+([\d.]+)s best:([-\d.e+]+)", model, _re.M)
     at_best = [float(t) for t, best in incumbents if objective is not None and float(best) == objective]
+    search_time = to_float(first(r"^deterministic_time: ([\d.e+-]+)", response))
     return {
         "variables": int(first(r"^#Variables: ([\d']+)", built) or 0) or None,
         "constraints": sum(v for k, v in counts.items() if k != "kInterval") or None,
@@ -284,7 +287,7 @@ def cpsat_log_summary(text: str) -> dict:
         "status": first(r"^status: (\w+)", response),
         "objective": objective,
         "best_bound": to_float(first(r"^best_bound: ([-\d.e+]+)", response)),
-        "dtime": to_float(first(r"^deterministic_time: ([\d.e+-]+)", response)),
+        "dtime": search_time + launch_proof_dtime(text) if search_time is not None else None,
         "wall": to_float(first(r"^walltime: ([\d.e+-]+)", response)),
         "wall_to_best": at_best[0] if at_best else None,
     }

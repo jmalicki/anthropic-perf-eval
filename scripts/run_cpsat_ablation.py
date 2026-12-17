@@ -51,7 +51,7 @@ if str(ROOT) not in sys.path:
 
 from scripts.ablation_proof import verified_bound  # noqa: E402
 from scripts import cycle_metric, schedule_report  # noqa: E402
-from scripts.audit_ablation_runs import parse_run, stop_reason  # noqa: E402
+from scripts.audit_ablation_runs import launch_proof_dtime, parse_run, stop_reason  # noqa: E402
 from scripts.run_ablation import _parse_validation, parse_arm  # noqa: E402
 
 DEFAULT_INSTANCES = "2x256,3x256,4x64,4x256,6x64"
@@ -99,6 +99,7 @@ STANDARD_CONFIGS = [
     ("linearization-1", "--cpsat-linearization-level 1"),
     ("probing-0", "--cpsat-probing-level 0"),
     ("no-makespan-floor", "--debug-ablation disable-makespan-floor"),
+    ("no-launch-bound", "--debug-ablation disable-launch-bound"),
     ("no-pooled-issue", "--debug-ablation disable-pooled-issue"),
     ("no-makespan-bounds", "--debug-ablation disable-makespan-bounds"),
     ("makespan-rows-static", "--cpsat-makespan-rows static"),
@@ -396,6 +397,8 @@ def analyse_run(log: str, schedule_path: Path, returncode: int, elapsed: float) 
     """Everything the tables need from one finished run."""
     solve_log = last_solve(log)
     response = parse_response(solve_log)
+    launch = launch_proof_dtime(log)
+    search_time = response.get("deterministic_time")
     # Printed after a solve whose objective has the tie-breaker; absent for makespan-only.
     scales = re.findall(r"Objective:\s*scale=(\d+)", solve_log)
     scale = int(scales[-1]) if scales else 1
@@ -407,7 +410,7 @@ def analyse_run(log: str, schedule_path: Path, returncode: int, elapsed: float) 
         "elapsed_secs": round(elapsed, 1),
         "status": response.get("status"),
         "solver_walltime": response.get("walltime"),
-        "deterministic_time": response.get("deterministic_time"),
+        "deterministic_time": search_time + launch if search_time is not None else None,
         "objective_scale": scale,
         "incumbents": incumbents,
         "last_bound_improvement_wall": parse_last_bound_time(solve_log),
@@ -464,9 +467,9 @@ def analyse_run(log: str, schedule_path: Path, returncode: int, elapsed: float) 
         reached = [t for t, makespan in incumbents if makespan <= result["scheduled_cycles"]]
         wall = min(reached) if reached else incumbents[-1][0]
         result["final_incumbent_wall"] = wall
-        total_wall, total_dtime = response.get("walltime"), response.get("deterministic_time")
-        if total_wall and total_dtime:
-            result["final_incumbent_dtime_estimate"] = round(total_dtime * min(1.0, wall / total_wall), 1)
+        total_wall = response.get("walltime")
+        if total_wall and search_time:
+            result["final_incumbent_dtime_estimate"] = round(launch + search_time * min(1.0, wall / total_wall), 1)
     return result
 
 
@@ -728,8 +731,8 @@ def markdown(results: list, instances: list, configs: list) -> str:
         "the problem. *Floor* is the capacity floor of scripts.schedule_report for the emitted ops. "
         "*Final incumbent at* is when the final makespan was first reached: wall seconds from the "
         "solver log, and a deterministic-time estimate (the log has no per-solution deterministic "
-        "time; the estimate assumes it advanced evenly). *Solver dtime* is the total the solver "
-        "reports, summed over workers, so it exceeds the per-worker budget."
+        "time and the estimate assumes it advanced evenly during search). *Solver dtime* includes "
+        "the launch proof and the search summed over workers, so it can exceed the per-worker budget."
     )
     return "\n".join(lines) + "\n"
 

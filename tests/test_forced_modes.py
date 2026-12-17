@@ -270,7 +270,8 @@ def test_forced_shifts_are_preserved_by_section_repair(tmp_path, monkeypatch):
     assert [model.name for model in sections] == ["section_1_feasibility"]
     model = sections[0]
     assert not any(
-        row.name.startswith("pooled_issue_") or row.name == "makespan_ge_terminal_store_service"
+        row.name.startswith("pooled_issue_")
+        or row.name in {"makespan_ge_terminal_store_service", "makespan_ge_launch_service"}
         for row in model.constraints
     )
     shifts = {

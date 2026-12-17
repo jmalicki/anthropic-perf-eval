@@ -735,15 +735,15 @@ fn factor_static_work(
 }
 
 #[cfg(feature = "cpsat")]
-mod pooled_windows;
+pub(super) mod pooled_windows;
 
 /// Aggregate active unit issues on one engine. The caller supplies intervals that, when
 /// present, start at or after zero and end by makespan. Exterior reservations are excluded.
 #[cfg(feature = "cpsat")]
 pub(crate) struct EngineLoad {
-    intervals: Vec<IntervalVar>,
+    pub(super) intervals: Vec<IntervalVar>,
     pub(super) engine: Engine,
-    capacity: i64,
+    pub(super) capacity: i64,
     required: i64,
     coefficients: BTreeMap<i32, i64>,
 }

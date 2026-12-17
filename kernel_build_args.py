@@ -1485,11 +1485,13 @@ def add_kernel_build_args(parser: argparse.ArgumentParser) -> argparse._Argument
                             "is given). Measures what any scratch-saving technique could buy at most.")
 
     group.add_argument("--debug-ablation", default=None,
-                       choices=["disable-makespan-floor", "disable-pooled-issue", "disable-makespan-bounds",
-                                "disable-issue-windows", "disable-issue-windows-and-flow"],
+                       choices=["disable-makespan-floor", "disable-launch-bound", "disable-pooled-issue",
+                                "disable-makespan-bounds", "disable-issue-windows", "disable-issue-windows-and-flow"],
                        help="Debug only. disable-makespan-floor omits the static head/tail floor. "
-                            "disable-pooled-issue omits pooled issue and terminal store bounds. "
-                            "disable-makespan-bounds omits both sets of bounds for archived model replay. "
+                            "disable-launch-bound omits only the three-cycle startup and FLOW drain proof. "
+                            "disable-pooled-issue omits pooled issue, terminal store and launch bounds. "
+                            "disable-makespan-bounds omits the static head/tail floor and pooled bounds "
+                            "for archived model replay. "
                             "disable-issue-windows keeps only whole-kernel pooled rows and the static floor. "
                             "disable-issue-windows-and-flow also omits the mixed FLOW row.")
 
