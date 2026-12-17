@@ -1097,7 +1097,9 @@ def test_mandatory_issue_window_export(tmp_path, rounds, batch, floor):
         for suffix in ("", "_flow", "_full_flow")
     )
     if "makespan_ge_terminal_store_service" in _constraint_names(candidate):
-        pooled.update({"makespan_ge_terminal_store_service", "pooled_issue_terminal", "pooled_issue_terminal_full_flow"})
+        pooled.update(
+            {"makespan_ge_terminal_store_service", "pooled_issue_terminal", "pooled_issue_terminal_full_flow"}
+        )
 
     for source, ablation, removed in (
         (original, "disable-makespan-bounds", pooled),
